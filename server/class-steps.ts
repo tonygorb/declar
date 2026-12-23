@@ -124,3 +124,39 @@ export function nameCorners(values: string[], files: Source[], config: Source | 
   }
   return out
 }
+
+/** A shadow typed in a class, by what is in its brackets. Any other shadow- class stands against it, a shadow's color too: Tailwind 3
+ *  colors a typed shadow and can't color one that reads a variable (built with 3.3.6 and 3.4.17, 23 Dec) */
+export const shadowReader: Reader = { quick: 'shadow', unknown: true, read: text => {
+  const m = /^((?:.*:)?!?)(?:\[box-shadow:.+\]|shadow(?:-(\[.+\]|[^\s!]+))?)(!?)$/.exec(text)
+  if (!m) return undefined
+  const value = m[2] && /^\[([^\\'"]*_[^\\'"]*)\]$/.exec(m[2])?.[1], start = m[1].length + 'shadow'.length
+  // var() and theme() can come to something else in another mode; a color alone has no lengths
+  return { groups: [m[1] + m[3]], start, end: text.length - m[3].length, value: value && /^(?:inset_)?-?[\d.]/.test(value) && !/var\(|theme\(|--|\/\*|[;{}\[\]]/.test(value) ? value : undefined }
+} }
+export type GivenShadow = { value: string; name: string }
+/** A typed shadow as CSS writes it */
+export const shadowText = (key: string) => key.replaceAll('_', ' ')
+/** Tailwind's own that are the same in 3 and 4 */
+const shadows = { md: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', lg: '0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)', xl: '0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)', '2xl': '0 25px 50px -12px rgb(0 0 0 / 0.25)' }
+/** Names for the typed shadows. A shadow's name says what it is for (23 Dec), so it is the agent's to give; one the app or
+ *  Tailwind has already, at exactly this value, comes first. One without a name stays typed */
+export function nameShadows(keys: string[], given: GivenShadow[], files: Source[], config: Source | undefined): StepName[] {
+  if (config && ownSteps(config.text, 'boxShadow')) return []
+  const app = config ? configSizes(config.text, 'boxShadow').map(s => ({ ...s, variable: undefined })) : themed(variablesIn(files), 'shadow'), taken = new Set<string>()
+  const steps = [...app.map(s => ({ ...s, own: 'app' as const })), ...Object.entries(shadows).filter(([name]) => !app.some(s => s.name === name)).map(([name, value]) => ({ name, value, variable: config ? undefined : '--shadow-' + name, own: 'tailwind' as const }))]
+  return keys.flatMap((key): StepName[] => {
+    const value = shadowText(key), same = steps.find(s => s.value === value), base = (name: string) => ({ key, value, put: name === 'DEFAULT' ? '' : '-' + name, name: name === 'DEFAULT' ? 'shadow' : 'shadow-' + name, utilities: ['shadow'] })
+    if (same) return [{ ...base(same.name), own: same.own, ...(same.variable ? { variable: same.variable } : {}) }]
+    const name = given.find(g => g.value === value)?.name
+    if (!name || app.some(s => s.name === name) || taken.has(name)) return []
+    taken.add(name)
+    return [{ ...base(name), variable: '--shadow-' + name, config: { key: 'boxShadow', name } }]
+  })
+}
+/** Why a name can't be a shadow's, for the agent that gave it */
+export function shadowNameWrong(name: string, files: Source[], config: Source | undefined, isColor: (name: string) => boolean): string | undefined {
+  if (!/^[a-z][a-z\d]*(?:-[a-z][a-z\d]*){0,2}$/.test(name)) return 'write it as one to three lowercase words with dashes, such as popover'
+  if (/^(?:\d*x*s|sm|md|lg|x+l|inner|none|inherit|initial|current|transparent|color|default|black|white|size|large|small|medium)$/.test(name)) return 'say what the shadow is for, not how big it is or a word Tailwind uses'
+  if (/^(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe)$/.test(name) || isColor(name) || variablesIn(files).has('--color-' + name) || config && new RegExp('\\b' + name + '\\b').test(config.text)) return 'a color of the app may already answer to shadow-' + name + ', so give another word'
+}

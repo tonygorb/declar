@@ -22,17 +22,17 @@ export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRol
   /** D124 Clean up, colors only (23 Dec) */ clean?: true; /** Colors typed out elsewhere in the code, left as they are */ left?: number; /** Classes that still type out a color this change names, by file and line */ still?: { value: string; places: string[] }[]
   /** The other kinds of typed values a cleanup names. They join the change only once the app was built and opened with them */ values?: TypedValues
   /** An outside agent's draft (D119, sc-agent-draft): who, and the calls it made before proposing */ agent?: string; calls?: string[] }
-export type TypedKind = 'text' | 'corner' | 'line'
+export type TypedKind = 'text' | 'corner' | 'shadow' | 'line'
 /** The kinds in the order the page lists them (D124) */
-export const typedKinds: TypedKind[] = ['text', 'corner', 'line']
+export const typedKinds: TypedKind[] = ['text', 'corner', 'shadow', 'line']
 /** One value typed in classes and the name it gets: 11px, text-2xs. places: how many classes type it. id: the token it adds; own: a
  *  name the app or Tailwind has already, so nothing is added */
 export type TypedName = { kind: TypedKind; name: string; value: string; places: number; id?: string; own?: 'app' | 'tailwind' }
-const configKeys = { text: 'fontSize', radius: 'borderRadius', 'border-width': 'borderWidth', 'ring-width': 'ringWidth', 'ring-offset-width': 'ringOffsetWidth', 'outline-width': 'outlineWidth' }
+const configKeys = { text: 'fontSize', radius: 'borderRadius', shadow: 'boxShadow', 'border-width': 'borderWidth', 'ring-width': 'ringWidth', 'ring-offset-width': 'ringOffsetWidth', 'outline-width': 'outlineWidth' }
 /** Where a Tailwind 3 config holds the names a cleanup adds: theme.extend.fontSize */
 export const configPlaces = (names: TypedName[]) => Object.entries(configKeys).filter(([key]) => names.some(name => name.id && new RegExp('^' + key.replaceAll('-', '[-.]') + '[-.][^-.]+$').test(name.id))).map(([, key]) => 'theme.extend.' + key)
 /** ask: Declar would like to check them in the app first. later, failed: only the colors are in the change. done: all of it is */
-export type TypedValues = { names: TypedName[]; /** Values of these kinds that stay typed */ left: number; /** Kinds that stay typed because the app's sizes grow with the screen */ grows?: TypedKind[]; state: 'ask' | 'later' | 'failed' | 'done' | /** Checked, then the change itself was edited: what was checked is no longer what it holds */ 'edited'; /** What the check runs: "npm run build and npm run dev" */ runs: string; /** The question is open in the conversation */ asked?: true; proof?: { built?: true; /** Pages opened, and those that look the same */ pages: number; same: number; /** The changes it was made with, as a digest (store.ts) */ of?: string } }
+export type TypedValues = { names: TypedName[]; /** The shadow names the agent gave, by purpose */ shadows?: { value: string; name: string }[]; /** Values of these kinds that stay typed */ left: number; /** Kinds that stay typed because the app's sizes grow with the screen */ grows?: TypedKind[]; state: 'ask' | 'later' | 'failed' | 'done' | /** Checked, then the change itself was edited: what was checked is no longer what it holds */ 'edited'; /** What the check runs: "npm run build and npm run dev" */ runs: string; /** The question is open in the conversation */ asked?: true; proof?: { built?: true; /** Pages opened, and those that look the same */ pages: number; same: number; /** The changes it was made with, as a digest (store.ts) */ of?: string } }
 /** Its names are in the change itself, not only listed */
 export const namesIn = (values: TypedValues) => values.state === 'done' || values.state === 'edited'
 /** Why a cleanup names what it names: its colors alone, or every kind of value */
@@ -105,6 +105,8 @@ export type CleanupInput = {
   clean?: true
   /** Colors typed out in classes (bg-[#9BDF26]), each with its role, its uses in words, and files left as they are */
   typed?: { value: string; name: string; uses: string; keep?: string[] }[]
+  /** Shadows typed out in classes, each with a name for what it is for */
+  shadows?: { value: string; name: string }[]
 }
 /** Points the color classes of one file at their names (server/class-colors.ts): only where a class is a class */
 export type Swap = (source: Source, names: Map<string, string>) => { text: string; swapped: Map<string, { classes: number; kinds: Record<string, number> }> }

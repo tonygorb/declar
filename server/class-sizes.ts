@@ -56,7 +56,7 @@ function sizeOf(text: string, own: Set<string>) {
 }
 /** How one kind of value is read in a class. groups: what it stands against, since two that set the same thing on one element can't be
  *  told apart by their order alone; start and end: the part a name replaces; value: what it types, when it is only that */
-export type Reader = { /** Text a file has to hold for it to be worth reading */ quick: string; read: (text: string, own: Set<string>) => { groups: string[]; start: number; end: number; value?: string } | undefined }
+export type Reader = { /** tailwind-merge doesn't know the names: shadow-popover beside shadow-lg stays, where the typed one was dropped */ unknown?: true; /** Text a file has to hold for it to be worth reading */ quick: string; read: (text: string, own: Set<string>) => { groups: string[]; start: number; end: number; value?: string } | undefined }
 export const sizeReader: Reader = { quick: 'text-[', read: (text, own) => { const size = sizeOf(text, own); return size && { ...size, groups: [size.group] } } }
 type Word = { groups: string[]; from: number; to: number; value?: string; sides: string[] }
 function wordsOf(source: Source, group: Group, own: Set<string>, reader: Reader): Word[] {
@@ -95,7 +95,7 @@ export function sizeSwapper(sources: Source[], steps: Step[], reader = sizeReade
     if (source.text.includes(reader.quick)) for (const group of groupsOf(source, app)) {
       const words = wordsOf(source, group, own, reader)
       for (const word of words) if (word.value && names.has(word.value)) {
-        if (group.open && !alone(word, own) || words.some(other => other !== word && meet(word, other))) stays.add(word.from); else edits.set(word.from, word)
+        if ((group.open || reader.unknown && group.mixes) && !alone(word, own) || words.some(other => other !== word && meet(word, other))) stays.add(word.from); else edits.set(word.from, word)
       }
     }
     let text = source.text

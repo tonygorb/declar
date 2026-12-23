@@ -20,13 +20,13 @@ const cleanup = (item?: Proposal) => item?.origin?.kind === 'color-roles' && ite
 const editsOf = (changes: Change[]) => new Map(changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : []))
 
 /** Every kind but colors, on top of the change's colors: the whole change with them, and what each new name stands for */
-function drafted(repo: Repo, colors: Change[]) {
+function drafted(repo: Repo, colors: Change[], shadows?: TypedValues['shadows']) {
   if (namesBlocked(repo)) return undefined
   const three = !!tailwind3(repo, styles(repo)), config = three ? tailwindConfigs(repo)[0] : undefined, code = sources(repo)
   const files = config ? [...code.filter(f => f.path !== config.path), config] : code, sheet = valuesSheet(repo, code)
   if (!sheet || three && !config) return undefined
   const { system } = readSystem(repo)
-  const draft = withSizes(files, colors, { sheet: sheet.path, config: config?.path }, id => !!system.tokens[id])
+  const draft = withSizes(files, colors, { sheet: sheet.path, config: config?.path }, id => !!system.tokens[id], shadows)
   if (!draft) return undefined
   const names: TypedName[] = draft.names.map(({ classes, ...name }) => ({ ...name, places: classes }))
   const at = (changes: Change[]) => [...editsOf(changes)].map(([path, edits]) => { const before = files.find(f => f.path === path)!.text; return { path, before, after: withEdits(before, edits)! } })
@@ -39,12 +39,12 @@ function rootOf(repo: Repo, sheet: string) {
   return dir === '.' ? '' : dir
 }
 /** What a new cleanup lists beside its colors, waiting for the check. None in an app Declar can't run a copy of */
-export function valuesFor(repo: Repo, colors: Change[]): TypedValues | undefined {
+export function valuesFor(repo: Repo, colors: Change[], shadows?: TypedValues['shadows']): TypedValues | undefined {
   let draft: ReturnType<typeof drafted>
   // A stylesheet or a config that can't take the names: the colors are named as before
-  try { draft = drafted(repo, colors) } catch { return undefined }
+  try { draft = drafted(repo, colors, shadows) } catch { return undefined }
   const runs = draft && commandsAt(repo, rootOf(repo, draft.sheet))
-  return draft && runs ? { names: draft.names, left: draft.left, ...(draft.grows.length ? { grows: draft.grows } : {}), state: 'ask', runs } : undefined
+  return draft && runs ? { names: draft.names, left: draft.left, ...(shadows?.length ? { shadows } : {}), ...(draft.grows.length ? { grows: draft.grows } : {}), state: 'ask', runs } : undefined
 }
 
 const revise = (repo: Repo, id: string, values: Partial<TypedValues>, rationale?: string) => updateProposal(repo, id, item => {
@@ -69,7 +69,7 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
   revise(repo, id, { state: 'ask' }, valuesWhy)
   try {
     const colors = proposalsOf(repo).find(item => item.id === id)!.changes
-    const make = () => { const draft = drafted(repo, colors); if (!draft) throw new Error('The files changed while Declar checked them. Try again.'); const files = draft.files(), colored = draft.colored(); return { draft, files, named: draft.named, ...(colored.length ? { colored } : {}) } }
+    const make = () => { const draft = drafted(repo, colors, origin.values.shadows); if (!draft) throw new Error('The files changed while Declar checked them. Try again.'); const files = draft.files(), colored = draft.colored(); return { draft, files, named: draft.named, ...(colored.length ? { colored } : {}) } }
     const proof = await proveValues(repo, rootOf(repo, make().draft.sheet), make, signal, step)
     const { draft } = make(), item = proposalsOf(repo).find(p => p.id === id && p.status === 'pending'), now = cleanup(item)
     if (!item || !now) return { text: 'This change was reviewed or removed meanwhile. Nothing was added to it.' }
@@ -88,7 +88,7 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
   }
 }
 
-const words = { text: 'text sizes', corner: 'corners', line: 'borders' }, one = { text: 'a text size', corner: 'a corner', line: 'a border' }
+const words = { text: 'text sizes', corner: 'corners', shadow: 'shadows', line: 'borders' }, one = { text: 'a text size', corner: 'a corner', shadow: 'a shadow', line: 'a border' }
 /** The value it repeats most, as the report says it: 11px text, 10px corners, 3px rings */
 const said = (v: TypedName) => v.value + ' ' + (v.kind === 'text' ? 'text' : v.kind === 'corner' ? 'corners' : /^ring/.test(v.name) ? 'rings' : /^outline/.test(v.name) ? 'outlines' : 'borders')
 /** The report right after an import (sc-clean-report), when the cleanup names more than colors: counted here, said word for word */

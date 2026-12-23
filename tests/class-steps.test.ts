@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cornerReader, lineReader, nameCorners, nameLines, variablesIn, pixelsOf } from '../server/class-steps.ts'
+import { cornerReader, lineReader, nameCorners, nameLines, pixelsOf, shadowNameWrong, shadowReader, variablesIn } from '../server/class-steps.ts'
 import { sizeSwapper, typedSizes } from '../server/class-sizes.ts'
 import { stepDraft, withSizes } from '../server/size-draft.ts'
 import { withEdits } from '../server/tailwind-colors.ts'
-import { ruleBack } from '../server/value-proof.ts'
+import { cssValue } from '../shared/system.ts'
+import { ruleBack, valuesDiffer } from '../server/value-proof.ts'
 
 const el = (cls: string, n = 1) => ('<p className="' + cls + '">a</p>').repeat(n)
 const page = (text: string, path = 'src/a.tsx') => ({ path, text: 'export const A = () => <div>' + text + '</div>' })
@@ -74,4 +75,40 @@ test('a component that takes classes: its ring gets the name only when the app s
   const button = page('<Switch.Root className={cn("focus-visible:ring-[3px] border", className)} />', 'src/ui.tsx'), more = (cls: string) => ({ path: 'src/b.tsx', text: 'export const B = () => <Button className="' + cls + '" />' })
   const swap = (other: string) => sizeSwapper([button, more(other)], [], lineReader())(button, new Map([['ring 3px', '-3']])).swapped.size
   assert.equal(swap('ring-1 p-2'), 1); assert.equal(swap('focus-visible:ring-[3px]'), 1); assert.equal(swap('focus-visible:ring-0'), 0)
+})
+const typedShadow = 'shadow-[0_8px_24px_rgba(0,0,0,0.3)]', shadow = '0 8px 24px rgba(0,0,0,0.3)', pop = [{ value: shadow, name: 'popover' }]
+test('shadows: the agent’s name for what it is for; without one it stays typed, and the app’s own comes first', () => {
+  const css = four(), files = [page(el(typedShadow + ' p-2', 3)), css], draft = withSizes(files, [], { sheet: css.path }, never, pop)!
+  assert.deepEqual(draft.names.map(n => [n.kind, n.name, n.value, n.id, n.classes]), [['shadow', 'shadow-popover', shadow, 'shadow.popover', 3]])
+  const now = (id: string, text: string) => { const c = draft.changes.find(c => c.kind === 'code' && c.id === id); return c?.kind === 'code' ? withEdits(text, c.value!.edits)! : '' }
+  assert.equal(now('src/a.tsx', files[0].text), page(el('shadow-popover p-2', 3)).text)
+  assert.ok(now(css.path, css.text).includes('  --shadow-popover: ' + shadow + ';\n}'))
+  const token = draft.changes.find(c => c.kind === 'token')!
+  assert.ok(token.kind === 'token' && token.value); assert.equal(cssValue(token.value as never), shadow)
+  assert.equal(withSizes(files, [], { sheet: css.path }, never), undefined)
+  const own = four('', '  --shadow-panel: ' + shadow + ';\n'), kept = withSizes([files[0], own], [], { sheet: own.path }, never, pop)!
+  assert.deepEqual(kept.names.map(n => [n.name, n.own]), [['shadow-panel', 'app']])
+})
+test('shadows: beside another shadow or a shadow’s color, or where tailwind-merge could drop it, they stay typed', () => {
+  const swap = (text: string, ...more: { path: string; text: string }[]) => { const source = page(text, 'src/ui.tsx'); return sizeSwapper([source, ...more], [], shadowReader)(source, new Map([['0_8px_24px_rgba(0,0,0,0.3)', '-popover']])).swapped.size }
+  assert.equal(swap(el(typedShadow)), 1); assert.equal(swap(el(typedShadow + ' hover:shadow-lg drop-shadow-md')), 1)
+  for (const other of ['shadow-red-500', 'shadow-lg', 'shadow', '[box-shadow:none]']) assert.equal(swap(el(typedShadow + ' ' + other)), 0, other)
+  const merges = { path: 'src/utils.ts', text: 'import { clsx } from "clsx"\nimport { twMerge } from "tailwind-merge"\nexport function cn(...inputs) { return twMerge(clsx(inputs)) }\n' }, card = '<div className={cn("' + typedShadow + '", className)} />'
+  assert.equal(swap(card, merges), 1, 'nothing else sets a shadow')
+  assert.equal(swap(card, merges, { path: 'src/b.tsx', text: 'export const B = () => <Card className="shadow-lg" />' }), 0)
+})
+test('shadows: what a name can’t be, and what isn’t read as a shadow', () => {
+  const wrong = (name: string) => !!shadowNameWrong(name, [four('', '  --color-card: red;\n')], undefined, word => word === 'accent')
+  for (const name of ['lg', 'Popover', 'red', 'card', 'accent', 'none', 'a_b', 'large']) assert.ok(wrong(name), name)
+  for (const name of ['popover', 'dialog', 'floating-bar']) assert.ok(!wrong(name), name)
+  for (const cls of ['shadow-[#fff]', 'shadow-[var(--x)]', 'shadow-[0_1px_2px_var(--x)]', 'shadow-lg', 'shadow-[color:red]']) assert.equal(shadowReader.read(cls, new Set())?.value, undefined, cls)
+  assert.equal(shadowReader.read('drop-shadow-[0_1px_2px_#000]', new Set()), undefined)
+})
+test('a named shadow read back: Tailwind 3’s second line isn’t a difference, another shadow is', () => {
+  const two = 'inset 0 1px 0 #fff, 0 4px 30px rgb(0 0 0 / 0.1)', key = 'inset_0_1px_0_#fff,_0_4px_30px_rgb(0_0_0_/_0.1)', names = [{ from: 'shadow-[' + key + ']', to: 'shadow-card', value: two, variable: '--shadow-card' }]
+  const box = '--tw-ring-shadow: 0 0 #0000; box-shadow: var(--tw-shadow)', cls = (c: string) => '.' + c.replace(/[^\w-]/g, '\\$&')
+  const before = { classes: ['p ' + names[0].from], rules: [{ at: '', text: cls(names[0].from) + ' { --tw-shadow: inset 0 1px 0 #fff,0 4px 30px rgb(0 0 0 / 0.1); --tw-shadow-colored: inset 0 1px 0 var(--tw-shadow-color), 0 4px 30px var(--tw-shadow-color); ' + box + ' }' }], styles: ['--tw-shadow: ' + two.replace(', ', ',') + '\nbox-shadow: a'] }
+  const after = (value: string, shows = 'a') => ({ classes: ['p shadow-card'], rules: [{ at: '', text: ':root { --shadow-card: ' + value + '; }' }, { at: '', text: '.shadow-card { --tw-shadow: var(--shadow-card); --tw-shadow-colored: var(--shadow-card); ' + box + ' }' }], styles: ['--shadow-card: ' + value + '\n--tw-shadow: ' + value + '\n--tw-shadow-colored: ' + value + '\nbox-shadow: ' + shows] })
+  assert.equal(valuesDiffer(before, after(two), names), undefined)
+  assert.ok(valuesDiffer(before, after(two.replace('30px', '31px')), names)); assert.ok(valuesDiffer(before, after(two, 'b'), names))
 })

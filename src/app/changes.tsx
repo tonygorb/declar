@@ -336,8 +336,8 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
       {diffRows(edits, shown.id)}</div>}</>}
   </div>
 }
-const kindTitle = { text: 'Text sizes', corner: 'Corners', line: 'Borders' }
-const Sample = ({ kind, value }: TypedName) => <span className="mk1" style={kind === 'text' ? { fontSize: value } : undefined}>{kind === 'text' ? 'Aa' : <i style={kind === 'corner' ? { width: 16, height: 16, borderRadius: value, background: 'var(--ink-3)' } : { width: 18, height: value, background: 'var(--ink)' }} />}</span>
+const kindTitle = { text: 'Text sizes', corner: 'Corners', shadow: 'Shadows', line: 'Borders' }
+const Sample = ({ kind, value }: TypedName) => <span className="mk1" style={kind === 'text' ? { fontSize: value } : undefined}>{kind === 'text' ? 'Aa' : <i style={kind === 'corner' ? { width: 16, height: 16, borderRadius: value, background: 'var(--ink-3)' } : kind === 'shadow' ? { width: 14, height: 14, borderRadius: 3, background: 'var(--object)', boxShadow: value } : { width: 18, height: value, background: 'var(--ink)' }} />}</span>
 /** "Corners and spacing are among them, because …": the kinds that stay typed in an app whose sizes grow with the screen */
 const growsLine = (kinds: TypedKind[]) => { const all = kinds.map(kind => kindTitle[kind].toLowerCase()).join(' and '); return all && ' ' + all[0].toUpperCase() + all.slice(1) + ' are among them, because your app’s sizes grow on wide screens and these don’t.' }
 /** A section's rows (sc-clean-change): up to four in full, and from five the three used most, with the rest one press away */

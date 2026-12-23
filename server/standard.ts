@@ -15,8 +15,9 @@ import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from
 import { colorRolesDraft, colorsWhy, valuesWhy, type ColorQuestion, type ColorRoles, type CleanupInput } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
 import { resolveToken, type Change, type Draft, type Token } from '../shared/system.ts'
+import { shadowNameWrong, shadowReader, shadowText } from './class-steps.ts'
 import { typedColors, type Place } from '../shared/mess.ts'
-import { classSwapper, order, order3 } from './class-colors.ts'
+import { appOf, classSwapper, groupsOf, order, order3 } from './class-colors.ts'
 
 export type FoundComponent = { name: string; file: string; parts: number; variants?: number; sizes?: number; importedIn: number
   /** sc-std-component: every <Name> the app writes outside the ui folder, and the files they're in */ uses?: number; usedIn?: number
@@ -198,9 +199,22 @@ export function handWrittenOf(repo: Repo) {
   const literals = new Map<string, Place[]>()
   for (const l of typedColors(files, path => path === sheet?.path)) { const key = l.value.toLowerCase(); literals.set(key, [...(literals.get(key) ?? []), l]) }
   const classes = classCounts(files, [...literals.keys()].filter(value => value[0] === '#').map(value => '[' + value + ']'))
+  const shadows = shadowsOf(repo, files)
   return {
+    ...(shadows.length ? { shadows } : {}),
     literals: [...literals].sort((a, b) => b[1].length - a[1].length).map(([value, places]) => ({ value, uses: places.length, classes: classes.get('[' + value + ']') ?? 0, files: new Set(places.map(p => p.file)).size, places: places.slice(0, 20).map(p => p.file + ':' + p.line) }))
   }
+}
+
+/** Shadows typed in classes in 3 places or more, for the agent to name by what they are for */
+function shadowsOf(repo: Repo, files: { path: string; text: string }[]) {
+  if (namesBlocked(repo) || !valuesSheet(repo, files)) return []
+  const app = appOf(files), out = new Map<string, Set<string>>()
+  for (const file of files) if (file.text.includes(shadowReader.quick)) for (const group of groupsOf(file, app)) for (const span of group.spans) for (const m of file.text.slice(span.start, span.end).matchAll(/\S+/g)) {
+    const value = shadowReader.read(m[0], new Set())?.value
+    if (value) (out.get(value) ?? out.set(value, new Set()).get(value)!).add(file.path + ':' + file.text.slice(0, span.start + m.index).split('\n').length + ':' + (span.start + m.index))
+  }
+  return [...out].filter(([, at]) => at.size >= 3).sort((a, b) => b[1].size - a[1].size).slice(0, 20).map(([value, at]) => ({ value: shadowText(value), classes: at.size, places: [...at].slice(0, 20).map(place => place.replace(/:\d+$/, '')) }))
 }
 
 /** D124: worth a cleanup when a color is typed out in classes 3 times or more (one used once or twice stays as written), or when one
@@ -284,7 +298,13 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   const kept = [...new Set(input.keep ?? [])]
   // Its text sizes too, listed until the app itself was checked with them. A cleanup with a merge moves colors on purpose
   // Another agent's draft has no conversation in Declar to ask in, so it names the colors alone
-  const values = input.clean && !calls && !origin.merged ? valuesFor(repo, draft.changes) : undefined
+  const earlier = input.id ? proposalsOf(repo).find(p => p.id === input.id)?.origin : undefined
+  const shadows = input.shadows ?? (earlier?.kind === 'color-roles' ? (earlier as ColorRoles).values?.shadows : undefined)
+  for (const { name } of input.shadows ?? []) {
+    const wrong = shadowNameWrong(name, files, three ? tailwindConfigs(repo)[0] : undefined, word => !!system.tokens['color.' + word] || !!system.tokens[word])
+    if (wrong) throw new Error('The shadow name ' + name + ' can’t be used: ' + wrong + '.')
+  }
+  const values = input.clean && !calls && !origin.merged ? valuesFor(repo, draft.changes, shadows) : undefined
   if (values) { draft.rationale = draft.rationale === colorsWhy ? valuesWhy : draft.rationale }
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
   const full = { ...origin, ...(values ? { values } : {}), ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }

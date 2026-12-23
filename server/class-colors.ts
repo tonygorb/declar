@@ -10,7 +10,7 @@ import { kindOf } from '../shared/standard.ts'
 type Node = { type: string; start: number; end: number; [key: string]: unknown }
 export type Span = { start: number; end: number; /** Joined to something else on this side, so its first or last class may be half a class */ openStart?: boolean; openEnd?: boolean; /** The branches it is in: two sides of one condition never show together */ sides: string[] }
 /** The classes one element or one helper call can give. open: others can join them that aren't written here */
-export type Group = { spans: Span[]; open: boolean }
+export type Group = { spans: Span[]; open: boolean; /** Classes from elsewhere can reach it through tailwind-merge, which drops the one it knows and keeps a name it doesn't */ mixes?: boolean }
 const helpers = new Set(['cn', 'cx', 'clsx', 'cva', 'tv', 'twMerge', 'twJoin', 'classNames', 'classnames'])
 const classAttribute = /^(class|className|classNames|\w+Class(Name|Names)?)$/
 // An email or a share image is drawn without the app's stylesheet, where the new name lives; a native app has no stylesheet at all
@@ -70,14 +70,15 @@ export function groupsOf({ path, text }: Source, app: App): Group[] {
           const group: Group = { spans: [], open: false }
           classesIn(value, group)
           // A component adds classes of its own, unless it comes from a package or merges the ones it is given
+          group.mixes = group.open || !/^[a-z]/.test(name)
           group.open = /^[a-z]/.test(name) ? group.open && !merged : !app.takes(name) && !(merged && !app.has(name))
-          if (merged || (!/^[a-z]/.test(name) && app.takes(name) && group.spans.length < 2)) for (const span of group.spans) out.push({ spans: [span], open: group.open })
+          if (merged || (!/^[a-z]/.test(name) && app.takes(name) && group.spans.length < 2)) for (const span of group.spans) out.push({ spans: [span], open: group.open, mixes: group.mixes || group.spans.length > 1 })
           else out.push(group)
         }
         return
       }
       if (node.type === 'CallExpression' && helpers.has(String((node.callee as Node).name))) {
-        const group: Group = { spans: [], open: true }
+        const group: Group = { spans: [], open: true, mixes: true }
         classesIn(node, group)
         // Where its classes go isn't known here; with tailwind-merge they are merged there, as shadcn's cn(buttonVariants()) does
         if (app.merges.size) group.open = false

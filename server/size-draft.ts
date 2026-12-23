@@ -3,9 +3,9 @@
 // Drafted here, offered only after the app itself showed that nothing moved (server/screen-proof.ts).
 import type { Change, Token } from '../shared/system.ts'
 import { lineEdits as cssEdits, linesIn, looksFor, spotIn, typedKinds, type Source, type TypedKind } from '../shared/color-roles.ts'
-import { themeValues, tokenKey } from '../shared/css-tokens.ts'
+import { readValue, themeValues, tokenKey } from '../shared/css-tokens.ts'
 import { nameSizes, sizeSwapper, tailwindText, typedSizes, type Step } from './class-sizes.ts'
-import { cornerReader, lineNames, lineReader, nameCorners, nameLines } from './class-steps.ts'
+import { cornerReader, lineNames, lineReader, nameCorners, nameLines, nameShadows, shadowReader, shadowText, type GivenShadow } from './class-steps.ts'
 import { addSteps, configBlocked, configSizes, lineEdits, sizeVariable as variableOf, withEdits, type StepKey } from './tailwind-colors.ts'
 import type { Named } from './value-proof.ts'
 
@@ -87,37 +87,44 @@ function written(files: Source[], sheet: Source, config: Source | undefined, swa
       homes.push({ kind: 'code', id: config.path, value: { edits: lineEdits(config.text, text) } })
     }
   }
-  const tokens: Change[] = fresh.map(name => { const [, n, unit] = /^([\d.]+)(px|rem)$/.exec(name.value)!; return { kind: 'token', id: tokenKey(name.variable!), value: { type: 'dimension', value: { value: Number(n), unit }, description: name.says + ', typed out in classes until now.' } as Token } })
+  const tokens: Change[] = fresh.map(name => { const description = name.says + ', typed out in classes until now.'
+    if (name.config!.key === 'boxShadow') return { kind: 'token', id: tokenKey(name.variable!), value: shadowToken(name.value, description) }
+    const [, n, unit] = /^([\d.]+)(px|rem)$/.exec(name.value)!; return { kind: 'token', id: tokenKey(name.variable!), value: { type: 'dimension', value: { value: Number(n), unit }, description } as Token } })
   return { sizes: given.map(name => ({ name: name.name, value: name.value, classes: classes.get(name.key)!, ...(name.own ? { own: name.own } : { id: tokenKey(name.variable!) }) })), changes: [...tokens, ...homes, ...swaps],
     named: given.flatMap(name => name.named),
     left: [...typed.values()].reduce((a, b) => a + b, 0) - [...classes.values()].reduce((a, b) => a + b, 0),
     leftValues: [...typed].filter(([value, n]) => n > (classes.get(value) ?? 0)).length, block }
 }
 /** The same for corners, and for borders and rings. grows: they stay typed because the app's sizes grow with the screen */
-export function stepDraft(kind: 'corner' | 'line', files: Source[], sheet: Source | undefined, config: Source | undefined, taken: (id: string) => boolean, enough = 3): SizeDraft | { none: true; leftValues: number; grows?: true } | undefined {
-  const reader = kind === 'corner' ? cornerReader : lineReader(lineNames(files, config)), typed = typedSizes(files, reader)
+export function stepDraft(kind: 'corner' | 'line' | 'shadow', files: Source[], sheet: Source | undefined, config: Source | undefined, taken: (id: string) => boolean, shadows: GivenShadow[] = [], enough = 3): SizeDraft | { none: true; leftValues: number; grows?: true } | undefined {
+  const reader = kind === 'corner' ? cornerReader : kind === 'shadow' ? shadowReader : lineReader(lineNames(files, config)), typed = typedSizes(files, reader)
   if (!typed.size || !sheet) return undefined
   const swap = sizeSwapper(files, [], reader), counted = new Map<string, number>(), same = new Map([...typed.keys()].map(key => [key, '']))
   for (const file of files) for (const [key, n] of swap(file, same).swapped) counted.set(key, (counted.get(key) ?? 0) + n)
-  const utilitiesOf = (key: string) => kind === 'corner' ? ['rounded'] : [key.slice(0, key.lastIndexOf(' '))], valueOf = (key: string) => key.slice(key.lastIndexOf(' ') + 1)
+  const utilitiesOf = (key: string) => kind === 'corner' ? ['rounded'] : kind === 'shadow' ? ['shadow'] : [key.slice(0, key.lastIndexOf(' '))], valueOf = (key: string) => key.slice(key.lastIndexOf(' ') + 1)
   const wanted = [...counted].filter(([key, n]) => n >= enough && !utilitiesOf(key).some(u => files.some(f => looksFor(f.text, u + '-[' + valueOf(key) + ']')))).sort((a, b) => b[1] - a[1]).map(([key]) => key)
   const none = (grows?: true) => ({ none: true as const, leftValues: typed.size, ...(grows ? { grows } : {}) })
   if (!wanted.length) return none()
-  const roots = rootSizes(files), found = kind === 'line' ? nameLines(wanted, files, config) : roots && nameCorners(wanted, files, config, roots)
+  const roots = rootSizes(files), found = kind === 'line' ? nameLines(wanted, files, config) : kind === 'shadow' ? nameShadows(wanted.filter(key => 'value' in readValue(shadowText(key))), shadows, files, config) : roots && nameCorners(wanted, files, config, roots)
   if (!found) return none(!roots || roots[1] > 16 ? true : undefined)
   // A new name something already answers to: a token, a variable, a class that does nothing today
   const free = found.filter(n => n.own || !taken(tokenKey(n.variable!)) && !files.some(f => f.text.includes(n.variable!) || new RegExp('(?<![\\w-])(?:' + n.utilities.join('|') + ')' + escapedPattern(n.put) + '(?![\\w.-])').test(f.text)))
   if (!free.length) return none()
   const puts = new Map(free.map(n => [n.key, n.put]))
-  return written(files, sheet, config, file => swap(file, puts), typed, free.map(n => ({ key: n.key, value: n.value, name: n.name, says: (kind === 'corner' ? 'The corner ' : 'The line width ') + n.value, ...(n.own ? { own: n.own } : {}), ...(n.variable ? { variable: n.variable } : {}), ...(n.config && !n.own ? { config: n.config } : {}),
-    named: n.utilities.map(u => ({ from: u + '-[' + n.value + ']', to: u + n.put, value: n.value, ...(n.variable ? { variable: n.variable } : {}), ...(n.written ? { written: n.written } : {}) })) })))
+  return written(files, sheet, config, file => swap(file, puts), typed, free.map(n => ({ key: n.key, value: n.value, name: n.name, says: (kind === 'corner' ? 'The corner ' : kind === 'shadow' ? 'The shadow ' : 'The line width ') + n.value, ...(n.own ? { own: n.own } : {}), ...(n.variable ? { variable: n.variable } : {}), ...(n.config && !n.own ? { config: n.config } : {}),
+    named: n.utilities.map(u => ({ from: u + '-[' + (kind === 'shadow' ? n.key : n.value) + ']', to: u + n.put, value: n.value, ...(n.variable ? { variable: n.variable } : {}), ...(n.written ? { written: n.written } : {}) })) })))
+}
+/** As the app wrote it, so the stylesheet's line stays the same */
+function shadowToken(css: string, description: string) {
+  const read = readValue(css) as { type: 'shadow'; value: unknown }
+  return { type: 'shadow', value: read.value, description, extensions: { 'org.declar.source': { $value: css, read: read.value } } } as Token
 }
 const escapedPattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export type ValuesDraft = { names: (SizeName & { kind: TypedKind })[]; changes: Change[]; named: Named[]; leftValues: number; /** Kinds that stay typed because the app's sizes grow with the screen */ grows: TypedKind[]; blocks: string[] }
 /** A cleanup's change with the other kinds put in: each drafted on the files as the ones before leave them, then written as one set
  *  of edits on the files as they are, since one line can hold several. Undefined when nothing but colors can be named */
-export function withSizes(files: Source[], changes: Change[], paths: { sheet?: string; config?: string }, taken: (id: string) => boolean, kinds: TypedKind[] = typedKinds): ValuesDraft | undefined {
+export function withSizes(files: Source[], changes: Change[], paths: { sheet?: string; config?: string }, taken: (id: string) => boolean, shadows: GivenShadow[] = [], kinds: TypedKind[] = typedKinds): ValuesDraft | undefined {
   const edits = new Map(changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : []))
   let now = files.map(file => { const own = edits.get(file.path); if (!own) return file
     const text = withEdits(file.text, own)
@@ -128,8 +135,8 @@ export function withSizes(files: Source[], changes: Change[], paths: { sheet?: s
     const at = (path?: string) => now.find(file => file.path === path), code = now.filter(file => file.path !== paths.config), has = (id: string) => given.has(id) || taken(id)
     let draft: SizeDraft | { none: true; leftValues: number; grows?: true } | undefined
     // A config that can't take this kind may take the next one
-    try { draft = kind === 'text' ? sizeDraft(code, at(paths.sheet), at(paths.config), has) : stepDraft(kind, code, at(paths.sheet), at(paths.config), has) } catch { draft = undefined }
-    draft ??= { none: true, leftValues: typedSizes(code, kind === 'text' ? undefined : kind === 'corner' ? cornerReader : lineReader()).size }
+    try { draft = kind === 'text' ? sizeDraft(code, at(paths.sheet), at(paths.config), has) : stepDraft(kind, code, at(paths.sheet), at(paths.config), has, shadows) } catch { draft = undefined }
+    draft ??= { none: true, leftValues: typedSizes(code, kind === 'text' ? undefined : kind === 'corner' ? cornerReader : kind === 'shadow' ? shadowReader : lineReader()).size }
     out.leftValues += draft.leftValues
     if ('none' in draft) { if (draft.grows) out.grows.push(kind); continue }
     const own = new Map(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : []))

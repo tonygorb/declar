@@ -37,11 +37,16 @@ export function ruleBack(text: string, names: Named[]) {
 }
 const touches = (text: string, names: Named[]) => names.some(n => new RegExp(literal(escaped(n.from)) + '(?![\\w-])').test(text))
 
+/** Tailwind 3 writes a shadow a second time for a shadow-red-500 beside it, which a shadow that reads a variable can't be given: a
+ *  typed one with such a class keeps its value (server/class-steps.ts), so that line is used nowhere. It also joins two shadows without
+ *  a space. Both are read alike where a shadow was named; the shadow each element shows is compared as it is */
+const shadowsAlike = (text: string) => text.replace(/--tw-shadow-colored:[^;}\n]*;?\s*/g, '').replace(/,\s+/g, ',')
 /** What differs between a page before and after its values were named, in words for the log; undefined when nothing does */
 export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string | undefined {
   if (before.classes.length !== after.classes.length) return 'elements: ' + before.classes.length + ' | ' + after.classes.length
   for (const [i, list] of before.classes.entries()) { const a = classesBack(list, names), b = classesBack(after.classes[i], names); if (a !== b) return 'classes: ' + a + ' | ' + b }
-  const read = (rules: Rule[]) => rules.map(r => ({ at: r.at, text: ruleBack(r.text, names) })).filter(r => !/\{\s*\}$/.test(r.text)).map(r => ({ key: r.at + r.text, named: touches(r.text, names) }))
+  const alike = names.some(n => n.from.startsWith('shadow-[')) ? shadowsAlike : (text: string) => text
+  const read = (rules: Rule[]) => rules.map(r => ({ at: r.at, text: alike(ruleBack(r.text, names)) })).filter(r => !/\{\s*\}$/.test(r.text)).map(r => ({ key: r.at + r.text, named: touches(r.text, names) }))
   const was = read(before.rules), is = read(after.rules)
   // Tailwind sorts rules by name, so a renamed one may have moved. That is no change where nothing else on the element sets the same
   // thing, which the styles below show; that it is there, inside the same @media and with the same value, is asked here
@@ -58,7 +63,7 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   if (before.styles.length !== after.styles.length) return 'styles: ' + before.styles.length + ' | ' + after.styles.length
   // The browser lists every variable on every element, the new names' own too. Those are left out only with the exact value
   const own = new Set(names.flatMap(n => n.variable ? [n.variable + ': ' + (n.written ?? n.value)] : []))
-  const lines = (style: string) => style.split('\n').filter(line => !own.has(line))
+  const lines = (style: string) => style.split('\n').filter(line => !own.has(line)).map(alike).filter(Boolean)
   for (const [i, style] of before.styles.entries()) if (style !== after.styles[i]) {
     const a = lines(style), b = lines(after.styles[i]), n = Math.max(a.length, b.length)
     for (let at = 0; at < n; at++) if (a[at] !== b[at]) return 'style of element ' + i + ': ' + a[at] + ' | ' + b[at]
