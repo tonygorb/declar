@@ -22,21 +22,22 @@ const reasons = (by: LeftBy): [number, string, string][] => [
   [by.risky ?? 0, 'could look different with a name', 'could look different with a name'],
   [by.unnamed ?? 0, 'didn’t get a clear name', 'didn’t get a clear name'],
 ]
-/** "I left 24 colors as they are: 17 do different jobs, and 7 show only in Light or only in Dark." in the reply, "24 colors were left
- *  as they are: …" on the change page. Nothing when none was left */
-export function leftLine(by: LeftBy, on: 'reply' | 'page') {
-  const said = reasons(by).filter(([n]) => n > 0), all = said.reduce((n, [of]) => n + of, 0), one = all === 1
+/** The reasons that hold for some color, each with its count and its words for that many */
+export const leftReasons = (by: LeftBy) => reasons(by).filter(([count]) => count > 0).map(([count, single, more]) => ({ count, text: count === 1 ? single : more, ...(more === 'do different jobs' ? { jobs: true as const } : {}) }))
+/** "I left 24 colors as they are: 17 do different jobs, and 7 show only in Light or only in Dark." Nothing when none was left */
+export function leftLine(by: LeftBy) {
+  const said = leftReasons(by), all = said.reduce((n, r) => n + r.count, 0), one = all === 1
   if (!all) return ''
   if (said.length === 1 && by.jobs) return jobsLine(all)
-  const colors = all.toLocaleString('en-US') + (one ? ' color' : ' colors'), start = on === 'reply' ? 'I left ' + colors + ' as ' + (one ? 'it is' : 'they are') : colors + (one ? ' was left as it is' : ' were left as they are')
-  if (said.length === 1) return start + ', because ' + (one ? 'it ' + said[0][1] : 'they ' + said[0][2]) + '.'
-  const parts = said.map(([n, single, more]) => n.toLocaleString('en-US') + ' ' + (n === 1 ? single : more))
+  const start = 'I left ' + all.toLocaleString('en-US') + (one ? ' color as it is' : ' colors as they are')
+  if (said.length === 1) return start + ', because ' + (one ? 'it ' : 'they ') + said[0].text + '.'
+  const parts = said.map(r => r.count.toLocaleString('en-US') + ' ' + r.text)
   return start + ': ' + (parts.length > 2 ? parts.slice(0, -1).join(', ') : parts[0]) + ', and ' + parts.at(-1) + '.'
 }
 
 /** How many places one color keeps */
 export const restOf = (rest: Rest[] | undefined, value: string) => rest?.find(r => r.value.toLowerCase() === value.toLowerCase())?.files.reduce((n, f) => n + f.places, 0) ?? 0
-/** The line under Colors, and each file with its count, the most first */
+/** What to do about them, and each file with its count, the most first */
 export function restLines(rest: Rest[] | undefined) {
   const files = new Map<string, number>()
   for (const f of rest?.flatMap(r => r.files) ?? []) files.set(f.path, (files.get(f.path) ?? 0) + f.places)

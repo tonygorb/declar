@@ -990,7 +990,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     // A first-run brief's draft reads as a references draft does (sc-first-run-typed-draft): its own title, Apply and the redos
     else if (cleanup && answer.proposals.length) {
       const made = proposalsOf(repo).find(item => item.id === answer.proposals[answer.proposals.length - 1]), report = made && reportOf(repo, made)
-      if (made?.origin?.kind === 'color-roles' && made.origin.values) updateProposal(repo, made.id, item => ({ ...item, origin: { ...item.origin as ColorRoles, thread: thread.id } }))
+      if (made?.origin?.kind === 'color-roles') updateProposal(repo, made.id, item => ({ ...item, origin: { ...item.origin as ColorRoles, thread: thread.id } }))
       if (report) answer.text = report
       let findings = 0
       try { findings = lastCheck(repo)?.findings.length ?? 0 } catch { /* no Check yet */ }

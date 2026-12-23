@@ -392,11 +392,12 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'part-undo') {
           // Undo on the message after Apply: the files go back at once (D146)
           const id = z.object({ id: z.uuid() }).parse(payload).id
-          if (proposalsOf(repo).find(item => item.id === id)?.origin?.kind !== 'part') throw new Error('Use Revert on this change.')
+          const kind = proposalsOf(repo).find(item => item.id === id)?.origin
+          if (kind?.kind !== 'part' && !(kind?.kind === 'color-roles' && kind.clean)) throw new Error('Use Revert on this change.')
           // A revert that waits already may have been revised since: it is reviewed, never applied unseen
           if (proposalsOf(repo).some(item => item.revertOf === id && item.status === 'pending')) throw new Error('The opposite change waits for your review already. Open it in Changes.')
           const next = decideProposal(repo, draftRevert(repo, id, 'Declar', true).id, 'apply'), item = next.proposals.find(item => item.id === id)!
-          undonePart(repo, item)
+          if (item.origin?.kind === 'part') undonePart(repo, item)
           return json(res, next)
         }
         if (action === 'decision') {

@@ -3,13 +3,12 @@ import { test } from 'node:test'
 import { leftLine, placesLeft, restLines, restOf } from '../shared/left-colors.ts'
 
 test('one sentence for every color that was left, a count for each reason', () => {
-  assert.equal(leftLine({ jobs: 17, mode: 7 }, 'reply'), 'I left 24 colors as they are: 17 do different jobs, and 7 show only in Light or only in Dark.')
-  assert.equal(leftLine({ jobs: 17, mode: 7 }, 'page'), '24 colors were left as they are: 17 do different jobs, and 7 show only in Light or only in Dark.')
-  assert.equal(leftLine({ jobs: 8, same: 1 }, 'reply'), 'I left 9 colors as they are: 8 do different jobs, and 1 looks the same as a name you already have.')
-  assert.equal(leftLine({ jobs: 1, mode: 1, all: 'Dark', half: 3, risky: 1, unnamed: 2 }, 'reply'), 'I left 8 colors as they are: 1 does different jobs, 1 shows only in Dark, 3 can take a name in fewer than half of their places, 1 could look different with a name, and 2 didn’t get a clear name.')
-  assert.equal(leftLine({ same: 1 }, 'reply'), 'I left 1 color as it is, because it looks the same as a name you already have.')
-  assert.equal(leftLine({ jobs: 8 }, 'reply'), '8 colors do different jobs in different places, so they were left as they are.')
-  assert.equal(leftLine({}, 'page'), '')
+  assert.equal(leftLine({ jobs: 17, mode: 7 }), 'I left 24 colors as they are: 17 do different jobs, and 7 show only in Light or only in Dark.')
+  assert.equal(leftLine({ jobs: 8, same: 1 }), 'I left 9 colors as they are: 8 do different jobs, and 1 looks the same as a name you already have.')
+  assert.equal(leftLine({ jobs: 1, mode: 1, all: 'Dark', half: 3, risky: 1, unnamed: 2 }), 'I left 8 colors as they are: 1 does different jobs, 1 shows only in Dark, 3 can take a name in fewer than half of their places, 1 could look different with a name, and 2 didn’t get a clear name.')
+  assert.equal(leftLine({ same: 1 }), 'I left 1 color as it is, because it looks the same as a name you already have.')
+  assert.equal(leftLine({ jobs: 8 }), '8 colors do different jobs in different places, so they were left as they are.')
+  assert.equal(leftLine({}), '')
 })
 test('the places a new name doesn’t reach, by file', () => {
   const rest = placesLeft([

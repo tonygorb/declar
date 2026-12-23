@@ -3,9 +3,10 @@
 // built and opened with them, so the change can always be applied as it stands. The words are Declar's, not the agent's.
 import { existsSync } from 'node:fs'
 import { join, posix } from 'node:path'
-import { colorsWhy, editedLine, jobsLine, typedKinds, valuesWhy, type ColorRoles, type TypedName, type TypedValues } from '../shared/color-roles.ts'
+import { colorsWhy, editedLine, typedPlaces, valuesWhy, type ColorRoles, type TypedName, type TypedValues } from '../shared/color-roles.ts'
 import { cssValue, type Change, type Proposal, type Token } from '../shared/system.ts'
-import { leftLine } from '../shared/left-colors.ts'
+import { leftReasons, restOf } from '../shared/left-colors.ts'
+import { otherReader, typedSizes } from './class-sizes.ts'
 import type { Named } from './value-proof.ts'
 import { namesWithStays } from './coverage.ts'
 import { sources, styles } from './adopt.ts'
@@ -34,7 +35,7 @@ function drafted(repo: Repo, colors: Change[], shadows?: TypedValues['shadows'])
   const names: TypedName[] = draft.names.map(({ classes, ...name }) => ({ ...name, places: classes }))
   const at = (changes: Change[]) => [...editsOf(changes)].map(([path, edits]) => { const before = files.find(f => f.path === path)!.text; return { path, before, after: withEdits(before, edits)! } })
   const counted = () => { const edits = editsOf(draft.changes), after = files.map(f => ({ ...f, text: withEdits(f.text, edits.get(f.path) ?? []) ?? f.text })); return namesWithStays(names, after, after.find(f => f.path === config?.path)) }
-  return { names, counted, left: draft.leftValues, grows: draft.grows, changes: draft.changes, named: draft.named, blocks: draft.blocks, config: config?.path, files: () => at(draft.changes), colored: () => at(colors), sheet: sheet.path }
+  return { names, counted, left: draft.leftValues, other: typedSizes(code, otherReader).size, grows: draft.grows, changes: draft.changes, named: draft.named, blocks: draft.blocks, config: config?.path, files: () => at(draft.changes), colored: () => at(colors), sheet: sheet.path }
 }
 /** The folder of the app the stylesheet is in, from the repo's own */
 function rootOf(repo: Repo, sheet: string) {
@@ -48,11 +49,11 @@ export function valuesFor(repo: Repo, colors: Change[], shadows?: TypedValues['s
   // A stylesheet or a config that can't take the names: the colors are named as before
   try { draft = drafted(repo, colors, shadows) } catch { return undefined }
   const runs = draft && commandsAt(repo, rootOf(repo, draft.sheet))
-  return draft && runs ? { names: draft.counted(), left: draft.left, ...(shadows?.length ? { shadows } : {}), ...(draft.grows.length ? { grows: draft.grows } : {}), state: 'ask', runs } : undefined
+  return draft && runs ? { names: draft.counted(), left: draft.left, ...(draft.other ? { other: draft.other } : {}), ...(shadows?.length ? { shadows } : {}), ...(draft.grows.length ? { grows: draft.grows } : {}), state: 'ask', runs } : undefined
 }
 
 const revise = (repo: Repo, id: string, values: Partial<TypedValues>, rationale?: string) => updateProposal(repo, id, item => {
-  const { asked: _, ...was } = cleanup(item)!.values
+  const { asked: _, tried: __, ...was } = cleanup(item)!.values
   return { ...item, ...(rationale && (item.rationale === colorsWhy || item.rationale === valuesWhy) ? { rationale } : {}), origin: { ...cleanup(item)!, values: { ...was, ...values } } }
 })
 const again = (id: string, label: string): Said['next'] => [{ icon: 'check', label, action: 'part-check:' + id }]
@@ -67,8 +68,8 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
   const none = !origin.roles.length
   // With no colors to name there is nothing to apply without the check: the change waits for it (sc-clean-change-none)
   if (answer === 'later') { revise(repo, id, { state: none ? 'ask' : 'later' }, none ? undefined : colorsWhy); return { text: none ? 'Nothing is named yet. That needs a check in your app first.' : 'Only the colors are named. The rest needs a check in your app first.', next: again(id, 'Check my app') } }
-  const n = origin.roles.length + origin.values.names.length, intro = count(n, 'value') + (n === 1 ? ' gets a name.' : ' get names.')
-  if (answer === 'review' && !trusted(repo)) { revise(repo, id, { asked: true }); return { text: intro + ' First I’d like to check it in your app.' } }
+  const n = origin.roles.length + origin.values.names.length
+  if (answer === 'review' && !trusted(repo)) { revise(repo, id, { asked: true }); return { text: 'First I’d like to check it in a copy of your app.' } }
   if (answer === 'always') keepParts(repo, kept => ({ ...kept, told: true }))
   // Allowed on import, not here: the first step names what runs
   if (answer === 'review' && !keptParts(repo).told) step('Runs ' + origin.values.runs + ' in a temporary copy', true)
@@ -84,12 +85,12 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
     // Written only onto the colors that were checked, asked again under the lock
     reviseProposal(repo, id, { title: item.title, rationale: item.rationale, changes: draft.changes }, { ...now, blocks: [...new Set([...(now.blocks ?? []), ...draft.blocks])], ...(draft.config && draft.changes.some(c => c.id === draft.config) ? { config: draft.config } : {}),
       values: { ...values, names: draft.counted(), named: inUse(draft.named, draft.changes), left: draft.left, state: 'done', proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length, ...(unseen.length ? { unseen } : {}) } } }, colors)
-    return { text: (answer === 'review' ? intro + ' ' : '') + (proof.built ? 'I built a copy of your app and' : 'I opened a copy of your app and') + ' compared ' + count(proof.pages.length, 'page') + ' before and after. ' + (proof.pages.length === 1 ? 'It looks' : 'They look') + ' the same.' + unseenLine(unseen.length, n) + '\n\nNothing changes until you apply it.' }
+    return { text: 'It’s ready to review.' + (unseen.length ? ' ' + unseenLine(unseen.length, n) + '\n\n' : ' ') + 'Nothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) { revise(repo, id, { state: 'ask' }); return { text: 'Stopped before the check was done. Nothing was changed.', next: again(id, 'Check again') } }
     const e = error as Error & { detail?: string }
     keepParts(repo, kept => ({ ...kept, refused: [...(kept.refused ?? []), 'cleanup: ' + (error instanceof Unproven ? '' : 'error, ') + e.message + ' | ' + String(e.detail ?? '').slice(-1500)].slice(-10) }))
-    try { revise(repo, id, { state: none ? 'ask' : 'failed' }, none ? undefined : colorsWhy) } catch { return { text: 'This change was reviewed or removed meanwhile. Nothing was added to it.' } }
+    try { revise(repo, id, none ? { state: 'ask', tried: true } : { state: 'failed' }, none ? undefined : colorsWhy) } catch { return { text: 'This change was reviewed or removed meanwhile. Nothing was added to it.' } }
     return { text: none ? 'I couldn’t check your app, so nothing is named yet.' : 'I couldn’t check your app, so I named only the colors.', next: again(id, 'Check again') }
   }
 }
@@ -106,7 +107,7 @@ export function unseenNames(o: ColorRoles, names: TypedName[], shown: string[]) 
   return [...o.roles.flatMap((r, i) => shown.includes(colors[i]) ? [] : [r.name]), ...names.filter(v => !seen(v)).map(v => v.name)]
 }
 /** sc-clean-change-unseen */
-const unseenLine = (n: number, all: number) => n ? '\n\n' + n + ' of the ' + all + ' names didn’t show on a page I could compare, so I haven’t checked how ' + (n === 1 ? 'it looks.' : 'they look.') : ''
+const unseenLine = (n: number, all: number) => n + ' of the ' + all + ' names didn’t show on a page I could compare, so I haven’t checked how ' + (n === 1 ? 'it looks.' : 'they look.')
 
 /** The names a change's classes really use */
 const inUse = (named: Named[], changes: Change[]) => { const words = new Set([...editsOf(changes).values()].flatMap(edits => edits.flatMap(e => e.after.split(/[\s"'`]+/).map(w => /^(?:.*:)?!?(.+?)!?$/.exec(w)?.[1] ?? '')))); return named.filter(n => words.has(n.to)) }
@@ -158,7 +159,7 @@ async function checkEdited(repo: Repo, id: string, signal: AbortSignal, step: (t
     const value = new Map(item.changes.flatMap(c => c.kind === 'token' && c.value ? [[c.id, cssValue(c.value as Token)] as const] : []))
     reviseProposal(repo, id, { title: item.title, rationale: item.rationale, changes: item.changes }, { ...now, values: { ...now.values, state: 'done', names: now.values.names.map(n => ({ ...n, value: n.id && value.get(n.id) || n.value })), named: make().named,
       proof: { ...(proof.built ? { built: true as const } : {}), edited: true, pages: proof.opened, same: proof.pages.length, ...(unseen.length ? { unseen } : {}) } } }, changes)
-    return { text: (proof.built ? 'I built' : 'I opened') + ' a copy of your app with your edit and compared ' + count(proof.pages.length, 'page') + '. Apart from your edit, ' + (proof.pages.length === 1 ? 'it looks' : 'they look') + ' the same.' + unseenLine(unseen.length, all) + '\n\nNothing changes until you apply it.' }
+    return { text: (proof.built ? 'I built' : 'I opened') + ' a copy of your app with your edit and compared ' + count(proof.pages.length, 'page') + '. Apart from your edit, ' + (proof.pages.length === 1 ? 'it looks' : 'they look') + ' the same.' + (unseen.length ? '\n\n' + unseenLine(unseen.length, all) : '') + '\n\nNothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) return { text: 'Stopped before the check was done. Nothing was changed.', next: again(id, 'Check again') }
     const e = error as Error & { detail?: string }
@@ -167,7 +168,6 @@ async function checkEdited(repo: Repo, id: string, signal: AbortSignal, step: (t
   }
 }
 
-const words = { text: 'text sizes', leading: 'line heights', space: 'spacing', corner: 'corners', shadow: 'shadows', line: 'borders' }, one = { text: 'a text size', leading: 'a line height', space: 'spacing', corner: 'a corner', shadow: 'a shadow', line: 'a border' }
 /** The value it repeats most, as the report says it: 11px text, 10px corners, 3px rings */
 const said = (v: TypedName) => v.value + ' ' + (v.kind === 'text' ? 'text' : v.kind === 'space' ? 'spacing' : v.kind === 'leading' ? 'line height' : v.kind === 'shadow' ? 'shadows' : v.kind === 'corner' ? 'corners' : /^ring/.test(v.name) ? 'rings' : /^outline/.test(v.name) ? 'outlines' : 'borders')
 /** The report of a cleanup, after an import or when it is asked for in the chat: counted here, said word for word, never by the agent
@@ -176,16 +176,14 @@ const said = (v: TypedName) => v.value + ' ' + (v.kind === 'text' ? 'text' : v.k
 export function reportOf(repo: Repo, item: Proposal) {
   const o = item.origin?.kind === 'color-roles' ? item.origin : undefined
   if (!o?.clean && !o?.values || o.questions.length || o.merged?.length) return undefined
-  const { system } = readSystem(repo), colors = Object.values(system.tokens).filter(t => t.type === 'color').length, fresh = o.roles.length, named = o.values?.names ?? [], n = fresh + named.length
-  const kinds = [...(fresh ? [fresh === 1 ? 'a color' : 'colors'] : []), ...typedKinds.flatMap(kind => { const k = named.filter(v => v.kind === kind).length; return !k ? [] : [k === 1 ? one[kind] : words[kind]] })]
-  const top = [...o.roles.map(r => ({ places: r.classes, say: r.value })), ...named.map(v => ({ places: v.places, say: said(v) }))].sort((a, b) => b.places - a.places)[0]
-  if (!top) return undefined
-  const by = o.leftBy, left = by ? leftLine(by, 'reply') : o.jobs ? jobsLine(o.jobs) : '', jobs = left && left + '\n\n'
-  if (!named.length && o.roles.every(r => !r.typed)) return 'Read ' + repo.name + '. ' + (colors ? 'It has names for ' + count(colors, 'color') + ', but it also' : 'It') + ' uses Tailwind’s own colors, like ' + top.say + ', again and again.\n\n'
-    + (n === 1 ? 'I can give 1 of them a name: ' + top.say : 'I can name ' + n + ' of them by what they’re for. Of these, you use ' + top.say + ' most') + ', in ' + count(top.places, 'place') + '.\n\n' + jobs + 'It’s one change, and every color stays the same.'
-  return 'Read ' + repo.name + '. ' + (colors ? 'It has names for ' + count(colors, 'color') + ', but many other' : 'Many') + ' values are typed by hand, again and again.\n\n'
-    + (n === 1 ? 'I can give 1 of them a name: ' + top.say + ', in ' + count(top.places, 'place') + '.'
-      : !named.length ? 'I can give ' + n + ' colors a name. The one you repeat most is ' + top.say + ', in ' + count(top.places, 'place') + '.'
-      : 'I can give ' + n + ' of them a name: ' + (kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' : '') + kinds.at(-1) + '. The one you repeat most is ' + top.say + ', in ' + count(top.places, 'place') + '.') + '\n\n'
-    + jobs + 'It’s one change, and every value stays the same.'
+  const names = o.values?.names ?? [], n = o.roles.length + names.length, typed = o.roles.filter(r => r.typed)
+  const color = (r: ColorRoles['roles'][number]) => ({ places: r.classes + restOf(o.rest, r.value), say: r.value })
+  const top = (items: { places: number; say: string }[]) => items.sort((a, b) => b.places - a.places)[0]
+  const by = leftReasons(o.leftBy ?? { jobs: o.jobs }).reduce((sum, r) => sum + r.count, 0), left = by ? ' I’ll leave ' + by + (by === 1 ? ' other as it is.' : ' others as they are.') : '', read = 'Read ' + repo.name + '. '
+  if (!n) return undefined
+  if (!names.length && !typed.length) { const most = top(o.roles.map(color))
+    return read + 'It uses some of Tailwind’s own colors again and again, like ' + most.say + ' in ' + count(most.places, 'place') + '.\n\nI can name ' + n + ' of them by what ' + (n === 1 ? 'it’s' : 'they’re') + ' for, in one change. Every color stays the same.' + left }
+  // Two of one kind are said as what they are (sc-clean-change-none)
+  const both = n === 2 && names.length === 2 && names.every(v => v.kind === 'text'), most = top([...typed.map(color), ...names.map(v => ({ places: typedPlaces(v.places, v.stays), say: both ? v.value : said(v) }))])
+  return read + (both ? 'Two text sizes' : 'Some values') + ' are typed by hand again and again, like ' + most.say + ' in ' + count(most.places, 'place') + '.\n\nI can give ' + (both ? 'both' : typed.length === o.roles.length ? n + ' of them' : count(n, 'value')) + ' a name, in one change. Every value stays the same.' + left
 }

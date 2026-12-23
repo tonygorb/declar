@@ -137,15 +137,15 @@ try {
     expect(draft?.origin.proof?.built && draft.origin.proof.seen.length === 3, at('the copy was built and all 3 places were seen: ' + JSON.stringify(draft?.origin.proof)))
     expect(reached === 0, at('the app’s copy reached a service on this computer ' + reached + ' times'))
     expect(git(path, 'status', '--porcelain') === '', at('nothing changed before Apply'))
-    await button('Review').click(); await view.locator('.prt').first().waitFor()
-    expect(/3 of 3/.test(await view.locator('.prt').first().innerText()), at('the page says what was checked'))
-    // Its pictures arrive: what is there now, and the component in its place
-    const asked = Date.now(), pictured = await view.waitForFunction(() => { const all = [...document.querySelectorAll('.prt-stage img')]; return all.length === 2 && all.every(img => img.complete && img.naturalWidth > 0) }, undefined, { timeout: 15000 }).then(() => true, () => false)
-    expect(pictured, at('both pictures show')); if (process.env.SHOTS) console.log('pictures after', Date.now() - asked, 'ms')
+    await button('Review').click(); await view.locator('.cp').first().waitFor(); await view.locator('.cp .cpr .cvb[aria-expanded="false"]').first().click()
+    expect(/all 3 places/i.test(await view.locator('.cp').first().innerText()), at('the page says what was checked: ' + await view.locator('.cp').first().innerText()))
+    // Its picture arrives: the component, as the app draws it
+    const asked = Date.now(), pictured = await view.waitForFunction(() => { const all = [...document.querySelectorAll('.cp .cpshot img')]; return all.length === 1 && all.every(img => img.complete && img.naturalWidth > 0) }, undefined, { timeout: 15000 }).then(() => true, () => false)
+    expect(pictured, at('the picture shows')); if (process.env.SHOTS) console.log('pictures after', Date.now() - asked, 'ms')
     if (process.env.SHOTS) await view.waitForTimeout(500)
     if (process.env.SHOTS) await view.screenshot({ path: join(process.env.SHOTS, 'parts-change-' + width + '.png'), fullPage: true })
     // Every check row is whole: no name cut, nothing past the edge
-    expect(await view.locator('.prt .pf').evaluateAll(rows => rows.every(row => { const edge = row.getBoundingClientRect().right + 1; return [...row.children].every(el => el.getBoundingClientRect().right <= edge && el.scrollWidth <= el.clientWidth + 1) })), at('the rows fit'))
+    expect(await view.locator('.cp .pf').evaluateAll(rows => rows.every(row => { const edge = row.getBoundingClientRect().right + 1; return [...row.children].every(el => el.getBoundingClientRect().right <= edge && el.scrollWidth <= el.clientWidth + 1) })), at('the rows fit'))
     await button('Apply change').click()
     for (let i = 0; i < 50 && (await parts())[0].status !== 'applied'; i++) await new Promise(done => setTimeout(done, 200))
     if (process.env.SHOTS) await view.waitForTimeout(400).then(() => view.screenshot({ path: join(process.env.SHOTS, 'parts-applied-' + width + '.png') }))

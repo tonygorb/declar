@@ -12,7 +12,7 @@ export type PartOrigin = {
   /** What was asked of Declar, kept so Apply can write it again and find it the same */ ask: PartAsk
   places: PartPlace[]
   /** Its kinds, when the agent isn't sure they are one thing: the question on the page. The answer clears it */
-  question?: { kinds: { /** "Button" */ what: string; places: number; /** "Opens sign-in" */ does: string }[] }
+  question?: { kinds: { /** "Button" */ what: string; places: number; /** "Opens sign-in" */ does: string; /** Made-up words for its card, where the kind's own words say nothing: "Alexandra Montgomery-Williams" */ example?: string }[]; /** What the places have in common, and how many there are of each kind */ about?: string }
   /** What Declar will run to check it, while it waits for the person's OK: "npm run build and npm run dev" */ runs?: string
   /** What was checked, in a copy of the app; a change without it can't be applied */ proof?: PartProof
 }

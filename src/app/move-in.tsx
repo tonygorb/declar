@@ -7,6 +7,8 @@ import { useEffect, useState } from 'react'
 import { linesTouched, type Proposal } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
+import { stylesTip } from './open-rows.tsx'
+import { revertedBy } from '../../shared/changes.ts'
 import { Icon } from './icons.tsx'
 import { AppliedBar, ChangeBar, PageHead, Popover, cx, useCompact, useRowMenu } from './shell.tsx'
 import { href } from './route.ts'
@@ -113,6 +115,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
         })}</div></div>}
       <div className="mvsec"><h3>Added from {from}</h3><p>{origin.added.length ? plural(origin.added.length, 'token') + ' ' + app + ' doesn’t have: ' + names(origin.added) + '.' : 'Nothing: ' + app + ' has every token ' + from + ' has.'}</p>
         <p className="mvleft">{origin.left.length ? app + '’s other ' + plural(origin.left.length, 'token') + (origin.left.length === 1 ? ' is' : ' are') + ' left as they are. ' : ''}Nothing is deleted.</p></div>
+      {stylesTip(proposal, revertedBy(workspace.proposals, proposal))}
     </div>
     {/* On a phone the decision sits in the floating bar, as on the Library's duplicate change */}
     {compact && (pending ? <ChangeBar>{decideActs}</ChangeBar> : undo && <AppliedBar published={proposal.published} revert={{ busy: reverting, run: undo }} onPublish={onPublish}>{decideActs}</AppliedBar>)}

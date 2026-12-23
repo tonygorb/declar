@@ -411,7 +411,7 @@ export function leftBy(repo: Repo, named: string[] = [], risky: string[] = []): 
 export function nothingNamed(repo: Repo, since: number) {
   const { at, risky } = readData<{ at: number; risky?: string[] }>(repo, 'cleanup-none.json', { at: 0 })
   if (at < since) return undefined
-  return ['I looked for colors in your code that need a name, but none can get a clear one. Nothing was changed.', leftLine(leftBy(repo, [], risky), 'reply'), 'There’s nothing you need to do.'].filter(Boolean).join('\n\n')
+  return ['I looked for colors in your code that need a name, but none can get a clear one. Nothing was changed.', leftLine(leftBy(repo, [], risky)), 'There’s nothing you need to do.'].filter(Boolean).join('\n\n')
 }
 /** The colors typed as hex in the classes of a page file, as a class writes them: [#9bdf26] */
 function typedInClasses(repo: Repo, files: { path: string; text: string }[]) {

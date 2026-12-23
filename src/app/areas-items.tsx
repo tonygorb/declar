@@ -66,7 +66,7 @@ const roles: Record<string, string[]> = {
   line: ['line.subtle', 'line', 'border'], success: ['feedback.success', 'positive', 'success']
 }
 const fallback: Record<string, string> = { primary: 'var(--ink)', on: 'var(--page)', quiet: 'var(--inset)', ink: 'var(--ink)', muted: 'var(--ink-3)', panel: 'var(--object)', line: 'var(--line)', success: 'var(--positive)' }
-function palette(system: System, mode?: string) {
+export function palette(system: System, mode?: string) {
   const out: Record<string, string> = {}
   for (const [role, keys] of Object.entries(roles)) {
     const key = keys.find(k => system.tokens[k]?.type === 'color')
@@ -97,7 +97,7 @@ export function Specimen({ system, kind, mode, name, variant, lost }: { system: 
 
 // ---------- Components
 /** They open in the mode Declar is shown in, as Preview does: a phone has no picker, so Dark would show Light pictures */
-const shownIn = (modes: string[]) => modes.find(m => m.toLowerCase() === (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')) ?? modes[0] ?? ''
+export const shownIn = (modes: string[]) => modes.find(m => m.toLowerCase() === (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')) ?? modes[0] ?? ''
 export function Components(p: AreaProps) {
   const { workspace } = p
   const { system } = workspace

@@ -31,7 +31,7 @@ test('the change holds its colors alone until the check, and can’t be applied 
   assert.deepEqual(valuesOf(id), { names: [{ kind: 'text', id: 'text.2xs', name: 'text-2xs', value: '11px', places: 3 }], left: 1, state: 'ask', runs: 'npm run build and npm run dev' })
   assert.ok(!JSON.stringify(now(id).changes).includes('text-2xs'))
   assert.throws(() => decideProposal(repo, id, 'apply'), /hasn’t been checked in your app yet/)
-  assert.match(reportOf(repo, now(id))!, /I can give 2 of them a name: a color and a text size\. The one you repeat most is/)
+  assert.match(reportOf(repo, now(id))!, /^Read [^\n]+\. (Some values are typed by hand again and again, like .+\.\n\nI can give 2 of them|.*I can give 2 values) a name, in one change\. Every value stays the same\.$/)
   decideProposal(repo, id, 'reject')
 })
 
@@ -86,7 +86,7 @@ test('with no colors to name the change waits for the check, and Not now says no
   put('node_modules/tailwindcss/theme.css', '@theme default {\n  --color-orange-500: oklch(70.5% 0.213 47.604);\n}\n')
   put('src/note.tsx', 'export const Note = () => <div>' + '<p className="text-orange-500">a</p><p className="bg-orange-500">b</p>'.repeat(2) + '</div>\n')
   const left = makeColorTokens(repo, { clean: true, names: [], questions: [] }, 'Declar'), o = left.origin as Extract<NonNullable<typeof left.origin>, { kind: 'color-roles' }>
-  assert.equal(o.jobs, 1); assert.equal(o.values!.state, 'ask'); assert.match(reportOf(repo, now(left.id))!, /\n\nI left 2 colors as they are: 1 does different jobs, and 1 didn’t get a clear name\.\n\nIt’s one change/)
+  assert.equal(o.jobs, 1); assert.equal(o.values!.state, 'ask'); assert.match(reportOf(repo, now(left.id))!, / a name, in one change\. Every value stays the same\. I’ll leave 2 others as they are\.$/)
   assert.throws(() => makeColorTokens(repo, { clean: true, names: [], questions: [] }, 'Declar', ['make_cleanup']), /does different jobs/)
   decideProposal(repo, left.id, 'reject')
   rmSync(join(path, 'src/note.tsx'))
@@ -114,12 +114,15 @@ test('a color still written out somewhere is listed by file', () => {
 test('a cleanup of colors alone is reported by Declar too, never one that moves a color', () => {
   const role = (value: string, classes: number, typed?: true) => ({ name: 'x', value, uses: '', classes, css: '#000000', ...(typed ? { typed } : {}) }), of = (origin: object) => reportOf(repo, { origin: { kind: 'color-roles', clean: true, questions: [], stay: [], ...origin } } as never)
   const has = of({ roles: [role('red-500', 14), role('blue-500', 3)] })!
-  assert.match(has, /uses Tailwind’s own colors, like red-500, again and again\.\n\nI can name 2 of them by what they’re for\. Of these, you use red-500 most, in 14 places\.\n\nIt’s one change, and every color stays the same\.$/)
-  assert.match(of({ roles: [role('red-500', 14), role('blue-500', 3)], jobs: 8 })!, /\n\n8 colors do different jobs in different places, so they were left as they are\.\n\nIt’s one change/)
-  assert.match(of({ roles: [role('red-500', 4), role('#9BDF26', 9, true)] })!, /values are typed by hand, again and again\.\n\nI can give 2 colors a name\. The one you repeat most is #9BDF26, in 9 places\./)
-  assert.match(of({ roles: [role('red-500', 14)] })!, /\n\nI can give 1 of them a name: red-500, in 14 places\.\n\nIt’s one change/)
-  assert.match(of({ roles: [], values: { names: [{ kind: 'corner', name: 'rounded-1.25lg', value: '10px', places: 16 }] } })!, /I can give 1 of them a name: 10px corners, in 16 places\.\n\n/)
-  assert.match(of({ roles: [role('red-500', 14), role('blue-500', 3)], leftBy: { jobs: 17, mode: 7 } })!, /\n\nI left 24 colors as they are: 17 do different jobs, and 7 show only in Light or only in Dark\.\n\n/)
+  assert.match(has, /It uses some of Tailwind’s own colors again and again, like red-500 in 14 places\.\n\nI can name 2 of them by what they’re for, in one change\. Every color stays the same\.$/)
+  assert.match(of({ roles: [role('red-500', 14), role('blue-500', 3)], jobs: 8 })!, /Every color stays the same\. I’ll leave 8 others as they are\.$/)
+  // Typed ones beside Tailwind's own: not "2 of them", which would call both typed
+  assert.match(of({ roles: [role('red-500', 4), role('#9BDF26', 9, true)] })!, /Some values are typed by hand again and again, like #9BDF26 in 9 places\.\n\nI can give 2 values a name, in one change\. Every value stays the same\.$/)
+  assert.match(of({ roles: [role('red-500', 14)] })!, /I can name 1 of them by what it’s for, in one change\./)
+  assert.match(of({ roles: [], values: { names: [{ kind: 'corner', name: 'rounded-1.25lg', value: '10px', places: 16 }] } })!, /like 10px corners in 16 places\.\n\nI can give 1 of them a name, in one change\./)
+  assert.match(of({ roles: [role('red-500', 14), role('blue-500', 3)], leftBy: { jobs: 17, mode: 7 } })!, / I’ll leave 24 others as they are\.$/)
+  // sc-clean-change-none: two sizes of text are said as what they are, each with every place it is in
+  assert.match(of({ roles: [], values: { names: [{ kind: 'text', name: 'text-2xs', value: '11px', places: 115, stays: [{ why: 'unread', places: ['a.tsx:1'] }] }, { kind: 'text', name: 'text-3xs', value: '10px', places: 9 }] } })!, /Two text sizes are typed by hand again and again, like 11px in 116 places\.\n\nI can give both a name, in one change\./)
   assert.equal(of({ roles: [role('red-500', 14)], merged: [{ value: 'red-400', into: 'x', classes: 2 }] }), undefined)
   assert.equal(of({ roles: [role('red-500', 14)], questions: [{ value: 'red-500', text: '?' }] }), undefined); assert.equal(of({ clean: undefined, roles: [role('red-500', 14)] }), undefined)
 })
