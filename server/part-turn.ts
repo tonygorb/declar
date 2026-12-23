@@ -23,15 +23,17 @@ export function openParts(repo: Repo) {
   const read = readParts(repo), taken = new Set(waiting(repo).flatMap(item => partOf(item)!.ask.looks.map(l => l.id)))
   return { ...read, groups: read.groups.filter(g => !taken.has(g.id)) }
 }
-/** "3 more parts are written out more than once." */
-const leftLine = (n: number) => count(n, 'more part') + (n === 1 ? ' is' : ' are') + ' written out more than once.'
-/** Why fewer are left than the first count, once a check has opened the app's pages: "33 others didn’t show on a page I could open,
- *  so I left them." Before one has, the few on a page with no address of its own are named only when nothing else is left */
-const hiddenLine = (repo: Repo, n: number, left: number) => !n || (left && !keptParts(repo).unseen) ? '' : ' ' + (keptParts(repo).unseen ? count(n, 'other') + ' didn’t show on a page I could open' : count(n, 'group') + (n === 1 ? ' is on a page' : ' are on pages') + ' I couldn’t open') + ', so I left ' + (n === 1 ? 'it' : 'them') + '.'
+/** How many are left: "3 more parts are written out more than once." Once a check has opened the app's pages and some parts showed on
+ *  none, the count is smaller, so it says what it counts: "I can still check 3 more parts." */
+function leftLine(repo: Repo, n: number, hidden: number) {
+  const checked = hidden > 0 && !!keptParts(repo).unseen
+  if (!n) return checked ? ' That was the last one I can check.' : ' That was the last one.'
+  return checked ? ' I can still check ' + count(n, 'more part') + '.' : ' ' + count(n, 'more part') + (n === 1 ? ' is' : ' are') + ' written out more than once.'
+}
 export function partsForAgent(repo: Repo) {
   const read = openParts(repo)
   if (read.unsupported) return { groups: [], say: read.unsupported + '. Nothing was changed.' }
-  if (!read.groups.length) return { groups: [], say: (keptParts(repo).separate.length || keptParts(repo).left.length || read.hidden ? 'There is nothing more I can safely make a component here.' : 'I looked for parts written out more than once and found none.') + hiddenLine(repo, read.hidden, 0) }
+  if (!read.groups.length) return { groups: [], say: (keptParts(repo).separate.length || keptParts(repo).left.length || read.hidden ? 'There is nothing more I can safely make a component here.' : 'I looked for parts written out more than once and found none.') }
   const shown = read.groups.slice(0, 25)
   return {
     groups: shown.map(g => ({ id: g.id, tag: g.tag, classes: g.className, places: g.places.length, files: g.files, pages: g.pages.length, ...(g.alike.length ? { alike: g.alike.filter(id => shown.some(o => o.id === id)) } : {}),
@@ -127,7 +129,7 @@ function separate(repo: Repo, id: string, origin: PartOrigin): Said {
   keepParts(repo, kept => ({ ...kept, separate: [...new Set([...kept.separate, ...origin.ask.looks.map(l => l.id)])] }))
   dropProposal(repo, id)
   const read = openParts(repo), more = read.groups.length
-  return { text: 'Kept separate. Nothing changed, and I won’t ask about these again.' + (more ? ' ' + leftLine(more) : ' That was the last one.') + hiddenLine(repo, read.hidden, more), ...(more ? { next: [nextPart] } : {}) }
+  return { text: 'Kept separate. Nothing changed, and I won’t ask about these again.' + leftLine(repo, more, read.hidden), ...(more ? { next: [nextPart] } : {}) }
 }
 
 /** After Apply or Reject, in the conversation: what happened, and the way to the next one */
@@ -135,8 +137,8 @@ export function decidedPart(repo: Repo, item: Proposal, decision: 'apply' | 'rej
   const origin = partOf(item)!
   if (decision === 'reject') keepParts(repo, kept => ({ ...kept, separate: [...new Set([...kept.separate, ...origin.ask.looks.map(l => l.id)])] }))
   const read = openParts(repo), more = read.groups.length
-  const last = more ? ' ' + leftLine(more) : ' That was the last one.' + (read.few ? ' ' + count(read.few, 'other') + (read.few === 1 ? ' is' : ' are') + ' written out only twice, so I left ' + (read.few === 1 ? 'it' : 'them') + '.' : '')
-  return { text: (decision === 'reject' ? 'Rejected. Nothing changed.' : 'Applied in ' + count(origin.places.length, 'place') + ', in your app’s own files. Publishing opens a pull request.') + last + hiddenLine(repo, read.hidden, more), ...(more ? { next: [nextPart] } : {}) }
+  const last = leftLine(repo, more, read.hidden) + (!more && read.few ? ' ' + count(read.few, 'other') + (read.few === 1 ? ' is' : ' are') + ' written out only twice, so I left ' + (read.few === 1 ? 'it' : 'them') + '.' : '')
+  return { text: (decision === 'reject' ? 'Rejected. Nothing changed.' : 'Applied in ' + count(origin.places.length, 'place') + ', in your app’s own files. Publishing opens a pull request.') + last, ...(more ? { next: [nextPart] } : {}) }
 }
 
 /** Undo says nothing in the conversation (the change reads Reverted), and what was taken back isn't offered again */
