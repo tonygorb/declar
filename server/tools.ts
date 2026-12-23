@@ -25,6 +25,8 @@ import { isLibraryRepo, refusedMark } from './library.ts'
 
 const kind = z.enum(['token', 'component', 'guideline'])
 const format = z.enum(['json', 'resolver', 'css', 'md'])
+/** What an agent sees of the app's own color names, beside the colors it may name */
+const namesOf = (app: ReturnType<typeof ownNames>) => app.names.length ? { names: app.names.slice(0, 60), namesNote: 'The app\u2019s own color names. A new name follows their words. sameAs: that name holds exactly this color already. looksLike: that name\u2019s color can\u2019t be told apart from this one by eye. dark: how many of the uses show only in Dark.' } : {}
 export const toolSpecs = [
   { name: 'search_system', description: 'Search the repo’s approved tokens, components and guidelines by name or role, such as “text field”, “primary action” or “border width”. Results are ranked and include the import name, source, CSS variable and value. An empty query lists every entry of the kind. When nothing matches, the result lists every component and dimension token: check them before reporting a gap.', input: z.object({ query: z.string().max(500).default(''), kind: kind.optional() }) },
   { name: 'read_entry', description: 'Read an approved entry by its kind and identifier. A token or component also returns usage when the app has been captured: the screens it appears on with how many times, out of how many screens, and the capture\u2019s time and commit.', input: z.object({ id: z.string().max(160), kind }) },
@@ -206,7 +208,10 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     case 'export_system': return { revision, contents: exportSystem[toolSpecs[2].input.parse(data).format](system) }
     case 'propose_change': return propose(data)
-    case 'read_hand_written': return handWrittenOf(repo)
+    case 'read_hand_written': {
+      const app = ownNames(repo), { literals, ...rest } = handWrittenOf(repo)
+      return { ...rest, ...namesOf(app), literals: literals.map(l => l.classes ? { ...l, ...app.match(l.value) } : l) }
+    }
     case 'make_cleanup': {
       if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')
       const { colors, ...input } = toolSpecs.find(tool => tool.name === 'make_cleanup')!.input.parse(data) as Parameters<typeof makeColorTokens>[1] & { colors: { value: string; name: string; keep?: string[] }[] }
@@ -228,11 +233,11 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     case 'read_code_only': {
       const part = toolSpecs.find(tool => tool.name === 'read_code_only')!.input.parse(data).part as string
       const own = part === 'Color' ? tailwindColors(repo) : [], app = part === 'Color' ? ownNames(repo) : undefined
-      const names = app?.names.length ? { names: app.names.slice(0, 60), namesNote: 'The app\u2019s own color names. A new name follows their words. sameAs: that name holds exactly this color already. looksLike: that name\u2019s color can\u2019t be told apart from this one by eye. dark: how many of the uses show only in Dark.' } : {}
+      const names = app ? namesOf(app) : {}
       if (own.length) return { part, ...names, groups: [{ title: 'Tailwind', values: own.map(v => ({ key: v.key, value: v.value, uses: v.uses, ...(v.dark ? { dark: v.dark } : {}), files: v.files, ...(v.kinds ? { kinds: v.kinds } : {}), ...app!.match(v.value) })) }],
         note: 'Tailwind\u2019s own colors in this app\u2019s classes. The system has each under Tailwind\u2019s name, which doesn\u2019t say what it is for, so make_cleanup can give a role name to one used 3 or more times. When these repeat, there is something to clean up.' }
       const reading = standardOf(repo).parts.find(p => p.part === part)
-      if (!reading?.groups.length) return { part, state: 'not-found', groups: [] }
+      if (!reading?.groups.length) return { part, ...names, state: 'not-found', groups: [] }
       return { part, ...names, groups: reading?.groups.map(g => ({ title: g.title, values: g.values.map(v => ({ key: v.key, state: 'code-only', value: v.value, uses: v.uses, ...(v.dark ? { dark: v.dark } : {}), files: v.files, ...(v.kinds ? { kinds: v.kinds } : {}), ...app?.match(v.value) })) })) ?? [], ...(reading?.family ? { family: reading.family } : {}) }
     }
     case 'make_color_tokens': {

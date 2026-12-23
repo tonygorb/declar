@@ -9,6 +9,7 @@ import { after, test } from 'node:test'
 const root = mkdtempSync(join(tmpdir(), 'declar-tailwind3-colors-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 const store = await import('../server/store.ts')
+const { systemTool } = await import('../server/tools.ts')
 const { codeSystem, scan } = await import('../server/adopt.ts')
 const { themePath } = await import('../shared/system.ts')
 const { summaryText } = await import('../shared/changes.ts')
@@ -218,4 +219,16 @@ test('colors in a function that only returns them are read, changed and named li
   }
   // What Tailwind hands the function, or work done before it returns, is still not read
   for (const [name, colors] of [['theme', "({ theme }) => ({ ink: theme('ink') })"], ['first', "() => { const ink = '#111111'; return { ink } }"], ['args', "function () { return { ink: arguments[0].ink } }"]]) assert.equal(scan(app('left-' + name, made(colors)).repo).colors, 0, name)
+})
+
+test('a color typed out by hand says which name the app has for it already, and takes that name', () => {
+  const { repo } = app('typed-known', "module.exports = {\n  content: ['./src/**/*.tsx'],\n  theme: {\n    extend: {\n      colors: { brandLinear: '#868cff' },\n    },\n  },\n}\n", { 'src/App.tsx': '<p className="bg-[#868cff] text-[#878cff] border-[#112233]" />\n' })
+  importIt(repo)
+  const read = systemTool(repo, 'read_hand_written', {}, { author: 'Declar' }) as { names: string[]; literals: { value: string; sameAs?: string[]; looksLike?: string[] }[] }
+  assert.deepEqual(read.names, ['brandLinear'])
+  assert.deepEqual(Object.fromEntries(read.literals.filter(l => l.value !== '#2563eb').map(l => [l.value, l.sameAs ?? l.looksLike])), { '#868cff': ['brandLinear'], '#878cff': ['brandLinear'], '#112233': undefined })
+  assert.ok(read.literals.find(l => l.value === '#868cff')!.sameAs && read.literals.find(l => l.value === '#878cff')!.looksLike)
+  const made = systemTool(repo, 'make_cleanup', { typed: [{ value: '#868cff', name: 'brandLinear', uses: 'a fill' }] }, { author: 'Declar' }) as { id: string }
+  const change = store.workspace(repo).proposals.find(p => p.id === made.id)!
+  assert.deepEqual(change.changes.map(c => c.kind + ':' + (c as { id: string }).id), ['code:src/App.tsx'])
 })
