@@ -8,6 +8,7 @@ import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { constants, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright-core'
@@ -18,6 +19,8 @@ if (process.platform !== 'darwin') { console.log('Skipped: an app is only run on
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-parts-'))), home = join(temp, 'home')
 mkdirSync(home, { recursive: true })
+// Where the packages are, also from a worktree that uses the main folder's
+const packages = dirname(dirname(createRequire(import.meta.url).resolve('react/package.json')))
 // Stands for the person's own database: the app's copy asks it for data as it starts, and must not get through
 let reached = 0
 const service = createServer((_, res) => { reached++; res.end('{}') })
@@ -25,18 +28,26 @@ await new Promise(done => service.listen(0, '127.0.0.1', done))
 const err = text => '<p role="alert" className="rounded bg-red-100 p-2 text-red-700">' + text + '</p>', link = (to, text) => '<a href="' + to + '" className="rounded-full border px-3 py-1">' + text + '</a>'
 const page = (name, ...body) => 'export function ' + name + '() {\n  return (\n    <section>\n' + body.map(line => '      ' + line + '\n').join('') + '    </section>\n  )\n}\n'
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
-function app(name) {
+// Every app here is developed with a plugin that writes each element's source line into the page, as Lovable's does. odd: it also
+// draws a new component file in another color, so a join of these is wrong however it is written
+const tagger = odd => `const tagger = { name: 'tagger', enforce: 'pre', transform(code, id) {
+  if (!id.endsWith('.tsx')) return
+  const file = id.slice(process.cwd().length + 1), tagged = code.split('\\n').map((line, i) => line.replace(/<(p|a|section)(?=[ >])/g, (all, tag) => all + ' data-lov-id="' + file + ':' + (i + 1) + '" data-lov-name="' + tag + '" data-component-line="' + (i + 1) + '"')).join('\\n')
+  return ${odd} && !/\\/(login|join|top|main)\\.tsx$/.test(id) ? tagged.replace('text-red-700', 'text-red-600') : tagged
+} }
+`
+function app(name, odd = false) {
   const path = join(home, 'Projects', name)
   const files = {
     'package.json': JSON.stringify({ name, private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build' }, dependencies: { react: '19', 'react-dom': '19' } }),
     '.gitignore': 'node_modules\ndist\n', 'index.html': '<!doctype html><title>App</title><div id="root"></div><script type="module" src="/src/main.tsx"></script>\n',
-    'vite.config.js': 'await fetch("http://127.0.0.1:' + service.address().port + '").catch(() => undefined)\nexport default { esbuild: { jsx: "automatic" } }\n',
+    'vite.config.js': 'await fetch("http://127.0.0.1:' + service.address().port + '").catch(() => undefined)\n' + tagger(odd) + 'export default { plugins: [tagger], esbuild: { jsx: "automatic" } }\n',
     'src/main.tsx': 'import { createRoot } from "react-dom/client"\nimport { Login } from "./login"\nimport { Join } from "./join"\nimport { Top } from "./top"\ncreateRoot(document.getElementById("root")!).render(<><Top /><Login /><Join /></>)\n',
     'src/login.tsx': page('Login', err('Wrong name'), err('Wrong password')), 'src/join.tsx': page('Join', err('Email is taken'), link('/login', 'Sign in')),
     'src/top.tsx': page('Top', link('/login', 'Sign in'), link('/', 'Home'), link('/', 'Home'))
   }
   for (const [file, text] of Object.entries(files)) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), text) }
-  cpSync(join(root, 'node_modules'), join(path, 'node_modules'), { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true, filter: from => !/node_modules\/(\.cache|\.vite[^/]*)$/.test(from) })
+  cpSync(packages, join(path, 'node_modules'), { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true, filter: from => !/node_modules\/(\.cache|\.vite[^/]*)$/.test(from) })
   git(path, 'init', '-q', '-b', 'main'); git(path, 'add', '-A'); git(path, 'commit', '-qm', 'init')
   return path
 }
@@ -71,9 +82,34 @@ async function styles() {
   }
   await context.close(); site.close(); site.closeAllConnections()
 }
+/** What isn't the app's look is left out, and nothing beside it: Lovable's source lines, a chart's 14th decimal, a color on its way to Dark */
+async function same() {
+  const mia = (line, more = '', text = 'Hi') => '<p class="a" data-lov-id="src/pages/About.tsx:' + line + ':4" data-lov-name="p" data-component-path="src/pages/About.tsx" data-component-line="' + line + '" data-component-file="About.tsx" data-component-name="p" data-component-content="%7B%22l%22%3A' + line + '%7D"' + more + '>' + text + '</p>'
+  const line = (d, more = 'stroke-width="2"') => '<svg width="200" height="200"><path d="' + d + '" stroke="#ff0000" ' + more + '/><circle cx="10.000000000000002" cy="9" r="3"/></svg>'
+  const pages = {
+    lov1: mia(6), lov2: mia(7), lovData: mia(7, ' data-component="x"'), lovState: mia(7, ' data-component-lines="7"'), lovText: mia(7, '', 'Ho'), lovClass: mia(7).replace('class="a"', 'class="b"'),
+    chart1: line('M0,127.11000000000001L50,3.061616997868383e-17'), chart2: line('M0,127.11L50,0'), chartMoved: line('M0,127.12L50,0'), chartNear: line('M0,127.1101L50,0'),
+    chartWide: line('M0,127.11L50,0', 'stroke-width="2.0000001"'), chartColor: line('M0,127.11L50,0').replace('#ff0000', '#ff0001'), dark: '<style>:root{--side:#fff}.dark{--side:#1f2937}aside{width:256px;height:700px;background:var(--side);transition:all .3s}a{display:block;transition:all .3s}</style><aside>' + '<a>Link</a>'.repeat(20) + '</aside>'
+  }
+  const site = createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>t</title><body>' + (pages[req.url.slice(1)] ?? '')) })
+  await new Promise(done => site.listen(0, '127.0.0.1', done))
+  const context = await browser.newContext(), base = 'http://127.0.0.1:' + site.address().port, file = join(temp, 'same.png'), dom = {}
+  for (const name of Object.keys(pages)) dom[name] = (await look(context, base, '/' + name, 'Light', { width: 390, height: 844 }, file, 'data-n'))?.dom
+  expect(Object.values(dom).every(Boolean), 'the check opened every page')
+  expect(dom.lov1 === dom.lov2, 'Lovable’s source lines don’t count')
+  for (const name of ['lovData', 'lovState', 'lovText', 'lovClass']) expect(dom[name] !== dom.lov1, name + ' beside Lovable’s source lines still counts')
+  expect(dom.chart1 === dom.chart2, 'a chart’s 14th decimal doesn’t count')
+  for (const name of ['chartMoved', 'chartNear', 'chartWide', 'chartColor']) expect(dom[name] !== dom.chart2, name + ' still counts')
+  // The theme is switched with nothing on its way: at once after the switch, the color is the one it ends at
+  const looks = []
+  for (let i = 0; i < 4; i++) { await look(context, base, '/dark', 'Dark', { width: 1440, height: 900 }, file, 'data-n'); looks.push(readFileSync(file).toString('base64')) }
+  expect(new Set(looks).size === 1, 'a sidebar that fades to Dark looks the same each time')
+  await context.close(); site.close(); site.closeAllConnections()
+}
 
 try {
   await styles()
+  await same()
   for (const width of [1440, 390]) {
     const at = what => what + ' at ' + width, url = await serve(), path = app('shop-' + width)
     const id = (await post(url, '/api/workspace/open', { path })).repo.id
@@ -126,6 +162,18 @@ try {
     expect(!errors.length, at('page errors: ' + errors.join(' | ')))
     await view.close()
   }
+  // A join that comes out in another color is turned down, for that color and not for the lines that moved
+  const url = await serve(), path = app('odd', true), id = (await post(url, '/api/workspace/open', { path })).repo.id
+  await post(url, '/api/workspace/' + id + '/init', { mode: 'blank', name: 'odd' })
+  git(path, 'add', '-A'); git(path, 'commit', '-qm', 'system')
+  const view = await browser.newPage({ viewport: { width: 1440, height: 900 } }); view.setDefaultTimeout(20000); shot = view
+  await view.goto(url + '/#/p/' + id); await view.waitForTimeout(800)
+  await view.locator('textarea').first().fill('Clean up my components.'); await view.keyboard.press('Enter')
+  await view.locator('.qcard').getByRole('button', { name: /^Run them/ }).click()
+  const why = () => { try { return JSON.parse(execFileSync('sh', ['-c', 'cat "$0"/data-*/workspaces/*/parts.json | tail -c 20000', temp], { encoding: 'utf8' }).replace(/^[\s\S]*\}\s*(?=\{\s*")/, '')).refused ?? [] } catch { return [] } }
+  for (let i = 0; i < 180 && !why().length; i++) await new Promise(done => setTimeout(done, 1000))
+  expect(/look the same after/.test(why()[0] ?? '') && /text-red-600/.test(why()[0]) && !/data-lov-id/.test(why()[0]), 'a join in another color is refused for that color: ' + JSON.stringify(why()))
+  expect(git(path, 'status', '--porcelain', 'src') === '', 'a refused join changes nothing')
 } catch (error) { failures.push('stopped: ' + error.message.split('\n').slice(0, 3).join(' ')); await shot?.screenshot({ path: join(tmpdir(), 'declar-e2e-parts.png') }).catch(() => {}) }
 finally {
   await browser.close(); service.close(); service.closeAllConnections()
