@@ -345,8 +345,11 @@ async function inCopy<T>(repo: Repo, root: string, signal: AbortSignal, step: St
     const shots = captureDir(dataPath, repo), temp = join(walls, 'shots')
     mkdirSync(shots, { recursive: true }); mkdirSync(temp, { recursive: true })
     const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx', '*.js']).some(f => (f.endsWith('.js') ? /prefers-color-scheme:\s*dark|\bdark:[a-z[]/ : /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/).test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
+    // Next keeps what its dev server made on disk. Where the stylesheet and many files change together it goes on with the old stylesheet
+    // (an app we tested on's demo, Next 16.2.4, 23 Dec: 5 new text sizes missing each time, none with this gone), so each start makes the pages anew
+    const forget = () => { for (const kept of ['.next/dev/cache', '.next/cache']) rmSync(join(copy.path, kept), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) }
     // On a busy Mac an app can say its address and not answer in time: it is started once more
-    const start = async (again = true): Promise<Running> => { app?.stop(); app = undefined; try { const port = await freePort(); return app = await startApp(copy, how.dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); if (again && / didn’t answer$/.test((error as Error).message)) return start(false); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error).message + '\n' + ((error as Error & { output?: string }).output ?? '') }) } }
+    const start = async (again = true): Promise<Running> => { app?.stop(); app = undefined; forget(); try { const port = await freePort(); return app = await startApp(copy, how.dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); if (again && / didn’t answer$/.test((error as Error).message)) return start(false); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error).message + '\n' + ((error as Error & { output?: string }).output ?? '') }) } }
     // Two loads of an unchanged page have to give the same picture. The graphics card draws a photo's round edge a few pixels differently
     // each time (TailAdmin's avatars, 23 Dec: 22 of 60 looks, 0 without it). Painting a photo in after the page did it once in 160 (horizon)
     instance = await browser(repo, ['--disable-gpu', '--disable-partial-raster', '--disable-checker-imaging'])

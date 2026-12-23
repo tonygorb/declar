@@ -585,12 +585,18 @@ export function codeContext(repo: Repo, id: string) {
     return change.value.edits.map(edit => found.get(edit) ?? {})
   })
 }
+/** Next's dev server goes on with the old stylesheet when it changes together with many files, even after a restart: the new sizes were
+ *  missing on screen each time (an app we tested on's demo, Next 16.2.4, 23 Dec). With the stylesheet 1.5 seconds after the rest they were there each
+ *  time; right after the rest was too soon. Only where that server has run: .next/dev is its folder */
+const nextDevRan = (path: string): boolean => { const dir = dirname(path); return dir !== path && (existsSync(join(dir, '.next/dev')) || !existsSync(join(dir, '.git')) && nextDevRan(dir)) }
 /** Writes a change's files, all of them or none: when one can't be written, the ones before it go back as they were (23 Dec: a
  *  read-only file left an app half changed). null takes a file away; one that wasn't there is made, never over whatever took its place. `then` is what must hold with them, the system file: when it fails, they go back too */
 export function putCode(files: Map<string, string | null>, then?: () => void) {
   const done: [string, Buffer | undefined][] = []
   try {
-    for (const [path, text] of files) {
+    const sheets = [...files].filter(([path]) => path.endsWith('.css')), rest = [...files].filter(([path]) => !path.endsWith('.css'))
+    for (const [path, text] of [...rest, ...sheets]) {
+      if (rest.length && path === sheets[0]?.[0] && nextDevRan(path)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)
       const was = existsSync(path) ? readFileSync(path) : undefined
       if (text === null) { rmSync(path); done.push([path, was]); continue }
       if (!was) mkdirSync(dirname(path), { recursive: true })
