@@ -75,7 +75,7 @@ export type ComposerEvent =
 export type ProviderState = { state: 'ready' | 'unavailable' | 'signed-out'; account?: string; avatar?: string; off?: boolean }
 export type Connections = Record<Provider, ProviderState> & { github: ProviderState }
 /** An app's folder that Git doesn't keep yet, such as a downloaded zip: what to do, wherever the folder was chosen */
-export const noGitLine = (folder: string) => `${folder} isn’t set up with Git yet. In a terminal, run git init in that folder, then choose it again.`
+export const noGitLine = (folder: string) => `${folder} doesn’t use Git yet, and Declar needs it to keep versions. In a terminal, run git init in that folder, then choose it again.`
 export const isNoGitLine = (message = '') => message.endsWith(noGitLine(''))
 export type Boot = { appRepo?: string; current: Repo; openError?: string; recent: Repo[]; profile: Profile; dataPath: string; version: string; onboarded?: boolean; favicons?: string }
 // What a project card needs: the repo, and a glimpse of its system in its own values.

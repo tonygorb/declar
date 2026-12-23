@@ -60,7 +60,7 @@ test('an app folder without Git is told the one step it needs, and works after i
   writeFileSync(join(folder, 'package.json'), '{}')
   const get = await open(folder, 4897)
   const first = await get('/api/boot')
-  assert.equal(first.body.openError, 'my-app isn’t set up with Git yet. In a terminal, run git init in that folder, then choose it again.')
+  assert.equal(first.body.openError, 'my-app doesn’t use Git yet, and Declar needs it to keep versions. In a terminal, run git init in that folder, then choose it again.')
   execFileSync('git', ['init', '-b', 'main'], { cwd: folder, stdio: 'ignore' })
   assert.equal((await get('/api/boot')).body.current.name, 'my-app')
 })

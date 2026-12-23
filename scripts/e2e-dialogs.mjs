@@ -466,6 +466,11 @@ try {
       if (!await tools.count()) failures.push('Tools: no "Command line tools" row (sc-first-app-tools)')
       else {
         if (!(words.onMac ? /Not installed · Apple’s free installer, a few minutes/ : /Not installed · free, from git-scm.com/).test(await tools.innerText()) || !await tools.locator('.d-btn', { hasText: 'Install' }).count()) failures.push('Tools: before Install the row isn’t sc-first-app-tools-needed')
+        // Skipped here, the person's own line doesn't say they have no app: they may well have one
+        await page.getByText('Skip for now, look around first').click(); await page.waitForTimeout(800)
+        const own = page.locator('.ob', { hasText: 'No problem, your app can come later.' }).getByText('Look around first', { exact: true })
+        if (!await own.count() || await page.getByText('I don’t have an app yet').count()) failures.push('Tools: skipped, your line isn’t "Look around first"')
+        await page.goBack(); await page.waitForTimeout(800)
         if (words.onMac) { await tools.click(); await page.waitForTimeout(300) }
         if (words.onMac && !/Installing with Apple’s installer · this can take a few minutes/.test(await tools.innerText())) failures.push('Tools: the row doesn’t say "Installing with Apple’s installer · this can take a few minutes"')
       }
