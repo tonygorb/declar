@@ -52,12 +52,18 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
   const line = (proposal.status === 'pending' ? 'One change' : proposal.status === 'applied' ? 'Applied' : 'Rejected') + ' · ' + plural(origin.pairs.length, 'pair') + (renamed.length ? ' · ' + renamed.length + ' renamed' : '') + ' · ' + origin.added.length + ' added · nothing deleted'
   // Apply with every row on Keep leaves the app looking as it did: said here, before Apply, not found out after (23 Dec)
   const kept = origin.pairs.filter(pair => pair.pick === 'keep').length
-  const keeps = !pending || !kept ? '' : kept === origin.pairs.length ? app + ' keeps its own value in ' + (kept === 1 ? 'the pair' : 'every pair') + ' below. Pick “Use ' + from + '’s” where you want the new one.' : app + ' keeps its own value in ' + kept + ' of ' + origin.pairs.length + ' pairs.'
+  const keeps = !pending || !kept ? '' : origin.pairs.length === 1 ? 'The pair below keeps ' + app + '’s name and value. Pick “Use ' + from + '’s” to switch it.'
+    : kept === origin.pairs.length ? 'Every pair below keeps ' + app + '’s name and value. Pick “Use ' + from + '’s” to switch one.' : kept + ' of ' + origin.pairs.length + ' pairs ' + (kept === 1 ? 'keeps ' : 'keep ') + app + '’s name and value.'
   // The added tokens' lines are in the stylesheet's edits too, so the section says which it holds
   const adds = edited.some(change => change.kind === 'code' && change.value?.edits.some(edit => !edit.before || edit.after.split('\n').length > edit.before.split('\n').length))
   const [file, setFile] = useState<string>()
   const lineCount = edited.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? linesTouched(change.value.edits) : 0), 0)
-  const linesOf = (edits: { line: number }[]) => { const n = edits.map(edit => edit.line); return (n.length === 1 ? 'line ' : 'lines ') + (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]) }
+  // The lines a rename changes by number, then how many lines are added: a large system adds hundreds (sc-move-in-change)
+  const linesOf = (edits: { line: number; before: string; after: string }[]) => {
+    const more = (edit: { before: string; after: string }) => edit.before ? Math.max(0, edit.after.split('\n').length - edit.before.split('\n').length) : linesTouched([edit])
+    const n = edits.filter(edit => !more(edit)).map(edit => edit.line), added = edits.reduce((sum, edit) => sum + more(edit), 0)
+    return [n.length === 1 ? 'line ' + n[0] : n.length ? 'lines ' + n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : '', added ? added.toLocaleString('en-US') + ' added' : ''].filter(Boolean).join(', ')
+  }
   const side = (look: { text: string; swatch?: string }, name: string) => <span className="mvc">{look.swatch && <i className="mv-sw" style={{ background: look.swatch }} />}<b>{name}</b><small>{look.text}</small></span>
   const undo = proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert ? () => { setReverting(true); void onRevert().finally(() => setReverting(false)) } : undefined
   const decideActs = pending && <><button className="d-btn quiet" disabled={busy} onClick={() => onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={busy || renamingNow} onClick={() => onDecide('apply')}>Apply</button></>
