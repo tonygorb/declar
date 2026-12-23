@@ -123,16 +123,16 @@ test('a rejected component isn’t offered again', () => {
   assert.equal(partsForAgent(repo).groups.some(g => g.tag === 'p'), false)
 })
 test('a kind of app the check isn’t proven on is told so before anything is drafted or built', async () => {
-  const said = 'I left these as they are, because I can only check Next.js and Vite apps for now. Nothing was changed.'
+  const said = 'I can only clean up components in Next.js and Vite apps for now. Nothing was changed.'
   const set = (path: string, dev: string, packages = {}) => writeFileSync(join(path, 'package.json'), JSON.stringify({ scripts: { [dev.startsWith('react-scripts') ? 'start' : 'dev']: dev, build: 'vite build' }, dependencies: { react: '19.0.0', ...packages } }))
   const { repo, path } = app(), id = group(repo, 'p').id, ask = { title: 'Error message', name: 'ErrorMessage', purpose: 'Says what went wrong', looks: [{ id }] }
   const off: [string, object?][] = [['astro dev'], ['react-scripts start', { vite: '7' }], ['cross-env react-scripts start'], ['react-router dev', { vite: '7' }], ['remix vite:dev', { vite: '7' }], ['webpack serve'], ['node server.js']]
   for (const [dev, packages] of off) {
     set(path, dev, packages)
     assert.deepEqual(partsForAgent(repo), { groups: [], say: said }, dev)
-    assert.throws(() => draftPart(repo, { ...ask, sure: true }, 'Declar'), new RegExp('I can only check Next\\.js and Vite apps for now'), dev)
+    assert.throws(() => draftPart(repo, { ...ask, sure: true }, 'Declar'), new RegExp('I can only clean up components in Next\\.js and Vite apps for now'), dev)
     assert.equal(store.proposalsOf(repo).length, 0)
-    if (canBox()) await assert.rejects(proveInApp(repo, ask, never, () => assert.fail(dev + ': nothing is built')), /I can only check Next\.js and Vite apps for now/)
+    if (canBox()) await assert.rejects(proveInApp(repo, ask, never, () => assert.fail(dev + ': nothing is built')), /I can only clean up components in Next\.js and Vite apps for now/)
   }
   for (const [dev, packages] of [['next dev'], ['next dev --turbopack'], ['vite'], ['vite dev --port 4000'], ['NODE_ENV=development vite'], ['node server.js', { next: '15' }]] as [string, object?][]) { set(path, dev, packages); assert.ok(group(repo, 'p'), dev) }
   // A draft from before, in an app that now runs something else: dropped, and the part isn't marked as turned down

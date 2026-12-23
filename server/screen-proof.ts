@@ -107,7 +107,7 @@ export function notProven(repo: Repo, root: string): string | undefined {
   let packages: object = {}
   try { const pkg = JSON.parse(readFileSync(join(app.path, 'package.json'), 'utf8')); packages = { ...pkg.dependencies, ...pkg.devDependencies } } catch { /* devScript read it a moment ago */ }
   const on = named.length ? named.every(kind => proven.includes(kind)) : proven.some(kind => kind in packages)
-  return on ? undefined : 'I can only check ' + new Intl.ListFormat('en-US', { type: 'conjunction' }).format(provenNames) + ' apps for now'
+  return on ? undefined : 'I can only clean up components in ' + new Intl.ListFormat('en-US', { type: 'conjunction' }).format(provenNames) + ' apps for now'
 }
 const plainHook = (scripts: Record<string, string>, name: string) => !scripts['pre' + name] && !scripts['post' + name]
 /** Type errors by file and message: the lines move, and an app may have some already */

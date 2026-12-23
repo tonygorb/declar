@@ -32,7 +32,8 @@ function leftLine(repo: Repo, n: number, hidden: number) {
   if (!n) return checked ? ' That was the last one I can check.' : ' That was the last one.'
   return checked ? ' I can still check ' + count(n, 'more part') + '.' : ' ' + count(n, 'more part') + (n === 1 ? ' is' : ' are') + ' written out more than once.'
 }
-const leftAlone = (why: string) => 'I left these as they are, because ' + why + '. Nothing was changed.'
+/** A kind of app Declar can't check is the whole answer; anything else is about these parts */
+const leftAlone = (why: string) => (why.startsWith('I can only clean up') ? '' : 'I left these as they are, because ') + why + '. Nothing was changed.'
 export function partsForAgent(repo: Repo) {
   const read = openParts(repo)
   if (read.unsupported) return { groups: [], say: read.unsupported + '. Nothing was changed.' }
