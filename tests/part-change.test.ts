@@ -124,3 +124,10 @@ test('only Declar’s own agent has the tools, and no agent can send a new file 
   const { repo } = app()
   assert.throws(() => systemTool(repo, 'propose_change', { title: 'x', rationale: 'y', changes: [{ kind: 'code', id: 'src/new.tsx', value: { file: 'new', edits: [{ line: 1, before: '', after: 'x' }] } }] }, { author: 'Claude' }))
 })
+test('TanStack Router: a part is looked for on the pages that draw it, by the address each page file says', async () => {
+  const { repo, path } = app(), route = (address: string, name: string, from: string) => `import { createFileRoute } from '@tanstack/react-router'\nimport { ${name} } from '${from}'\nexport const Route = createFileRoute('${address}')({ component: ${name} })\n`
+  const added = { 'src/routes/(auth)/sign-in.tsx': route('/(auth)/sign-in', 'A', '../../a'), 'src/routes/_app/b.index.tsx': route('/_app/b/', 'B', '../../b'), 'src/routes/orders.$id.tsx': route('/orders/$id', 'Card', '../components/card'), 'src/routes/about.tsx': route('/about', 'C', '../c') }
+  for (const [file, text] of Object.entries(added)) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
+  const { readParts } = await import('../server/parts.ts')
+  assert.deepEqual(readParts(repo).groups.find(g => g.tag === 'p')!.pages, ['/b', '/sign-in'])
+})

@@ -254,8 +254,10 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     const showed = (marks: Set<number>) => { for (const v of made.plan.variants) if (!made.places.some((p, i) => p.look === (v.name ?? '') && marks.has(i + 1))) throw new Unproven(made.plan.variants.length > 1 ? 'the ' + v.name + ' ones didn’t show on a page I could open' : 'none of them showed on a page I could open') }
     // The same pages tell which other groups can be seen at all, so the next one isn't built in vain
     const dressed = [...new Set(pages.flatMap(p => p.dressed))].map(d => { const [tag, ...cls] = d.split(/\s+/); return { tag, cls: new Set(cls) } })
-    const unseen = readParts(repo, true).groups.filter(g => { const cls = g.className.split(' ').filter(Boolean), host = /^[a-z][^.]*$/.test(g.tag); return cls.length > 0 && !dressed.some(d => (!host || d.tag === g.tag) && cls.every(c => d.cls.has(c))) }).map(g => g.id)
-    keepParts(repo, kept => ({ ...kept, unseen }))
+    const shown = (g: { className: string; tag: string }) => { const cls = g.className.split(' ').filter(Boolean), host = /^[a-z][^.]*$/.test(g.tag); return !cls.length || dressed.some(d => (!host || d.tag === g.tag) && cls.every(c => d.cls.has(c))) }
+    // Only when every page it is on was opened: one that wasn't may still show it
+    const groups = readParts(repo, true).groups, hidden = groups.filter(g => !shown(g) && g.pages.every(p => paths.includes(p))).map(g => g.id), showing = new Set(groups.filter(shown).map(g => g.id))
+    keepParts(repo, kept => ({ ...kept, unseen: [...new Set([...(kept.unseen ?? []).filter(id => !showing.has(id)), ...hidden])] }))
     showed(new Set(pages.flatMap(p => p.marks)))
     pages.sort((a, b) => Number(b.marks.length > 0) - Number(a.marks.length > 0))
     const jobs = pages.slice(0, most).flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))

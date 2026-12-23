@@ -279,6 +279,9 @@ function pagesWith(app: App, files: Set<string>): string[] {
       if (page[2] === 'page') out.add(clean(page[1])); else for (const f of app.files) { const p = /^(?:src\/)?app\/(.*?)\/?page\.[jt]sx$/.exec(inApp(f.path)); if (p && !/[[@]/.test(p[1]) && (!page[1] || (p[1] + '/').startsWith(page[1] + '/'))) out.add(clean(p[1])) }
     }
     if (old && !/^(_|api\/)|\[/.test(old[1])) out.add(clean(old[1]))
+    // TanStack Router's page files say their own address; a part that starts with _ is a layout and isn't in it
+    const route = /\bcreate(?:Lazy)?FileRoute\(\s*['"](\/[^'"$]*)['"]/.exec(app.text.get(path) ?? '')
+    if (route) out.add(clean(route[1].split('/').filter(part => !part.startsWith('_')).map(part => part.replace(/_$/, '')).join('/')))
   }
   if (!out.size) for (const f of app.files) if (/react-router|wouter|@tanstack\/react-router/.test(f.text)) for (const m of f.text.matchAll(/\bpath\s*[:=]\s*\{?\s*['"](\/[^'":*$]*)['"]/g)) out.add(m[1])
   return [...out].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
