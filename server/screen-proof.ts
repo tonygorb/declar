@@ -277,7 +277,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     step('Opening its pages')
     const shots = captureDir(dataPath, repo), temp = join(walls, 'shots')
     mkdirSync(shots, { recursive: true }); mkdirSync(temp, { recursive: true })
-    const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx']).some(f => /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/.test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
+    const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx', '*.js']).some(f => (f.endsWith('.js') ? /prefers-color-scheme:\s*dark|\bdark:[a-z[]/ : /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/).test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
     const start = async () => { try { const port = await freePort(); return await startApp(copy, how.dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error & { output?: string }).output ?? (error as Error).message }) } }
     // Two loads of an unchanged page have to give the same picture. The graphics card draws a photo's round edge a few pixels differently
     // each time (TailAdmin's avatars, 23 Dec: 22 of 60 looks, 0 without it). Painting a photo in after the page did it once in 160 (horizon)
