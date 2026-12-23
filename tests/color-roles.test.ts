@@ -314,3 +314,35 @@ test('the main color gets one name for fills, text and lines; a place kept by fi
   store.decideProposal(repo, made.id, 'apply')
   assert.equal(readFileSync(join(repo.path, 'app/(dashboard)/page.tsx'), 'utf8'), pageWith(...body.map((b, i) => i < 3 ? b.replaceAll('orange-500', 'brand') : b)))
 })
+test('in the main color, a button or a link always gets the name, whatever is kept; a status or a chart beside it can stay', () => {
+  const page = pageWith(btn(3, 'bg-orange-500'), lines(1, 'bg-orange-500', 'Badge'), '  <button className="bg-orange-500"><Icon className="text-orange-500" /></button>\n', lines(1, 'text-orange-500', 'Chart'))
+  const { repo, clean } = pageOf('main-keep', page), file = 'app/(dashboard)/page.tsx'
+  // The whole file kept, a button's line kept, and a place inside a button
+  const made = clean([{ value: 'orange-500', name: 'brand', keep: [file, file + ':2', file + ':6'] }])
+  store.decideProposal(repo, made.id, 'apply')
+  assert.equal(readFileSync(join(repo.path, file), 'utf8'), pageWith(btn(3, 'bg-brand'), lines(1, 'bg-orange-500', 'Badge'), '  <button className="bg-brand"><Icon className="text-brand" /></button>\n', lines(1, 'text-orange-500', 'Chart')))
+})
+test('a name shadcn uses for a background never goes to a text color, nor its -foreground to a fill; primary can be both', () => {
+  const text = pageOf('pairs-text', pageWith(lines(3, 'text-orange-500')))
+  for (const name of ['muted', 'secondary', 'accent', 'card', 'popover', 'sidebar', 'sidebar-accent']) assert.throws(() => text.clean([{ value: 'orange-500', name }]), new RegExp(name + ' says it is a fill, and orange-500 is used as text 3\\. Pick another name'))
+  assert.throws(() => pageOf('pairs-fill', pageWith(lines(3, 'bg-orange-500'))).clean([{ value: 'orange-500', name: 'muted-foreground' }]), /muted-foreground says it is a text color/)
+  assert.equal(pageOf('pairs-muted', pageWith(lines(3, 'bg-orange-500'))).clean([{ value: 'orange-500', name: 'muted' }]).roles, 1)
+  assert.equal(text.clean([{ value: 'orange-500', name: 'primary' }]).roles, 1)
+})
+test('what a cleanup left is counted by reason, from the code, each color once, also when nothing is drafted', async () => {
+  const { leftBy } = await import('../server/standard.ts')
+  const page = pageWith(lines(2, 'bg-white'), lines(1, 'text-white'), lines(3, 'bg-orange-500 dark:bg-gray-900'), lines(3, 'text-red-500'))
+  const { repo, clean } = pageOf('left-by', page)
+  assert.deepEqual(leftBy(repo), { jobs: 1, mode: 2, unnamed: 1 })
+  const made = clean([{ value: 'red-500', name: 'danger' }])
+  const origin = store.workspace(repo).proposals.find(p => p.id === made.id)!.origin as { leftBy?: object; jobs?: number }
+  assert.deepEqual([origin.leftBy, origin.jobs], [{ jobs: 1, mode: 2 }, 1])
+  // All in one mode says which; a class the code looks for by name is a risk; fewer than half of its places
+  assert.deepEqual(leftBy(pageOf('left-dark', pageWith(lines(3, 'dark:text-red-500'))).repo), { mode: 1, all: 'Dark' })
+  const risky = pageOf('left-risky', pageWith(lines(3, 'text-red-500')))
+  writeFileSync(join(risky.repo.path, 'app/find.ts'), 'export const find = () => document.querySelector(".text-red-500")\n'); execFileSync('git', ['add', '-A'], { cwd: risky.repo.path })
+  assert.deepEqual(leftBy(risky.repo), { risky: 1 })
+  const half = pageOf('left-half', pageWith(lines(1, 'text-red-500')))
+  writeFileSync(join(half.repo.path, 'app/c.tsx'), 'export const c = ["text-red-500", "text-red-500"]\n'); execFileSync('git', ['add', '-A'], { cwd: half.repo.path })
+  assert.deepEqual(leftBy(half.repo), { half: 1 })
+})
