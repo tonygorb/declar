@@ -249,3 +249,37 @@ test('where Next’s dev server has run, a stylesheet changed with other files c
   back(); assert.throws(() => store.putCode(new Map([[sheet, 'b{}'], [page, 'new']]), () => { throw new Error('no') }), /no/); await later()
   assert.equal(readFileSync(sheet, 'utf8'), 'a{}'); assert.equal(readFileSync(page, 'utf8'), 'old')
 })
+
+test('that empty line never outlives the next thing Declar does, and never costs anyone an edit', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'declar-settle-'))), path = join(dir, 'app.css'), page = join(dir, 'page.tsx'), first = '/* ä */\na { color: red }\n\n', later = () => new Promise(r => setTimeout(r, 1700))
+  const repo = { id: 'settle', path: dir, name: 'settle' } as Parameters<typeof store.codeEdits>[0]
+  const line = (id: string, at: number, before: string, after: string) => ({ kind: 'code' as const, id, value: { edits: [{ line: at, before, after }] } })
+  const go = [line('app.css', 2, 'a { color: red }', 'a { color: var(--c) }\nb {}'), line('page.tsx', 1, 'old', 'new')], undo = [line('app.css', 2, 'a { color: var(--c) }\nb {}', 'a { color: red }'), line('page.tsx', 1, 'new', 'old')]
+  const put = (changes: typeof go) => store.putCode(store.codeEdits(repo, changes)), now = () => readFileSync(path), start = () => { writeFileSync(path, first); writeFileSync(page, 'old') }
+  mkdirSync(join(dir, '.git')); mkdirSync(join(dir, '.next/dev'), { recursive: true })
+  const applied = Buffer.from(first.replace('a { color: red }', 'a { color: var(--c) }\nb {}')), original = Buffer.from(first)
+  start(); put(go); assert.ok(now().equals(Buffer.concat([applied, Buffer.from('\n')])), 'the line waits')
+  put(undo); await later(); assert.ok(now().equals(original), 'Undo right after Apply: the same bytes')
+  for (let i = 0; i < 3; i++) { put(go); put(undo) }
+  await later(); assert.ok(now().equals(original), 'again and again: the same bytes')
+  // A second Apply, with other files and alone
+  put(go); put([line('app.css', 3, 'b {}', 'c {}'), line('page.tsx', 1, 'new', 'newer')]); await later()
+  assert.ok(now().equals(Buffer.from(applied.toString().replace('b {}', 'c {}'))), 'a second Apply: only its own change')
+  start(); put(go); put([line('app.css', 3, 'b {}', 'c {}')]); assert.ok(now().equals(Buffer.from(applied.toString().replace('b {}', 'c {}'))), 'the stylesheet alone: exact at once')
+  await later(); assert.ok(now().equals(Buffer.from(applied.toString().replace('b {}', 'c {}'))))
+  // Someone else's edit stays, byte for byte, through the wait and through Undo
+  start(); put(go); const theirs = Buffer.from(now().toString().replace('/* ä */', '/* mine */')); writeFileSync(path, theirs)
+  await later(); assert.ok(now().equals(theirs), 'their edit stays')
+  start(); put(go); writeFileSync(path, theirs); put(undo); await later()
+  assert.ok(now().equals(Buffer.from(theirs.toString().replace('a { color: var(--c) }\nb {}', 'a { color: red }'))), 'Undo right after their edit keeps it')
+  // A second change that can't be written puts back the file without the line
+  start(); put(go); assert.throws(() => store.putCode(store.codeEdits(repo, undo), () => { throw new Error('no') }), /no/); await later()
+  assert.ok(now().equals(applied), 'a failed Undo leaves what was applied, exact')
+  // Closing Declar in that moment
+  start(); const script = 'process.env.DECLAR_DATA_DIR=' + JSON.stringify(join(dir, 'data')) + ';const s=await import(' + JSON.stringify(new URL('../server/store.ts', import.meta.url).href) + ');s.putCode(new Map([[' + JSON.stringify(path) + ',"x{}"],[' + JSON.stringify(page) + ',"new"]]));'
+  for (const end of ['process.exit()', 'process.kill(process.pid,"SIGTERM");await new Promise(r=>setTimeout(r,1000))']) {
+    try { execFileSync(process.execPath, ['--input-type=module', '-e', script + end], { stdio: 'pipe' }) } catch { /* a signal's own code */ }
+    assert.equal(readFileSync(path, 'utf8'), 'x{}', 'closed at once: ' + end)
+  }
+  rmSync(dir, { recursive: true, force: true })
+})

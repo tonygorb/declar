@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveSecond } from '../shared/second.ts'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { replaceFile, windows } from './platform.ts'
+import { atEnd, replaceFile, windows } from './platform.ts'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -508,6 +508,7 @@ export const dataDir = (repo: Repo) => join(dataPath, 'workspaces', repo.id)
 // The files a proposal's code changes edit, with their new text. Throws, before anything is written, when a line no longer
 // reads as it did when the change was drafted, or the path leaves the repo.
 export function codeEdits(repo: Repo, changes: Change[]) {
+  settleStyles()
   /** Each file's new text; null takes it away */
   const out = new Map<string, string | null>()
   for (const change of changes) {
@@ -605,11 +606,21 @@ export function codeContext(repo: Repo, id: string) {
  *  at once, the stylesheet with an empty line at its end, and that line goes 1.5 seconds later: stopped in between, the app is whole.
  *  Only where that server has run: .next/dev is its folder */
 const nextDevRan = (path: string): boolean => { const dir = dirname(path); return dir !== path && (existsSync(join(dir, '.next/dev')) || !existsSync(join(dir, '.git')) && nextDevRan(dir)) }
-/** Whatever was written there since stays */
-const again = (path: string, text: string) => { setTimeout(() => { try { if (readFileSync(path, 'utf8') === text + '\n') writeFileSync(path, text) } catch { /* gone or locked: the empty line does no harm */ } }, 1500) }
+/** The stylesheets whose empty line still waits, and what each must end as */
+const waiting = new Map<string, { text: string; timer: NodeJS.Timeout }>()
+/** Takes the empty line off now: on its time, and before Declar reads, writes, publishes or closes, so an Undo right after Apply gives
+ *  back the very same file. A file someone else changed since is theirs: it stays as it is */
+export function settleStyles() {
+  for (const [path, { text, timer }] of waiting) {
+    clearTimeout(timer); waiting.delete(path)
+    try { if (readFileSync(path, 'utf8') === text + '\n') writeFileSync(path, text) } catch { /* gone or locked: the empty line does no harm */ }
+  }
+}
+const again = (path: string, text: string) => { atEnd(settleStyles); waiting.set(path, { text, timer: setTimeout(settleStyles, 1500) }) }
 /** Writes a change's files, all of them or none: when one can't be written, the ones before it go back as they were (23 Dec: a
  *  read-only file left an app half changed). null takes a file away; one that wasn't there is made, never over whatever took its place. `then` is what must hold with them, the system file: when it fails, they go back too */
 export function putCode(files: Map<string, string | null>, then?: () => void) {
+  settleStyles()
   const done: [string, Buffer | undefined][] = [], twice = new Set(files.size > 1 ? [...files].flatMap(([path, text]) => text !== null && path.endsWith('.css') && existsSync(path) && nextDevRan(path) ? [path] : []) : [])
   try {
     for (const [path, text] of files) {

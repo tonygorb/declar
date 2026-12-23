@@ -44,20 +44,25 @@ export function stopTree(child: ChildProcess) {
   try { if (child.pid) process.kill(-child.pid, 'SIGTERM') } catch { child.kill('SIGTERM') }
 }
 
-const trees = new Set<ChildProcess>()
-let watching = false
-/** A program that ends with Declar: its own group, which Ctrl+C in the terminal never reaches, would run on unseen once Declar is closed */
-export function endsWithDeclar(child: ChildProcess) {
-  const end = () => { for (const tree of trees) stopTree(tree); trees.clear() }
-  if (!watching) {
-    watching = true
-    process.on('exit', end)
+const ending = new Set<() => void>()
+/** What Declar finishes before it closes, also on Ctrl+C. At once: nothing can be waited for by then */
+export function atEnd(end: () => void) {
+  if (!ending.size) {
+    process.on('exit', () => { for (const last of ending) last() })
     // Leaving outright: the browser Declar opens an app in hears these too, and on two of them it closes only itself
     for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) {
       // nohup is asked to outlive its terminal, and never writes to one
       if (signal !== 'SIGHUP' || process.stdout.isTTY) process.on(signal, () => process.exit(code))
     }
   }
+  ending.add(end)
+}
+
+const trees = new Set<ChildProcess>()
+const endTrees = () => { for (const tree of trees) stopTree(tree); trees.clear() }
+/** A program that ends with Declar: its own group, which Ctrl+C in the terminal never reaches, would run on unseen once Declar is closed */
+export function endsWithDeclar(child: ChildProcess) {
+  atEnd(endTrees)
   trees.add(child)
   child.once('exit', () => trees.delete(child))
 }
