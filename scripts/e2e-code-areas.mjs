@@ -57,10 +57,10 @@ try {
     const at = what => what + ' at ' + width
     const cases = [
       ['radius', 'Make tokens from them', 'sc-change-borders', 'Add 2 border tokens', 'Border and outline widths are written out in 61 places, as 2 different widths. Each becomes a token (border.1 the thinnest to border.2 the thickest) and each place reads its token. Style and color stay as written. Nothing changes on screen. The variables are defined in src/styles.css.', '2 tokens, 61 places', ['border.1 New · 1px', 'border.2 New · 2px']],
-      ['elevation', 'Make tokens from them', 'sc-change-elevation', 'Add 9 elevation tokens', 'box-shadow is written out in 9 places, as 9 different values. Each becomes a token (elevation.1 the softest to elevation.9 the strongest) and each place reads its token. Nothing changes on screen. The variables are defined in src/styles.css.', '9 tokens, 9 places',
-        ['elevation.1 New · 0 1px 1px #272b2310', 'elevation.2 New · 0 2px 4px #25388832', 'elevation.3 New · 0 7px 20px #1c295920', 'elevation.4 New · 8px 0 22px #2222', 'elevation.5 New · 0 7px 24px #2223', 'elevation.6 New · 0 7px 24px #2225', 'elevation.7 New · 0 10px 32px #12171319', 'elevation.8 New · -10px 0 35px #151e171c', 'elevation.9 New · 0 18px 60px #1b221e32']],
+      ['elevation', 'Make tokens from them', 'sc-change-elevation', 'Add 9 elevation tokens', 'The 9 shadows in your code get names, from the softest to the strongest. Nothing changes on screen.', '9', ['9 places change Each reads its name from src/styles.css'],
+        { names: ['elevation.1 0 1px 1px #272b2310', 'elevation.2 0 2px 4px #25388832', 'elevation.3 0 7px 20px #1c295920', 'elevation.4 8px 0 22px #2222', 'elevation.5 0 7px 24px #2223', 'elevation.6 0 7px 24px #2225', 'elevation.7 0 10px 32px #12171319', 'elevation.8 -10px 0 35px #151e171c', 'elevation.9 0 18px 60px #1b221e32'], why: 'The 9 shadows in your code have names now, from the softest to the strongest. Nothing changed on screen.', rows: ['9 places changed Each reads its name from src/styles.css'] }],
       ['motion', 'Make tokens from them', 'sc-change-motion', 'Add 1 duration token and 1 easing token', 'Transitions and animations write out 1 duration and 1 easing in 1 place. Each becomes a token and each place reads its token. Nothing changes on screen. The variables are defined in src/styles.css.', '2 tokens, 1 place', ['duration.base New · 0.9s', 'easing.linear New · linear']]]
-    for (const [area, button, frame, title, why, count, rows] of cases) {
+    for (const [area, button, frame, title, why, count, rows, applied] of cases) {
       step = frame
       await page.goto(url + '/#/p/' + id + '/' + area); await page.waitForTimeout(1200)
       if (width === 390) { const tab = page.getByRole('tab', { name: 'Page' }); if (await tab.count()) await tab.click() }
@@ -70,17 +70,19 @@ try {
       const read = async () => page.evaluate(() => ({
         why: document.querySelector('.why')?.innerText.trim(), count: document.querySelector('h2.s small')?.textContent,
         rows: [...document.querySelectorAll('.pfl .pf')].map(r => r.querySelector('b').textContent + ' ' + (r.querySelector('small').title || r.querySelector('small').textContent)),
-        stage: !!document.querySelector('.cmp, .stage'), files: document.querySelectorAll('.pfl').length }))
+        names: [...document.querySelectorAll('.cp .ovg2 .ovk')].map(k => k.innerText.trim().replace(/\s*\n\s*/g, ' ')), stage: !!document.querySelector('.cmp, .stage'), files: document.querySelectorAll('.pfl').length }))
       const seen = await read()
       expect(seen.why === why, at(frame + ': the why reads ' + JSON.stringify(seen.why)))
       expect(seen.count === count, at(frame + ': What changes counts ' + JSON.stringify(seen.count)))
       expect(JSON.stringify(seen.rows) === JSON.stringify(rows), at(frame + ': rows ' + JSON.stringify(seen.rows)))
+      // Shadows have a page of their own (sc-change-elevation, 23 Dec): each name as a card, and what changes in one row
+      if (applied) expect(JSON.stringify(seen.names) === JSON.stringify(applied.names), at(frame + ': names ' + JSON.stringify(seen.names)))
       step = frame + '-applied'
       await page.getByRole('button', { name: 'Apply change' }).first().click()
       await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Revert'), null, { timeout: 20000 })
       const done = await read(), line = await page.locator('.d-ph').innerText()
-      expect(/Applied/.test(line) && /version \d+/.test(line) && !/not published yet/.test(line) && /Wrote .+\. Your app shows it now\. Declar didn’t build it or compare its screens, so look at it before you publish\./.test(line), at(frame + '-applied: stays on the change page, Applied, ' + JSON.stringify(line)))
-      expect(done.why === why && JSON.stringify(done.rows) === JSON.stringify(rows), at(frame + '-applied: the page still reads as before, ' + JSON.stringify(done.rows)))
+      expect(/Applied/.test(line) && /version \d+/.test(line) && (applied ? /not published yet/.test(line) : !/not published yet/.test(line) && /Wrote .+\. Your app shows it now\. Declar didn’t build it or compare its screens, so look at it before you publish\./.test(line)), at(frame + '-applied: stays on the change page, Applied, ' + JSON.stringify(line)))
+      expect(done.why === (applied?.why ?? why) && JSON.stringify(done.rows) === JSON.stringify(applied?.rows ?? rows) && (!applied || JSON.stringify(done.names) === JSON.stringify(applied.names)), at(frame + '-applied: the page still reads as before, ' + JSON.stringify(done.rows)))
     }
     step = 'sc-elevation-tokens'
     await page.goto(url + '/#/p/' + id + '/elevation'); await page.waitForTimeout(1000)

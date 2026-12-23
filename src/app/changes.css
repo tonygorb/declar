@@ -97,7 +97,7 @@ body:has(.phone .d-cbar) .tw { bottom: calc(96px + env(safe-area-inset-bottom));
 .cp .ovk small { font: var(--type-label); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cpcrn { display: block; width: 56px; height: 56px; background: var(--page); box-shadow: inset 0 0 0 1.5px var(--ink-2); }
 .cpshd { display: block; width: 96px; height: 64px; border-radius: var(--radius-10); background: var(--object); }
-.cp { container-type: inline-size; }
+div.cp { container-type: inline-size; }
 .cp .sl { display: grid; margin-top: var(--space-2); } .cp .ovg2 + .sl { margin-top: var(--space-6); }
 .cp .sl > div { display: grid; grid-template-columns: minmax(0, 1fr) 340px 96px; align-items: center; gap: var(--space-4); min-height: 44px; padding: var(--space-2) 0; border-top: 1px solid var(--line); }
 .cp .sl > div:first-child { border-top: 0; } .cp .sl > div.q { grid-template-columns: 200px minmax(0, 1fr); }
