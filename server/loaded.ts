@@ -2,11 +2,18 @@
 // stylesheet counts when code imports it, a page links it, a config names it, or a stylesheet that counts @imports it. When the
 // repo shows no load Declar can follow, or loads one that isn't here (a built file), every stylesheet counts: nothing real is
 // left out on a guess.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
-import { repoFiles } from './adopt.ts'
 import { gitSync } from './store.ts'
+
+// The repo's files, here so the store can read what the app loads too (server/adopt.ts gives it on)
+const skip = /(^|\/)(node_modules|dist|dist-local|build|out|vendor|\.next|\.nuxt|\.svelte-kit|coverage|tests?|__tests__|fixtures|__fixtures__|\.declar)\//
+export function repoFiles(repo: Repo, patterns: string[], limit = 2_000_000) {
+  let files: string[]
+  try { files = gitSync(repo.path, 'ls-files', '--cached', '--others', '--exclude-standard', '--', ...patterns).split('\n').filter(Boolean) } catch { return [] }
+  return files.filter(file => !skip.test(file)).filter(file => { try { return statSync(join(repo.path, file)).size < limit } catch { return false } })
+}
 
 const sheet = /\.(css|scss|sass|less|pcss|postcss|styl)$/
 const script = /\.([cm]?[jt]sx?|vue|svelte|astro|mdx)$/
@@ -58,6 +65,24 @@ export function resolveIn(from: string, name: string, files: string[], endings =
   return []
 }
 
+/** The color-scheme the app's page sets outside its stylesheets, as a stylesheet would say it: the page's meta tag, Next's viewport,
+ *  Tailwind's scheme- classes on <html>, or code that sets it as it runs (next-themes does). '' when none does */
+export function pageScheme(repo: Repo): string {
+  let set = ''
+  for (const file of repoFiles(repo, patterns, 1_000_000)) {
+    if (sheet.test(file) || config.test(file) || /\.(test|spec|d)\.[jt]sx?$/.test(file)) continue
+    let text: string
+    try { text = bare(readFileSync(join(repo.path, file), 'utf8')) } catch { continue }
+    if (!/color-?scheme|\bscheme-|next-themes/i.test(text)) continue
+    if (/from\s+["']next-themes["']|documentElement\.style\.(colorScheme\s*=|setProperty\(\s*["']color-scheme)/.test(text)) return ':root { color-scheme: light dark }'
+    const meta = /<meta\b[^>]*\bname=["']color-scheme["'][^>]*>/i.exec(text)?.[0]
+    const said = (meta && /\bcontent=["']([^"']+)/i.exec(meta)?.[1]) ?? /\bviewport\b[^=]*=\s*\{[^}]*\bcolorScheme:\s*["']([^"']+)/.exec(text)?.[1]
+      ?? /<html\b[^>]*\b(?:color-scheme|colorScheme):\s*["']?([a-z ]+)/.exec(text)?.[1] ?? /<html\b[^>]*["'\s]scheme-((?:only-)?(?:light-dark|light|dark))\b/.exec(text)?.[1].replace(/-/g, ' ')
+    if (said) set = ':root { color-scheme: ' + said.replace(/[^a-z ]/gi, '') + ' }'
+  }
+  return set
+}
+
 /** The stylesheets the app loads, or undefined when the repo doesn't show it */
 export function loadedSheets(repo: Repo): Set<string> | undefined {
   const files = repoFiles(repo, patterns, 1_000_000).filter(file => !/\.(test|spec|d)\.[jt]sx?$/.test(file))
@@ -80,13 +105,24 @@ export function loadedSheets(repo: Repo): Set<string> | undefined {
     const paths = clean.startsWith('/') ? ['', 'public/', 'static/', 'src/'].map(dir => dir + clean.slice(1)) : [posix.normalize(posix.join(posix.dirname(from), clean))]
     for (const path of paths) if (!path.startsWith('..')) maybe.add(path)
   }
-  let shown = false
+  // A name with no folder is a file beside the one that writes it, or at the root the app serves or builds from. In code that writes
+  // other pages (<link href="kit.css"> in a script's text) it named every kit.css in the repo (23 Dec)
+  const served = /^(.*\/)?(public|static|src)\/[^/]+$|^[^/]+$/
+  const elsewhere = (file: string, name: string) => script.test(file) && !/[/\\]/.test(name) && !resolveIn(file, './' + name, sheets).length && !resolveIn(file, name, sheets).some(path => served.test(path))
+  let shown = false, imported = false
+  const apart: [string, string][] = []
   for (const file of files) if (!sheet.test(file)) for (const name of named(file, read(file))) {
+    if (elsewhere(file, name)) continue
+    // A page of its own, that starts none of the app's code and links the stylesheet beside it, waits for the rest
+    if (/\.html?$/.test(file) && !/(^|\/)index\.html?$/.test(file) && !/^([/@~]|\w+:)/.test(name) && !/type=["']?module|\{[{%]/.test(read(file))) { apart.push([file, name]); continue }
     const found = follow(file, name)
+    if (found && script.test(file) && !/\.module\.\w+$/.test(name)) imported = true
     if (!found && !config.test(file) && !/^(\w+:|\/\/)/.test(name)) builtAt(file, name)
     // A CSS module styles its component; it doesn't show how the app loads its own stylesheet
     if (found && !config.test(file) && !/\.module\.\w+$/.test(name)) shown = true
   }
+  // Where code imports the app's own stylesheet, such a page is something else (a slide deck, an embed). Where none does, it's the app
+  if (!imported) for (const [file, name] of apart) if (follow(file, name)) shown = true; else builtAt(file, name)
   if (!shown) return undefined
   // Git is asked once for all of them: once per name, a folder of web pages held the app up for 14 seconds (22 Dec)
   const paths = [...maybe]

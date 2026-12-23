@@ -144,6 +144,80 @@ function modeOf(selector: string) {
   return named ? named[0].toUpperCase() + named.slice(1) : undefined
 }
 
+/** Innermost rule blocks, each with the at-rules around it; `text` has its comments out */
+function blocksOf(text: string) {
+  const blocks: { selector: string; body: string; within: string[] }[] = []
+  const stack: string[] = []
+  let start = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{') { stack.push(text.slice(start, i).trim()); start = i + 1 }
+    else if (text[i] === '}') {
+      const selector = stack.pop() ?? ''
+      if (!text.slice(start, i).includes('{') && !selector.startsWith('@')) blocks.push({ selector, body: text.slice(start, i), within: [...stack] })
+      start = i + 1
+    } else if (text[i] === ';' && !stack.length) start = i + 1
+  }
+  return blocks
+}
+
+// ---------- light-dark(a, b): one line that holds a color for light and one for dark (23 Dec: an app that writes every color so
+// read as "0 colors"). The browser shows b where the element's color-scheme is dark, and a everywhere else, a page that sets no
+// color-scheme included (MDN, light-dark() and color-scheme). So the page's color-scheme says which modes a line holds.
+export const hasPair = (value: string) => /\blight-dark\(/i.test(value)
+/** A value as light and as dark shows it. `at`: where each side starts, when the whole value is one pair */
+export function pairOf(value: string): { light: string; dark: string; at?: [number, number] } | undefined {
+  const start = /\blight-dark\(/i.exec(value)
+  if (!start) return undefined
+  const from = start.index + start[0].length
+  let depth = 1, i = from, comma = -1
+  for (; i < value.length; i++) {
+    if (value[i] === '(') depth++
+    else if (value[i] === ')') { if (!--depth) break }
+    else if (value[i] === ',' && depth === 1) { if (comma >= 0) return undefined; comma = i }
+  }
+  if (depth || comma < 0) return undefined
+  const head = value.slice(0, start.index), tail = value.slice(i + 1), a = value.slice(from, comma), b = value.slice(comma + 1, i)
+  const rest = hasPair(tail) ? pairOf(tail) : { light: tail, dark: tail }
+  if (!rest || hasPair(a + b)) return undefined
+  const lead = (text: string) => text.length - text.trimStart().length
+  return { light: head + a.trim() + rest.light, dark: head + b.trim() + rest.dark, ...(!head.trim() && !tail.trim() ? { at: [from + lead(a), comma + 1 + lead(b)] as [number, number] } : {}) }
+}
+export type Side = 'light' | 'dark'
+/** Which side of a light-dark() each mode shows, by the color-scheme the stylesheet sets, else the one `around` it sets (the app's
+ *  other stylesheets and its page). `page`: 'both' follows the system setting. */
+export function sidesOf(css: string, around = '') {
+  const read = (text: string) => {
+    let page: Side | 'both' | undefined
+    const themes = new Map<string, Side | 'both'>()
+    for (const { selector: whole, body, within } of blocksOf(text.replace(/\/\*[\s\S]*?\*\//g, ''))) {
+      const said = splitTop(body, ';').flatMap(line => /^color-scheme\s*:\s*([\s\S]+)$/i.exec(line)?.[1] ?? []).pop()
+      const light = !!said && /\blight\b/i.test(said), dark = !!said && /\bdark\b/i.test(said)
+      if (!light && !dark) continue
+      const value = light && dark ? 'both' : light ? 'light' : 'dark'
+      const media = within.find(rule => rule.startsWith('@media'))
+      for (const one of splitTop(whole.replace(/:not\([^)]*\)/g, ''), ',')) {
+        // The page itself, or a theme on it; .dark .code { color-scheme } is one part's
+        if (!/:root|html|body|data-theme|\.(dark|light)\b|:host|^\*/.test(one.split(/[\s>+~]+/).pop()!)) continue
+        const mode = media ? modeOf(media) : modeOf(one)
+        if (mode) themes.set(mode, value)
+        else if (!media) page = value
+      }
+    }
+    return { page, themes }
+  }
+  const own = read(css), other = read(around)
+  const page = own.page ?? other.page, themes = new Map([...other.themes, ...own.themes])
+  // A page that is light until its dark block says otherwise (or the reverse) shows both, one in each theme
+  const base: Side = page === 'dark' ? 'dark' : 'light'
+  return {
+    page, base,
+    /** The side a theme's own block shows */
+    of: (mode: string): Side => { const set = themes.get(mode); return set && set !== 'both' ? set : page === 'both' || set ? (mode === 'Dark' ? 'dark' : 'light') : base },
+    /** The modes that show the other side of a line on the bare :root */
+    others: [...new Set([...(page === 'both' ? ['Dark'] : []), ...[...themes].filter(([, side]) => side !== 'both' && side !== base).map(([mode]) => mode)])]
+  }
+}
+
 /** What Tailwind 4's @theme blocks declare (tailwindcss.com/docs/theme), by variable: the later line wins, `initial` takes a name
  *  away, and the keyframes a block may hold are no variables. */
 export function themeValues(css: string) {
@@ -188,17 +262,16 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   const wrapped = wrappedIn('hsl'), wrappedRgb = wrappedIn('rgb')
   const triple = /^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%(\s*\/\s*[\d.]+%?)?$/
   const rgbTriple = /^\d{1,3}(?:\s+\d{1,3}\s+|\s*,\s*\d{1,3}\s*,\s*)\d{1,3}$/
-  // Innermost rule blocks, each with the at-rules around it.
-  const blocks: { selector: string; body: string; within: string[] }[] = []
-  const stack: string[] = []
-  let start = 0
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '{') { stack.push(text.slice(start, i).trim()); start = i + 1 }
-    else if (text[i] === '}') {
-      const selector = stack.pop() ?? ''
-      if (!text.slice(start, i).includes('{') && !selector.startsWith('@')) blocks.push({ selector, body: text.slice(start, i), within: [...stack] })
-      start = i + 1
-    } else if (text[i] === ';' && !stack.length) start = i + 1
+  const blocks = blocksOf(text)
+  // light-dark(): each line's side for the block it's in; the other side fills the modes that show it, below
+  const sides = hasPair(text) ? sidesOf(text, options.readers) : undefined
+  const bare = sides?.page === 'both' ? 'Light' : 'Default'
+  const fills: { name: string; mode: string; text: string }[] = []
+  const shown = (name: string, value: string, side: Side, page: boolean) => {
+    const pair = sides && pairOf(value)
+    if (!pair) return value
+    if (page) for (const mode of sides.others) fills.push({ name, mode, text: side === 'light' ? pair.dark : pair.light })
+    return pair[side]
   }
   // Themed blocks first; a prefers-color-scheme block only fills in what no themed block set.
   const media = (within: string[]) => within.find(rule => rule.startsWith('@media'))
@@ -206,7 +279,7 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
     const rule = media(within)
     // A theme's block sets the page's own variables; .dark .code { --string: … } sets one part's, which are no tokens
     const selector = splitTop(whole, ',').filter(one => /:root|html|body|data-theme|\.(dark|light)\b|:host|^\*/.test(one.split(/[\s>+~]+/).pop()!)).join(', ')
-    const mode = rule ? modeOf(rule) : modeOf(selector) ?? (/:root/.test(selector) ? 'Default' : undefined)
+    const mode = rule ? modeOf(rule) : modeOf(selector) ?? (/:root/.test(selector) ? bare : undefined)
     if (!mode || (rule && !/:root|html|body/.test(selector))) continue
     const isRoot = !rule && /(^|,)\s*:root\s*(,|$)/.test(selector)
     if (isRoot && !first) first = mode
@@ -215,10 +288,11 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
     for (const declaration of splitTop(body, ';')) {
       const match = /^(--[\w-]+)\s*:\s*([\s\S]+)$/.exec(declaration)
       if (!match || options.skip?.includes(match[1])) continue
-      const raw = readValue(match[2]), said = match[2].trim()
+      const page = !rule && !modeOf(selector)
+      const said = shown(match[1], match[2].trim(), page ? sides?.base ?? 'light' : sides?.of(mode) ?? 'light', page), raw = readValue(said)
       const found = !('issue' in raw) ? raw : wrapped.has(match[1]) && triple.test(said) ? readValue('hsl(' + said + ')') : wrappedRgb.has(match[1]) && rgbTriple.test(said) ? readValue('rgb(' + said + ')') : raw
       if (rule && values.has(tokenKey(match[1]))) continue
-      if ('issue' in found) unread.push({ name: match[1], mode, text: match[1] + ' ' + found.issue + '.', none: /^none$/i.test(match[2].trim()) })
+      if ('issue' in found) unread.push({ name: match[1], mode, text: match[1] + ' ' + found.issue + '.', none: /^none$/i.test(said) })
       else values.set(tokenKey(match[1]), found)
     }
   }
@@ -229,8 +303,9 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
     if (!first) first = perMode.has('Light') ? 'Light' : 'Default'
     const values = perMode.get(first) ?? new Map()
     perMode.set(first, values)
-    for (const [name, value] of owned) {
+    for (const [name, written] of owned) {
       if (values.has(tokenKey(name))) continue
+      const value = shown(name, written, sides?.base ?? 'light', true)
       const raw = readValue(value)
       // One family with no fallback says it's a font by its name alone (--font-display: Satoshi)
       const font = 'issue' in raw && /^--font-(?!weight-)/.test(name) ? fontFamily(value) : undefined
@@ -239,6 +314,14 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
       // calc(var(--radius) - 4px) and the like follow a token that came in; they hold no value of their own
       else if (![...value.matchAll(/var\(\s*(--[\w-]+)/g)].some(m => theme.has(m[1]) || [...perMode.values()].some(map => map.has(tokenKey(m[1]))))) unread.push({ name, mode: first, text: name + ' ' + found.issue + '.', none: /^none$/i.test(value) })
     }
+  }
+  // A theme's own block says more than the pair does, so it keeps its value
+  for (const { name, mode, text: value } of fills) {
+    const values = perMode.get(mode) ?? new Map(), found = readValue(value)
+    if (values.has(tokenKey(name))) continue
+    perMode.set(mode, values)
+    if (!('issue' in found)) values.set(tokenKey(name), found)
+    else if (perMode.get(first)?.has(tokenKey(name))) unread.push({ name, mode, text: name + ' ' + found.issue + '.', none: /^none$/i.test(value) })
   }
   // `none` is a shadow only where the variable is one: another mode gives it a shadow, or a rule draws it as box-shadow. It's then
   // a shadow with nothing to see, so the token and its other modes come in

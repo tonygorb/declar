@@ -4,7 +4,7 @@
 // doesn't have yet. It never suggests merging values, near-identical or not: those are Check's findings (D092). Everything Declar keeps about a run sits in its data folder.
 import { componentsOf } from './standard.ts'
 import { tailwindConfigs } from './tailwind.ts'
-import { loadedSheets, unsetVariables } from './loaded.ts'
+import { loadedSheets, pageScheme, repoFiles, unsetVariables } from './loaded.ts'
 import { selectorByName, selectorOf, styledClasses } from './found.ts'
 import { previewOf, type Preview } from '../shared/preview.ts'
 import { createHash, randomUUID } from 'node:crypto'
@@ -16,7 +16,7 @@ import { inflateSync } from 'node:zlib'
 import { check, typeSizesIn, type Finding } from '../shared/check.ts'
 import { typeScaleDraft } from '../shared/code-tokens.ts'
 import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
-import { cssToResolver, readColor, spacedStyles } from '../shared/css-tokens.ts'
+import { cssToResolver, hasPair, readColor, spacedStyles } from '../shared/css-tokens.ts'
 import { applyChanges, cssName, exportName, importPlan, importTokens, type ImportPlan, modesOf, resolveToken, tokenValue, type Change, type System, type Token, keptWhole } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
@@ -37,12 +37,7 @@ import { listed, seesImages, type Provider } from '../shared/workspace.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
 // ---------- The repo's files
-const skip = /(^|\/)(node_modules|dist|dist-local|build|out|vendor|\.next|\.nuxt|\.svelte-kit|coverage|tests?|__tests__|fixtures|__fixtures__|\.declar)\//
-export function repoFiles(repo: Repo, patterns: string[], limit = 2_000_000) {
-  let files: string[]
-  try { files = gitSync(repo.path, 'ls-files', '--cached', '--others', '--exclude-standard', '--', ...patterns).split('\n').filter(Boolean) } catch { return [] }
-  return files.filter(file => !skip.test(file)).filter(file => { try { return statSync(join(repo.path, file)).size < limit } catch { return false } })
-}
+export { repoFiles }
 const sourcePatterns = ['*.css', '*.scss', '*.tsx', '*.jsx', '*.ts', '*.js', '*.vue', '*.svelte', '*.html', '*.astro']
 export function sources(repo: Repo) {
   return repoFiles(repo, sourcePatterns, 1_000_000).filter(file => !/\.(test|spec|d)\.[jt]sx?$|\.config\.[jt]s$/.test(file)).map(path => ({ path, text: readFileSync(join(repo.path, path), 'utf8') }))
@@ -102,7 +97,7 @@ function read(repo: Repo, js: () => (JsRead & { files?: string[] })[] = () => js
   const parts: Part[] = []
   const sheets = styles(repo).map(file => ({ file, css: readFileSync(join(repo.path, file), 'utf8') }))
   const letterSpacing = spacedStyles(sheets.map(item => item.css))
-  const readers = [...sheets.map(item => item.css.replace(/\/\*[\s\S]*?\*\//g, '')), ...tailwindConfigs(repo).map(item => item.text)].join('\n')
+  const readers = [sheets.some(item => hasPair(item.css)) ? pageScheme(repo) : '', ...sheets.map(item => item.css.replace(/\/\*[\s\S]*?\*\//g, '')), ...tailwindConfigs(repo).map(item => item.text)].join('\n')
   for (const { file, css } of sheets) {
     const count = (css.match(/--[\w-]+\s*:/g) || []).length
     if (!count) continue
@@ -269,6 +264,8 @@ export function scan(repo: Repo): Scan {
   const tailwind = best || state ? undefined : ['js', 'ts', 'cjs', 'mjs'].map(ext => 'tailwind.config.' + ext).find(name => existsSync(join(repo.path, name)))
   if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev, ...(tailwind ? { tailwind } : {}), ...(state ? { js: state } : {}), ...(state?.state === 'missing' ? { summary: 'Found ' + state.name + ', but it isn’t installed yet. Declar asks before installing it.' } : {}) }
   const { result } = importRead(best, {})
+  // Stylesheets whose every value Declar can't read bring nothing in, so the app says it found nothing it can read (23 Dec)
+  if (best.kind === 'css' && !comeIn(result)) return { colors: 0, tokens: 0, modes: [], issues: [...new Set(best.parts.flatMap(part => part.issues))], dev }
   const colors = Object.values(result.tokens).filter(token => token.type === 'color').length
   const modes = result.modes ?? best.modes
   const colorValues = Object.values(result.tokens).filter(token => token.type === 'color').reduce((total, token) => total + 1 + Object.keys(token.modes ?? {}).filter(mode => mode !== modes[0] && modes.includes(mode)).length, 0)

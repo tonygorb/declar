@@ -13,6 +13,8 @@ import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, revertDraft, summaryText } from '../shared/changes.ts'
 import { mergeLineEdits, syncAddedLines, writeBack, type Resolve } from '../shared/css-writeback.ts'
+import { hasPair } from '../shared/css-tokens.ts'
+import { loadedSheets, pageScheme } from './loaded.ts'
 import { devScripts } from './capture.ts'
 import { fadedTwice } from './tailwind.ts'
 
@@ -362,7 +364,9 @@ const skipFolders = /(^|\/)(node_modules|dist|dist-local|build|out|vendor|\.next
 function stylesheets(repo: Repo) {
   let files: string[]
   try { files = gitSync(repo.path, 'ls-files', '--cached', '--others', '--exclude-standard', '--', '*.css').split('\n').filter(Boolean) } catch { return [] }
-  return files.filter(file => !skipFolders.test(file)).flatMap(path => { try { const text = readFileSync(join(repo.path, path), 'utf8'); return /--[\w-]+\s*:/.test(text) ? [{ path, text }] : [] } catch { return [] } })
+  // A stylesheet the app doesn't load is another thing's (23 Dec: an image kit with a --ground of its own): never edited
+  const loaded = loadedSheets(repo)
+  return files.filter(file => !skipFolders.test(file) && (!loaded || loaded.has(file))).flatMap(path => { try { const text = readFileSync(join(repo.path, path), 'utf8'); return /--[\w-]+\s*:/.test(text) ? [{ path, text }] : [] } catch { return [] } })
 }
 const count = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 /** Each token's end value once the change is applied, for a line that can't point at the token's own target */
@@ -381,7 +385,8 @@ export function withStylesheets(repo: Repo, item: Proposal, system: System): Pro
 }
 function stylesheetLines(repo: Repo, item: Proposal, system: System): Proposal {
   if (item.outside || !item.changes.some(change => change.kind === 'token')) return item
-  const { code, report } = writeBack(stylesheets(repo), item.changes, item.before, modesOf(system), resolver(system, item.changes))
+  const sheets = stylesheets(repo)
+  const { code, report } = writeBack(sheets, item.changes, item.before, modesOf(system), resolver(system, item.changes), sheets.some(sheet => hasPair(sheet.text)) ? pageScheme(repo) : '')
   if (!code.length) return item
   const changes = [...item.changes], before = [...item.before], kept: NonNullable<Proposal['writeBack']> = []
   for (const [i, change] of code.entries()) {

@@ -6,10 +6,10 @@
 import { toOklch, toRgb, type DtcgColor } from './color.ts'
 import { cssName, valueIn, type Change, type Token } from './system.ts'
 import { valueText } from './tokens.ts'
-import { themeOwns, themeValues } from './css-tokens.ts'
+import { hasPair, pairOf, readValue, sidesOf, themeOwns, themeValues, type Side } from './css-tokens.ts'
 
 /** One custom property declared in a stylesheet: where, for which mode, and whether it sits inside an @layer */
-type Declaration = { name: string; value: string; line: number; /** Where on its line the value starts */ at: number; text: string; mode: string; layered: boolean; layer?: string; /** Inside Tailwind's @theme, its lowest layer */ theme?: boolean; order: number }
+type Declaration = { name: string; value: string; line: number; /** Where on its line the value starts */ at: number; text: string; mode: string; layered: boolean; layer?: string; /** Inside Tailwind's @theme, its lowest layer */ theme?: boolean; /** One side of a light-dark(); `stuck`: it can't be written by itself */ side?: Side; stuck?: boolean; order: number }
 /** One line the change edits, as the change page lists it (sc-reach-apply-css: Line, Variable, Mode, Now, After) */
 export type WriteRow = { line: number; variable: string; token: string; mode: string; now: string; after: string }
 /** What a change does to one stylesheet: its rows, and the other declarations of those variables it leaves as they are */
@@ -45,12 +45,15 @@ const putIn = (line: string, puts: Put[]) => [...puts].sort((a, b) => b.at - a.a
 
 /** Every custom property a stylesheet declares on :root, a theme selector or a prefers-color-scheme block, in file order. The
  *  bare :root is the system's first mode, and so are the values Tailwind 4's @theme holds (cssToResolver reads both the same way);
- *  `themed` lists the names it only gives to outside variables too. Comments are blanked so lines keep their numbers. */
-export function declarations(css: string, first: string, themed = false): Declaration[] {
+ *  `themed` lists the names it only gives to outside variables too. A light-dark() is one declaration for each side, in the modes that
+ *  show it by the color-scheme set here or in `around` (the app's other stylesheets and its page). Comments are blanked so lines keep their numbers. */
+export function declarations(css: string, first: string, themed = false, around = ''): Declaration[] {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ' '))
   const lineAt = lineFinder(text)
   const lines = css.split(/\r?\n/)
   const held = themeValues(css)
+  const sides = hasPair(text) ? sidesOf(css, around) : undefined
+  const fills = new Set<Declaration>()
   const out: Declaration[] = []
   const stack: string[] = []
   let start = 0
@@ -70,11 +73,20 @@ export function declarations(css: string, first: string, themed = false): Declar
     const value = start - 1 - piece.length + match.indices![3][0]
     const line = lineAt(at)
     // One declaration on one line is what can be edited in place; one that spans lines is left as it is
-    if (lineAt(i) !== line) continue
+    const pair = sides && pairOf(match[3])
+    if (lineAt(i) !== line && !pair) continue
     const layer = stack.find(rule => rule.startsWith('@layer'))
-    out.push({ name: match[2], value: match[3], line, at: value - (text.lastIndexOf('\n', value - 1) + 1), text: lines[line - 1], mode, layered: !!layer || theme, ...(theme ? { theme } : {}), ...(layer ? { layer: layer.replace(/^@layer\s*/, '') } : {}), order: out.length })
+    const put = (mode: string, value: string, at: number, side?: Side, stuck?: boolean) => { const made = { name: match[2], value, line, at, text: lines[line - 1], mode, layered: !!layer || theme, ...(theme ? { theme } : {}), ...(layer ? { layer: layer.replace(/^@layer\s*/, '') } : {}), ...(side ? { side } : {}), ...(stuck ? { stuck } : {}), order: out.length }; out.push(made); return made }
+    const from = value - (text.lastIndexOf('\n', value - 1) + 1)
+    if (!pair) { put(mode, match[3], from); continue }
+    // One side is written where it stands; a pair inside a longer value, or over several lines, can't be
+    const side = (mode: string, side: Side) => put(mode, pair[side], from + (pair.at?.[side === 'light' ? 0 : 1] ?? 0), side, !pair.at || lineAt(i) !== line)
+    const page = theme || (!stack.some(rule => rule.startsWith('@media')) && !themeOf(selector))
+    side(mode, page ? sides.base : sides.of(mode))
+    if (page) for (const other of sides.others) if (other !== mode) fills.add(side(other, sides.base === 'light' ? 'dark' : 'light'))
   }
-  return out
+  // A theme's own block says more than the pair does
+  return fills.size ? out.filter(d => !fills.has(d) || !out.some(o => !fills.has(o) && o.name === d.name && o.mode === d.mode)) : out
 }
 
 /** The declaration the browser uses for a variable in a mode, and the others it doesn't */
@@ -101,6 +113,8 @@ function hslOf(color: DtcgColor) {
 
 /** A DTCG color written the way `old` writes its color: hsl(), oklch(), rgb() or a hex, commas kept if the old one had them */
 export function colorLike(old: string, color: DtcgColor): string | undefined {
+  // transparent holds no notation of its own
+  if (/^transparent$/i.test(old.trim())) old = '#ffffff'
   const fn = /^(hsla?|oklch|rgba?)\(/i.exec(old.trim())?.[1].toLowerCase()
   const commas = old.includes(',')
   const rgb = toRgb(color)
@@ -202,13 +216,14 @@ function finder(all: Declaration[]) {
 
 /** The stylesheet edits that carry a change's token values into the app (D117). `files` are the stylesheets Import from code reads;
  *  `modes` the system's modes, the first one being the bare :root. A token the files don't declare, or a value that can't be
- *  written the way its line writes it, changes only in the system file. */
-export function writeBack(files: { path: string; text: string }[], changes: Change[], before: (Change['value'])[], modes: string[], resolve?: Resolve) {
+ *  written the way its line writes it, changes only in the system file. One side of a light-dark() that can't be written by itself
+ *  stops the change instead: the line would go on showing the old color. `around`: the app's page, where it sets color-scheme. */
+export function writeBack(files: { path: string; text: string }[], changes: Change[], before: (Change['value'])[], modes: string[], resolve?: Resolve, around = '') {
   const first = modes[0] ?? 'Default'
   const shown = modes.length ? modes : [first]
   const code: Change[] = [], report: WriteBack[] = []
   for (const file of files) {
-    const all = declarations(file.text, first)
+    const all = declarations(file.text, first, false, hasPair(file.text) ? around + '\n' + files.filter(other => other !== file).map(other => other.text).join('\n') : '')
     const lookup = finder(all)
     const rows: WriteRow[] = [], left: WriteBack['left'] = []
     const edits = new Map<number, { before: string; puts: Put[] }>()
@@ -222,8 +237,12 @@ export function writeBack(files: { path: string; text: string }[], changes: Chan
         const mine = lookup.of(name, mode)
         if (!mine?.length) continue
         const { win, rest } = winner(mine)
-        const value = written(win.value, now, b, lookup.value(mode), resolve && (key => resolve(key, mode === first ? undefined : mode)))
-        if (value === undefined) continue
+        const value = win.stuck ? undefined : written(win.value, now, b, lookup.value(mode), resolve && (key => resolve(key, mode === first ? undefined : mode)))
+        if (value === undefined) {
+          const has = win.side && readValue(win.value)
+          if (has && !('value' in has && JSON.stringify(has.value) === JSON.stringify(b))) throw new Error(name + ' holds its light and dark values together in ' + file.path + ', line ' + win.line + ', and Declar can’t change one of them there safely. Nothing was changed.')
+          continue
+        }
         if (value === win.value) continue
         // By its place: on a line with two variables of one value (:root { --gap: 8px; --radius: 8px; }) the other one was written
         const line = edits.get(win.line) ?? { before: win.text, puts: [] }
