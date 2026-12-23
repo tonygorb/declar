@@ -741,7 +741,7 @@ function App() {
         else if (action === 'update-main') void changesApi.updateMain(workspace.repo.id, conversation.thread?.id).then(r => { void refresh(); void conversation.reload(r.thread) }, e => toast((e as Error).message))
       }
       const fromFile = (id: string) => workspace.proposals.find(item => item.id === id)?.origin?.kind === 'figma'
-      const answerQuestion = (id: string, value: string) => void (fromFile(id) ? fileImportApi.answer(workspace.repo.id, id, value === 'keep' || value === 'leave' ? 'hidden' : 'modes', value) : api.answerLibrary(workspace.repo.id, id, value as 'all' | 'default')).then(() => { void refresh(); void conversation.reload() })
+      const answerQuestion = (id: string, value: string) => void (fromFile(id) ? fileImportApi.answer(workspace.repo.id, id, value === 'keep' || value === 'leave' ? 'hidden' : 'modes', value) : api.answerLibrary(workspace.repo.id, id, value as 'all' | 'default')).then(() => { void refresh(); void conversation.reload() }, e => toast((e as Error).message))
       // With the conversation folded away, the change's open question shows on its page, above Apply (D055)
       const inline = (id: string) => { const open = folded ? conversation.list.flatMap(t => t.messages).find(m => m.question?.proposal === id && !m.question.answer)?.question : undefined; return open && <QuestionCard workspace={workspace} question={open} onAnswer={answerQuestion} /> }
       // A new conversation is never blank (D086): Declar's line and up to three next steps, for a system that has something in it
