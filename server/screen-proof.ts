@@ -242,9 +242,9 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     mkdirSync(shots, { recursive: true }); mkdirSync(temp, { recursive: true })
     const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx']).some(f => /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/.test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
     const start = async () => { try { const port = await freePort(); return await startApp(copy, how.dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error & { output?: string }).output ?? (error as Error).message }) } }
-    // The graphics card draws a photo's round edge a few pixels differently from one load to the next (TailAdmin's avatars, 23 Dec: 22 of
-    // 60 looks at unchanged pages differed; drawn without it, 0 of 60)
-    instance = await browser(repo, ['--disable-gpu'])
+    // Two loads of an unchanged page have to give the same picture. The graphics card draws a photo's round edge a few pixels differently
+    // each time (TailAdmin's avatars, 23 Dec: 22 of 60 looks, 0 without it). Painting a photo in after the page did it once in 160 (horizon)
+    instance = await browser(repo, ['--disable-gpu', '--disable-partial-raster', '--disable-checker-imaging'])
     const open = async (base: string, sharp = 1) => {
       const context = await instance!.newContext({ deviceScaleFactor: sharp, serviceWorkers: 'block' })
       // Nothing outside this computer is asked for: no real data, and two runs that see the same
