@@ -275,11 +275,12 @@ function pagesWith(app: App, files: Set<string>): string[] {
   if (!users.size) for (const f of app.files) for (const m of f.text.matchAll(/\b(?:from|import|import\()\s*['"]([^'"]+)['"]/g)) { const at = app.around.resolve(f.path, m[1]); if (app.text.has(at)) users.set(at, (users.get(at) ?? new Set()).add(f.path)) }
   const seen = new Set(files), queue = [...files]
   while (queue.length) for (const next of users.get(queue.shift()!) ?? []) if (!seen.has(next)) { seen.add(next); queue.push(next) }
-  // The addresses its router names. In an app without Next.js they count, and a folder named pages is only a folder
+  // The addresses its router names
   const routed = app.files.filter(f => /react-router|wouter|@tanstack\/react-router/.test(f.text)).flatMap(f => [...f.text.matchAll(/\bpath\s*[:=]\s*\{?\s*['"](\/[^'":*$]*)['"]/g)].map(m => m[1]))
   const out = new Set<string>(), inApp = (path: string) => (app.root ? path.slice(app.root.length + 1) : path)
     // A translated app keeps its pages under the language: /signin sends on to /en/signin
     .replace(/^((?:src\/)?app\/(?:\([^)]*\)\/)*)\[(?:locale|lang|lng|language)\]\//, '$1')
+  const bare = (path: string) => path.replace(/[^a-z0-9/]/gi, '').toLowerCase()
   const clean = (path: string) => '/' + path.split('/').filter(part => part && !/^\(.*\)$/.test(part) && part !== 'index').join('/')
   for (const path of seen) {
     const page = /^(?:src\/)?app\/(.*?)\/?(page|layout|template)\.[jt]sx?$/.exec(inApp(path)), old = /^(?:src\/)?pages\/(.+)\.[jt]sx?$/.exec(inApp(path))
@@ -287,7 +288,8 @@ function pagesWith(app: App, files: Set<string>): string[] {
       // A layout is seen on the pages under it
       if (page[2] === 'page') out.add(clean(page[1])); else for (const f of app.files) { const p = /^(?:src\/)?app\/(.*?)\/?page\.[jt]sx?$/.exec(inApp(f.path)); if (p && !/[[@]/.test(p[1]) && (!page[1] || (p[1] + '/').startsWith(page[1] + '/'))) out.add(clean(p[1])) }
     }
-    if (old && (app.around.next || !routed.length) && !/^(_|api\/)|\[/.test(old[1])) out.add(clean(old[1]))
+    // Outside Next.js the router has the last word on how a page is written: pages/ForgotPassword is /forgot-password
+    if (old && !/^(_|api\/)|\[/.test(old[1])) { const at = clean(old[1]); out.add((!app.around.next && routed.find(path => bare(path) === bare(at))) || at) }
     // TanStack Router's page files say their own address; a part that starts with _ is a layout and isn't in it
     const route = /\bcreate(?:Lazy)?FileRoute\(\s*['"](\/[^'"$]*)['"]/.exec(app.text.get(path) ?? '')
     if (route) out.add(clean(route[1].split('/').filter(part => !part.startsWith('_')).map(part => part.replace(/_$/, '')).join('/')))

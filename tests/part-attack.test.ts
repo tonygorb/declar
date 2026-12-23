@@ -212,4 +212,5 @@ test('a folder named pages holds addresses in Next.js, and in another app its ro
   const app = { 'package.json': JSON.stringify(react('18')), 'src/pages/ForgotPassword.js': inJs(three(B)) }
   assert.deepEqual(pagesOf({ ...app, 'src/App.js': `import { Route } from 'react-router-dom'\nimport { Page } from './pages/ForgotPassword'\nexport const App = () => <><Route path="/forgot-password" element={<Page />} /><Route path="/app/*" /></>` }), ['/forgot-password'])
   assert.deepEqual(pagesOf(app), ['/ForgotPassword'], 'with no router to read, the folder is the best there is')
+  assert.deepEqual(pagesOf({ ...app, 'src/App.js': `import { Route } from 'react-router-dom'\nimport { Page } from './pages/ForgotPassword'\nexport const App = () => <Route path="/"><Route path="ForgotPassword" element={<Page />} /></Route>` }), ['/ForgotPassword'], 'an address written in pieces')
 })
