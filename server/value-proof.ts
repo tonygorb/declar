@@ -49,9 +49,12 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   for (const rule of is) if (at < rest.length && rule.key === rest[at].key) at++
   if (at < rest.length) return 'rule gone, changed or moved: ' + rest[at].key.slice(0, 300)
   if (before.styles.length !== after.styles.length) return 'styles: ' + before.styles.length + ' | ' + after.styles.length
+  // The browser lists every variable on every element, the new names' own too. Those are left out only with the exact value
+  const own = new Set(names.flatMap(n => n.variable ? [n.variable + ': ' + n.value] : []))
+  const lines = (style: string) => style.split('\n').filter(line => !own.has(line))
   for (const [i, style] of before.styles.entries()) if (style !== after.styles[i]) {
-    const a = style.split('\n'), b = after.styles[i].split('\n'), n = a.findIndex((line, at) => line !== b[at])
-    return 'style of element ' + i + ': ' + a[n < 0 ? a.length - 1 : n] + ' | ' + b[n < 0 ? b.length - 1 : n]
+    const a = lines(style), b = lines(after.styles[i]), n = Math.max(a.length, b.length)
+    for (let at = 0; at < n; at++) if (a[at] !== b[at]) return 'style of element ' + i + ': ' + a[at] + ' | ' + b[at]
   }
 }
 
@@ -59,13 +62,15 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
 export function readValues(): Seen {
   const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'TITLE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER'])
   const out: Seen = { classes: [], rules: [], styles: [] }
+  // A spinner is somewhere else at each look: every animation is read at its start
+  for (const animation of document.getAnimations()) { animation.pause(); animation.currentTime = 0 }
   const walk = (el: Element) => {
     if (skip.has(el.tagName.toUpperCase())) return
     out.classes.push(el.tagName.toLowerCase() + ' ' + (el.getAttribute('class') ?? ''))
     for (const part of [null, '::before', '::after']) {
       const style = getComputedStyle(el, part)
       if (part && (style.content === 'none' || style.content === 'normal')) continue
-      out.styles.push((part ?? '') + [...style].map(name => name + ': ' + style.getPropertyValue(name)).join('\n'))
+      out.styles.push((part ?? '') + [...style].map(name => name + ': ' + style.getPropertyValue(name).trim()).sort().join('\n')) // variables come in no set order
     }
     for (const child of [...(el.shadowRoot?.children ?? []), ...el.children]) walk(child)
   }

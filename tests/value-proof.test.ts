@@ -28,6 +28,12 @@ test('variants and marks are read back; names that only look alike are not', () 
   for (const text of ['.text-2xs-wide { color: red; }', '.my-text-2xs { color: red; }', '.text-2xs\\/4 { color: red; }', '.a { x: var(--text-2xs-wide); }']) assert.equal(ruleBack(text, four), text)
 })
 
+test('the new variable shows on every element: left out with its exact value, and only then', () => {
+  const styles = (value: string) => ['--text-2xs: ' + value + '\nfont-size: 16px', '--text-2xs: ' + value + '\ncolor: red\nfont-size: 11px']
+  assert.equal(valuesDiffer(before, after({ styles: styles('11px') }), four), undefined)
+  assert.ok(valuesDiffer(before, after({ styles: styles('12px') }), four))
+})
+
 const wrong: Record<string, Partial<Seen>> = {
   'a value one pixel off': { rules: [root('--text-2xs: 12px; '), rule('.text-2xs { font-size: var(--text-2xs); }'), small, red] },
   'a line height that came with the name': { rules: [root('--text-2xs: 11px; '), rule('.text-2xs { font-size: var(--text-2xs); line-height: 1; }'), small, red] },
