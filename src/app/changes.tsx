@@ -367,12 +367,12 @@ export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: P
 
 // ---------- The change page: one page for every state (D042)
 /** D131: "Revised just now. Added brand, brand-hover and 9 files. Kept primary and ring." Tokens by name, code by its file count */
-export function RevisedLine({ proposal, repo, onUndone, names: listed }: { proposal: Proposal; repo: string; /** A cleanup's page lists its names right under the line, so the line leaves out Kept (sc-clean-change-edited) */ names?: true; onUndone?: (next: Workspace) => void }) {
+export function RevisedLine({ proposal, repo, onUndone, names: listed }: { proposal: Proposal; repo: string; /** A cleanup's page lists its names right under the line, so the line calls them the same and leaves out Kept (sc-clean-change-edited) */ names?: (id: string) => string; onUndone?: (next: Workspace) => void }) {
   const [busy, setBusy] = useState(false)
   const summary = proposal.revised!.summary!
   const code = new Set(proposal.changes.concat(proposal.revised!.previous.changes).filter(change => change.kind === 'code').map(change => change.id))
   const names = (ids: string[]) => { const files = ids.filter(id => code.has(id)).length, tokens = ids.filter(id => !code.has(id))
-    const parts = [...tokens.slice(0, 6), ...(tokens.length > 6 ? [plural(tokens.length - 6, 'more token')] : []), ...(files ? [plural(files, 'file')] : [])]
+    const parts = [...tokens.slice(0, 6).map(id => listed?.(id) ?? id), ...(tokens.length > 6 ? [plural(tokens.length - 6, 'more token')] : []), ...(files ? [plural(files, 'file')] : [])]
     return parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0] ?? '' }
   const said = [['Added', summary.added], ['Changed', summary.changed], ['Took out', summary.removed], ['Kept', listed ? [] : summary.kept]].filter(([, ids]) => ids.length).map(([verb, ids]) => verb + ' ' + names(ids as string[]) + '.').join(' ')
   return <div className="blk rev"><p><b>Revised {ago(proposal.revised!.at)}.</b> {said}</p>

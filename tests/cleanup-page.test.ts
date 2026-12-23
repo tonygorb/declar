@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { ColorRoles, TypedName, TypedValues } from '../shared/color-roles.ts'
 import { placesNamed } from '../shared/color-roles.ts'
 import type { Change } from '../shared/system.ts'
-import { cardsAndRows, filesRow, namesOf, noteOf, rowsOf, saidOf, staysWords } from '../src/app/cleanup-words.ts'
+import { calledIn, cardsAndRows, filesRow, namesOf, noteOf, rowsOf, saidOf, staysWords } from '../src/app/cleanup-words.ts'
 
 // The words and counts of a cleanup's page (sc-clean-change and the pages that follow it)
 const name = (kind: TypedName['kind'], name: string, value: string, places: number, more: Partial<TypedName> = {}): TypedName => ({ kind, name, value, places, id: name.replace('-', '.'), ...more })
@@ -99,4 +99,14 @@ test('a color renamed after the draft is listed by its new name, also when a Tai
   assert.equal(listed('brand', 'color.brand', 'color.accent'), 'accent')
   assert.equal(listed('editor-green', undefined, 'editor-success'), 'editor-success')
   assert.equal(listed('editor-green', 'color.editor-green', 'color.editor-green'), 'editor-green')
+})
+
+test('an edited cleanup’s revised line calls a name what the list below it does', () => {
+  const o = cleanup({ roles: [{ ...role('#0a0', 4, { typed: true }), name: 'editor-green', id: 'color.editor-green' }], values: values([text[0], name('corner', 'rounded-2sm', '6px', 5, { id: 'radius.2sm' })], { state: 'edited' }) })
+  const drafted = ['color.editor-green', 'text.2xs', 'radius.2sm']
+  for (const [from, to, was, is] of [['text.2xs', 'text.tiny', 'text-2xs', 'text-tiny'], ['radius.2sm', 'radius.small', 'rounded-2sm', 'rounded-small'], ['color.editor-green', 'color.editor-success', 'editor-green', 'editor-success']]) {
+    const changes = drafted.map(id => token(id === from ? to : id)), called = calledIn({ changes, revised: { previous: { changes: drafted.map(token) } } } as unknown as Parameters<typeof calledIn>[0], o)
+    assert.deepEqual([called(from), called(to)], [was, is])
+    assert.ok(namesOf(o, changes).some(item => item.name === called(to)), to + ' is in the list by that name')
+  }
 })

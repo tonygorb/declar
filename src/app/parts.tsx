@@ -11,7 +11,7 @@ import { ChangeCard, ChangePage, RevisedLine, changesApi, rowDetail } from './ch
 import { DiffCode } from './code-block.tsx'
 import { lineCount } from './diff-lines.ts'
 import { CleanupBody, ShadowsBody, Tile, shadowNames } from './cleanup.tsx'
-import { cleanupOf, noteOf } from './cleanup-words.ts'
+import { calledIn, cleanupOf, noteOf } from './cleanup-words.ts'
 import { Icon } from './icons.tsx'
 import { OpenRows, stylesTip } from './open-rows.tsx'
 import { holdsExact, placesNamed } from '../../shared/color-roles.ts'
@@ -118,7 +118,7 @@ function CleanupPage({ actions, ...page }: { actions: PartActions } & Omit<Compo
   const label = edited || tried ? 'Check again' : runLabel(proposal)
   return <ChangePage {...page} acts={valuesStuck(proposal) ? reject : valuesAsk(proposal) || edited ? <>{reject}<button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'check', label)}>{label}</button></> : undefined}
     own={{ tip: true, before: '', acts: undone && !proposal.published ? null : undefined, note: undone || proposal.status === 'rejected' ? undefined : noteOf(o), after: applied && !proposal.published ? 'not published yet' : undefined,
-      body: <CleanupBody key={proposal.id} proposal={proposal} undone={undone} revised={proposal.status === 'pending' && proposal.revised?.summary ? <RevisedLine names proposal={proposal} repo={workspace.repo.id} onUndone={page.onPicked} /> : undefined} /> }} />
+      body: <CleanupBody key={proposal.id} proposal={proposal} undone={undone} revised={proposal.status === 'pending' && proposal.revised?.summary ? <RevisedLine names={calledIn(proposal, o)} proposal={proposal} repo={workspace.repo.id} onUndone={page.onPicked} /> : undefined} /> }} />
 }
 /** Its names still stand for what the code types: a color changed by hand since shows as a change of its own */
 const named = (proposal: Proposal) => !!cleanupOf(proposal) && (holdsExact(proposal) || !!valuesOf(proposal)?.proof?.edited || valuesEdited(proposal)) && (!proposal.revised?.summary || !!valuesOf(proposal) && ['ask', 'done', 'edited'].includes(valuesOf(proposal)!.state))

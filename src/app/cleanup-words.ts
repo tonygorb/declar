@@ -13,7 +13,7 @@ const n = (count: number) => count.toLocaleString('en-US')
 /** The cleanup a change is, when its page can list the names as they stand: one whose colors were changed by hand since shows its rows */
 export const cleanupOf = (proposal?: Pick<Proposal, 'origin'>) => proposal?.origin?.kind === 'color-roles' && proposal.origin.clean ? proposal.origin : undefined
 
-export type NameItem = { kind: TypedKind | 'color'; name: string; /** What it draws: #0D99FF, 11px */ value: string; /** Under the name: "3px · Tailwind’s own name" */ sub: string; /** "60 of 61 places" */ count: string; places: number; css?: string }
+export type NameItem = { kind: TypedKind | 'color'; /** Its token in the change, when it has one */ id?: string; name: string; /** What it draws: #0D99FF, 11px */ value: string; /** Under the name: "3px · Tailwind’s own name" */ sub: string; /** "60 of 61 places" */ count: string; places: number; css?: string }
 const cardKinds = new Set<NameItem['kind']>(['text', 'shadow', 'corner'])
 /** The names in the change, or the ones it would add while it waits for the check, the most used first */
 export function namesOf(o: ColorRoles, changes: Change[] = []): NameItem[] {
@@ -22,13 +22,19 @@ export function namesOf(o: ColorRoles, changes: Change[] = []): NameItem[] {
   const ids = changes.flatMap(c => c.kind === 'token' && c.value ? [c.id] : []), drafted = new Set([...o.roles.map(r => r.id ?? r.name), ...(o.values?.names ?? []).flatMap(v => v.id ? [v.id] : [])])
   const added = ids.filter(id => !drafted.has(id)), gone = [...drafted].filter(id => !ids.includes(id))
   const now = (name: string, id: string) => { const at = gone.indexOf(id); return added.length && added.length === gone.length && at >= 0 ? id === name ? added[at] : name.slice(0, name.indexOf('-') + 1) + added[at].split(/[.-]/).slice(1).join('-') : name }
+  const held = (id: string) => { const at = gone.indexOf(id); return added.length === gone.length && at >= 0 ? added[at] : id }
   // A color's class is called what its token is, without the "color." a Tailwind 3 config holds it under: no part of the old name stays
   const renamed = (name: string, id?: string) => { const next = now(name, id ?? name); return id && next !== name ? added[gone.indexOf(id)].replace(/^color[.-]/, '') : next }
   const colors = o.roles.map((r): NameItem => { const named = r.classes + sum((o.merged ?? []).filter(m => m.into === r.name).map(m => m.classes))
-    return { kind: 'color', name: renamed(r.name, r.id), value: r.value, sub: [r.value, r.uses].filter(Boolean).join(' · '), count: counted(named, named + restOf(o.rest, r.value)), places: named, css: r.css } })
+    return { kind: 'color', id: held(r.id ?? r.name), name: renamed(r.name, r.id), value: r.value, sub: [r.value, r.uses].filter(Boolean).join(' · '), count: counted(named, named + restOf(o.rest, r.value)), places: named, css: r.css } })
   const values = !o.values || o.values.state === 'later' || o.values.state === 'failed' ? [] : o.values.names
-  return [...colors, ...values.map((v): NameItem => ({ kind: v.kind, name: v.id ? now(v.name, v.id) : v.name, value: v.value, sub: v.value + (v.kind === 'space' ? ' spacing' : '') + (v.own === 'tailwind' ? ' · Tailwind’s own name' : ''), count: counted(v.places, typedPlaces(v.places, v.stays)), places: v.places }))]
+  return [...colors, ...values.map((v): NameItem => ({ kind: v.kind, ...(v.id ? { id: held(v.id) } : {}), name: v.id ? now(v.name, v.id) : v.name, value: v.value, sub: v.value + (v.kind === 'space' ? ' spacing' : '') + (v.own === 'tailwind' ? ' · Tailwind’s own name' : ''), count: counted(v.places, typedPlaces(v.places, v.stays)), places: v.places }))]
     .sort((a, b) => b.places - a.places)
+}
+/** What its revised line calls a token: the name the list right below shows for it, or showed before the edit */
+export function calledIn(proposal: Pick<Proposal, 'changes' | 'revised'>, o: ColorRoles) {
+  const names = new Map([...namesOf(o, proposal.revised?.previous.changes), ...namesOf(o, proposal.changes)].flatMap(item => item.id ? [[item.id, item.name] as const] : []))
+  return (id: string) => names.get(id) ?? id.replaceAll('.', '-')
 }
 /** Text sizes, shadows and corners are cards, as many as fit in one line; every other name is a row */
 export function cardsAndRows(items: NameItem[], across: number) {
