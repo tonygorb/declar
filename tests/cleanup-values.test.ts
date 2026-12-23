@@ -57,3 +57,18 @@ test('the proof is for the changes it was made with: an edit after it ends it, a
   updateProposal(repo, id, p => ({ ...p, origin: done }))
   assert.equal(valuesOf(id)!.state, 'edited')
 })
+
+test('an app whose stylesheet only starts Tailwind gets its names there; with two that start it, none', { skip: process.platform !== 'darwin' }, async () => {
+  const { valuesFor } = await import('../server/value-turn.ts')
+  const app = (name: string, files: Record<string, string>) => {
+    const path = join(dir, name)
+    for (const [file, text] of Object.entries({ 'package.json': JSON.stringify({ name, scripts: { dev: 'vite' }, dependencies: { tailwindcss: '^3.4.0' } }), 'node_modules/.keep': '', '.gitignore': 'node_modules\n',
+      'tailwind.config.js': 'export default {\n  content: [\'./src/**/*.tsx\'],\n  theme: {\n    extend: {},\n  },\n}\n', 'src/app.tsx': 'export const App = () => <div>' + '<p className="text-[11px]">a</p>'.repeat(3) + '</div>\n', ...files })) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
+    execFileSync('git', ['init', '-q'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path })
+    const repo = getRepo(path); initSystem(repo, { mode: 'blank' })
+    return valuesFor(repo, [])?.names.map(n => n.name)
+  }
+  const start = '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n'
+  assert.deepEqual(app('bolt', { 'src/index.css': start, 'src/main.tsx': "import './index.css'\n" }), ['text-2xs'])
+  assert.equal(app('two', { 'src/index.css': start, 'src/main.tsx': "import './index.css'\nimport './admin.css'\n", 'src/admin.css': start }), undefined)
+})

@@ -227,6 +227,12 @@ export function stylesheetOf(repo: Repo, files: { path: string; text: string }[]
   return css.find(f => f.path === named) ?? css.find(f => /@theme\s+inline/.test(f.text)) ?? css.find(f => /:root\s*\{/.test(f.text))
 }
 
+/** The stylesheet the other kinds of values get their names in: the one above, or the one Tailwind starts in where nothing has a
+ *  :root yet (most Bolt apps). None where two start it: a page that loads the other one wouldn't have the names */
+export function valuesSheet(repo: Repo, files: { path: string; text: string }[]) {
+  const loaded = new Set(styles(repo)), starts = files.filter(f => loaded.has(f.path) && startsTailwind(f))
+  return starts.length > 1 ? undefined : stylesheetOf(repo, files) ?? starts[0]
+}
 const startsTailwind = (f: { path: string; text: string }) => /\.css$/.test(f.path) && /@import\s+(?:url\()?["']tailwindcss(?:\/utilities(?:\.css)?)?["']|@tailwind\s+utilities/.test(f.text.replace(/\/\*[\s\S]*?\*\//g, ''))
 export const noStart = 'No stylesheet here starts Tailwind 4, so its classes couldn’t read the new names. Nothing was changed.'
 export const twoStarts = 'This app starts Tailwind in more than one stylesheet, and a page that loads another one couldn’t read the new names. Nothing was changed.'

@@ -10,7 +10,7 @@ import { keepParts, keptParts } from './parts.ts'
 import { trusted, type Said } from './part-turn.ts'
 import { commandsAt, proveValues, Unproven } from './screen-proof.ts'
 import { withSizes } from './size-draft.ts'
-import { namesBlocked, stylesheetOf } from './standard.ts'
+import { namesBlocked, valuesSheet } from './standard.ts'
 import { proposalsOf, readSystem, reviseProposal, updateProposal } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { tailwind3, tailwindConfigs } from './tailwind.ts'
@@ -23,7 +23,7 @@ const editsOf = (changes: Change[]) => new Map(changes.flatMap(c => c.kind === '
 function drafted(repo: Repo, colors: Change[]) {
   if (namesBlocked(repo)) return undefined
   const three = !!tailwind3(repo, styles(repo)), config = three ? tailwindConfigs(repo)[0] : undefined, code = sources(repo)
-  const files = config ? [...code.filter(f => f.path !== config.path), config] : code, sheet = stylesheetOf(repo, code)
+  const files = config ? [...code.filter(f => f.path !== config.path), config] : code, sheet = valuesSheet(repo, code)
   if (!sheet || three && !config) return undefined
   const { system } = readSystem(repo)
   const draft = withSizes(files, colors, { sheet: sheet.path, config: config?.path }, id => !!system.tokens[id])
