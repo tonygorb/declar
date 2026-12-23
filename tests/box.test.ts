@@ -1,7 +1,7 @@
 // The walls around an app's copy (server/box.ts): each way out is tried from inside, on a Mac, where they exist.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -36,4 +36,11 @@ test('a copy reaches nothing outside itself', { skip: !canBox() }, async () => {
   service.close(); local.close()
   assert.deepEqual(JSON.parse(said), { own: true, write: false, read: false, home: false, link: false, clone: false, '/bin/launchctl': false, './lc': false, submit: false, '/usr/bin/open': false, '/usr/bin/security': false, '/usr/bin/osascript': false, ownPort: true, service: false, unix: false, internet: false })
   assert.equal(hits, 0); assert.equal(existsSync(join(repo, 'b')), false)
+})
+test('a folder is removed from the copy, never through a link the app left in it', { skip: !canBox() }, async () => {
+  const dir = join(root, 'copy2'), outside = join(root, 'out'), { wrap } = await box(join(root, 'walls2.sb'), [dir], [outside], [], true)
+  mkdirSync(join(dir, '.next/dev/cache'), { recursive: true }); mkdirSync(join(outside, 'cache'), { recursive: true }); writeFileSync(join(outside, 'cache/mine'), 'x')
+  const remove = (kept: string) => { const at = wrap({ file: process.execPath, args: ['-e', `require('fs').rmSync('${kept}', { recursive: true, force: true })`] }); try { execFileSync(at.file, at.args, { cwd: dir, stdio: 'ignore' }) } catch { /* refused */ } }
+  remove('.next/dev/cache'); assert.equal(existsSync(join(dir, '.next/dev/cache')), false)
+  symlinkSync(outside, join(dir, 'linked')); remove('linked/cache'); assert.ok(existsSync(join(outside, 'cache/mine')))
 })

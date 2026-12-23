@@ -1,7 +1,7 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { colorRolesDraft, type Swap } from '../shared/color-roles.ts'
@@ -235,15 +235,4 @@ test('where Next’s dev server has run, a stylesheet changed with other files c
   assert.equal(readFileSync(sheet, 'utf8'), 'mine', 'what the person wrote since stays')
   back(); assert.throws(() => store.putCode(new Map([[sheet, 'b{}'], [page, 'new']]), () => { throw new Error('no') }), /no/); await later()
   assert.equal(readFileSync(sheet, 'utf8'), 'a{}'); assert.equal(readFileSync(page, 'utf8'), 'old')
-})
-
-test('the check removes Next’s cache in its own copy, never through a link the app left there', async () => {
-  const { forgetIn } = await import('../server/screen-proof.ts'), top = realpathSync(mkdtempSync(join(tmpdir(), 'declar-forget-'))), copy = join(top, 'copy'), outside = join(top, 'outside')
-  const kept = join(outside, 'cache/mine'), fill = (dir: string) => { mkdirSync(join(dir, 'cache'), { recursive: true }); writeFileSync(join(dir, 'cache/mine'), 'x') }
-  fill(outside); fill(join(copy, '.next/dev')); forgetIn(copy, '.next/dev'); assert.equal(existsSync(join(copy, '.next/dev/cache')), false); assert.ok(existsSync(join(copy, '.next/dev')))
-  symlinkSync(join(outside, 'cache'), join(copy, '.next/dev/cache')); forgetIn(copy, '.next/dev'); assert.ok(existsSync(kept))
-  rmSync(join(copy, '.next'), { recursive: true }); symlinkSync(outside, join(copy, '.next')); forgetIn(copy, '.next'); assert.ok(existsSync(kept))
-  forgetIn(copy, '.next/dev'); assert.ok(existsSync(kept))
-  // The app's own folder, in a repo that holds more than one
-  symlinkSync(outside, join(top, 'web')); mkdirSync(join(outside, '.next/cache'), { recursive: true }); forgetIn(top, 'web/.next'); assert.ok(existsSync(join(outside, '.next/cache')))
 })
