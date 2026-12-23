@@ -146,8 +146,38 @@ for (const kind of Object.keys(apps) as (keyof typeof apps)[]) {
     ]) {
       app.put('src/App.tsx', text)
       const sheet = app.read('src/index.css')
-      assert.throws(() => store.draftRevert(app.repo, app.sizes, 'Declar'), what === 'copied' ? /^Error: src\/App\.tsx uses \S+ now, so undoing this would break it/ : { message: 'src/App.tsx was edited in the same place since, so undoing this could lose that edit. Take that edit out first, then undo.' }, what)
+      assert.throws(() => store.draftRevert(app.repo, app.sizes, 'Declar'), what === 'copied' ? /^Error: src\/App\.tsx uses \S+ now, so undoing this would break it/ : { message: 'src/App.tsx was edited in the same place since, so undoing this could lose that edit. Nothing was changed. Remove that edit first, then undo.' }, what)
       assert.equal(app.read('src/App.tsx'), text); assert.equal(app.read('src/index.css'), sheet)
     }
   })
 }
+
+const lost = (file: string) => ({ message: file + ' was edited in the same place since, so undoing this could lose that edit. Nothing was changed. Remove that edit first, then undo.' })
+test('The same block twice, only one of them the change’s own: the undo refuses, and never guesses', () => {
+  const app = cleaned('Tailwind 4'), was = app.read('src/App.tsx'), one = was.split('\n')[1]
+  // Someone copied a line the change wrote, and the lines moved: 4 in the file, 3 of them the change's. The new names are taken by hand
+  // to the stylesheet, so nothing but the lines themselves can stop it
+  for (const text of [was.replace('<main>\n', '<main>\n  <p>New</p>\n' + one + '\n'), was.replace('<main>\n', '<main>\n  <p>New</p>\n').replace('</main>\n', one + '\n</main>\n')]) {
+    app.put('src/App.tsx', text)
+    assert.throws(() => store.draftRevert(app.repo, app.sizes, 'Declar'), lost('src/App.tsx')); assert.equal(app.read('src/App.tsx'), text)
+  }
+})
+test('Two files, only the second edited since: the first stays as it is too, and so do the system and the changes', () => {
+  const path = join(root, 'two' + count++), put = (file: string, text: string) => { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }, read = (file: string) => readFileSync(join(path, file), 'utf8')
+  for (const [file, text] of Object.entries({ ...apps['Tailwind 4'], 'src/main.tsx': "import './index.css'\n", 'src/A.tsx': page, 'src/B.tsx': page })) put(file, text)
+  execFileSync('git', ['init', '-qb', 'main'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path })
+  const repo = store.getRepo(path); store.initSystem(repo, { mode: 'blank' })
+  const id = (systemTool(repo, 'make_cleanup', { typed: [{ value: '#9BDF26', name: 'brand', uses: 'pills' }] }, { author: 'Declar' }) as { id: string }).id
+  store.decideProposal(repo, id, 'apply')
+  for (const [edited, other] of [['src/B.tsx', 'src/A.tsx'], ['src/A.tsx', 'src/B.tsx']]) {
+    const good = read(edited), files = ['src/A.tsx', 'src/B.tsx', 'src/index.css', '.declar/system.json']
+    put(edited, good.replace('<i ', '<i id="mine" ').replace('<main>\n', '<main>\n  <p>New</p>\n')); put(other, read(other).replace('<main>\n', '<main>\n  <p>Also new</p>\n'))
+    const all = files.map(read), changes = JSON.stringify(store.proposalsOf(repo))
+    assert.throws(() => store.draftRevert(repo, id, 'Declar'), lost(edited)); assert.deepEqual(files.map(read), all); assert.equal(JSON.stringify(store.proposalsOf(repo)), changes)
+    put(edited, good)
+  }
+  // Edited after the undo was drafted, before its Apply: nothing is written there either
+  const undo = store.draftRevert(repo, id, 'Declar').id; put('src/B.tsx', read('src/B.tsx').replace('<i ', '<i id="mine" '))
+  const all = ['src/A.tsx', 'src/B.tsx', 'src/index.css', '.declar/system.json'].map(read)
+  assert.throws(() => store.decideProposal(repo, undo, 'apply')); assert.deepEqual(['src/A.tsx', 'src/B.tsx', 'src/index.css', '.declar/system.json'].map(read), all)
+})

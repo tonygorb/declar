@@ -560,11 +560,11 @@ function whereNow(repo: Repo, changes: Change[]): Change[] {
     for (const before of new Set(edits.map(edit => edit.before))) {
       const ours = edits.filter(edit => edit.before === before).sort((a, b) => a.line - b.line), text = before.split('\n')
       const there = lines.flatMap((_, at) => reads(text, at) ? [at + 1] : [])
-      if (there.length !== ours.length) throw new Error(change.id + ' was edited in the same place since, so undoing this could lose that edit. Take that edit out first, then undo.')
+      if (there.length !== ours.length) throw new Error(change.id + ' was edited in the same place since, so undoing this could lose that edit. Nothing was changed. Remove that edit first, then undo.')
       ours.forEach((edit, i) => now.set(edit, there[i]))
     }
     const moved = edits.map(edit => ({ ...edit, line: now.get(edit)! })), order = [...moved].sort((a, b) => a.line - b.line)
-    if (order.some((edit, i) => i > 0 && order[i - 1].line + order[i - 1].before.split('\n').length > edit.line)) throw new Error(change.id + ' was edited in the same place since, so undoing this could lose that edit. Take that edit out first, then undo.')
+    if (order.some((edit, i) => i > 0 && order[i - 1].line + order[i - 1].before.split('\n').length > edit.line)) throw new Error(change.id + ' was edited in the same place since, so undoing this could lose that edit. Nothing was changed. Remove that edit first, then undo.')
     return { ...change, value: { ...change.value, edits: moved } }
   })
 }
