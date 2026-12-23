@@ -112,7 +112,9 @@ export const looksFor = (text: string, cls: string) => {
   const has = new RegExp('(?<![\\w-])' + cls.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'i')
   // As a selector writes it, .bg-\[\#9BDF26\], in a stylesheet or in a string
   return text.replace(/\\/g, '').split('\n').some(line => has.test(line) && (new RegExp('\\.' + cls.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'i').test(line)
-    || /classList|querySelector|closest\(|matches\(|getElementsByClassName|hasClass|addClass|removeClass|toggleClass|toHaveClass|includes\(|indexOf\(|class[*~^$]?=["'][^"']*\]/.test(line)))
+    || /classList|querySelector|closest\(|matches\(|getElementsByClassName|hasClass|addClass|removeClass|toggleClass|toHaveClass|includes\(|indexOf\(/.test(line)
+    // An attribute selector counts when it asks for this class or a piece of it: shadcn's [class*='size-'] asks for another
+    || [...line.matchAll(/\[class[*~^$|]?=\s*(["']?)(.+?)\1\s*(?:i\s*)?\](?!\])/g)].some(m => m[2].toLowerCase().includes(cls.toLowerCase()) || cls.toLowerCase().includes(m[2].toLowerCase()))))
 }
 /** A color that would read the same at rest and on hover, when it didn't before: orange-600 with an orange-700 hover, both made
  *  brand-hover (test round 9, Gus and Theo: the login button lost its hover while the answer said it got lighter) */

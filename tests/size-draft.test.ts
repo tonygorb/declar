@@ -48,6 +48,11 @@ test('left as typed: under three places, code that looks for the class, a cleare
   const css = sheet4()
   assert.equal(sizeDraft([page(el('text-[11px]', 2)), css], css, undefined, never), undefined)
   assert.equal(sizeDraft([page(el('text-[11px]', 3)), css, { path: 'b.ts', text: "document.querySelector('.text-\\\\[11px\\\\]')" }], css, undefined, never), undefined)
+  assert.equal(sizeDraft([page(el('text-[11px]', 3)), css, { path: 'b.ts', text: "$('[class*=\"text-[11px]\"]')" }], css, undefined, never), undefined)
+  assert.equal(sizeDraft([page(el('text-[11px]', 3)), css, { path: 'b.ts', text: "const all = '[class*=\"text-[\"]' // text-[11px]" }], css, undefined, never), undefined)
+  assert.equal(sizeDraft([page(el("text-[11px] [&_svg:not([class*='size-'])]:size-4", 3)), css], css, undefined, never)?.sizes[0].classes, 3)
+  // Markup written as a string only uses the class
+  assert.equal(sizeDraft([page(el('text-[11px]', 3)), css, { path: 'b.ts', text: 'const tip = `<b class="text-[11px] font-medium">`' }], css, undefined, never)?.sizes[0].classes, 3)
   const cleared = sheet4('@import "tailwindcss";\n@theme { --text-*: initial; --text-s: 1rem; }\n')
   assert.equal(sizeDraft([page(el('text-[11px]', 3)), cleared], cleared, undefined, never), undefined)
 })

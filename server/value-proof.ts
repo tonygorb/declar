@@ -86,6 +86,11 @@ export function readValues(): Seen {
       else out.rules.push({ at, text: rule.cssText })
     }
   }
-  for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) try { rules(sheet.cssRules, '') } catch { /* another site's sheet */ }
+  for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
+    const from = out.rules.length
+    try { rules(sheet.cssRules, '') } catch { /* another site's sheet */ }
+    // goober adds a rule as each piece first draws, in no set order: only which ones there are counts (as in screen-proof.ts)
+    if ((sheet.ownerNode as Element | null)?.id === '_goober') out.rules.push(...out.rules.splice(from).sort((a, b) => a.text < b.text ? -1 : 1))
+  }
   return out
 }
