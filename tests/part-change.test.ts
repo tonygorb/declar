@@ -123,18 +123,18 @@ test('a rejected component isn’t offered again', () => {
   assert.equal(partsForAgent(repo).groups.some(g => g.tag === 'p'), false)
 })
 test('a kind of app the check isn’t proven on is told so before anything is drafted or built', async () => {
-  const said = 'I can only clean up components in Next.js and Vite apps for now. Nothing was changed.'
+  const said = 'I can only clean up components in apps made with Next.js, Vite, or Create React App for now. Nothing was changed.'
   const set = (path: string, dev: string, packages = {}) => writeFileSync(join(path, 'package.json'), JSON.stringify({ scripts: { [dev.startsWith('react-scripts') ? 'start' : 'dev']: dev, build: 'vite build' }, dependencies: { react: '19.0.0', ...packages } }))
   const { repo, path } = app(), id = group(repo, 'p').id, ask = { title: 'Error message', name: 'ErrorMessage', purpose: 'Says what went wrong', looks: [{ id }] }
-  const off: [string, object?][] = [['astro dev'], ['react-scripts start', { vite: '7' }], ['cross-env react-scripts start'], ['react-router dev', { vite: '7' }], ['remix vite:dev', { vite: '7' }], ['webpack serve'], ['node server.js']]
+  const off: [string, object?][] = [['astro dev'], ['react-router dev', { vite: '7' }], ['remix vite:dev', { vite: '7' }], ['webpack serve'], ['node server.js']]
   for (const [dev, packages] of off) {
     set(path, dev, packages)
     assert.deepEqual(partsForAgent(repo), { groups: [], say: said }, dev)
-    assert.throws(() => draftPart(repo, { ...ask, sure: true }, 'Declar'), new RegExp('I can only clean up components in Next\\.js and Vite apps for now'), dev)
+    assert.throws(() => draftPart(repo, { ...ask, sure: true }, 'Declar'), new RegExp('I can only clean up components in apps made with Next\\.js, Vite, or Create React App for now'), dev)
     assert.equal(store.proposalsOf(repo).length, 0)
-    if (canBox()) await assert.rejects(proveInApp(repo, ask, never, () => assert.fail(dev + ': nothing is built')), /I can only clean up components in Next\.js and Vite apps for now/)
+    if (canBox()) await assert.rejects(proveInApp(repo, ask, never, () => assert.fail(dev + ': nothing is built')), /I can only clean up components in apps made with Next\.js, Vite, or Create React App for now/)
   }
-  for (const [dev, packages] of [['next dev'], ['next dev --turbopack'], ['vite'], ['vite dev --port 4000'], ['NODE_ENV=development vite'], ['node server.js', { next: '15' }]] as [string, object?][]) { set(path, dev, packages); assert.ok(group(repo, 'p'), dev) }
+  for (const [dev, packages] of [['next dev'], ['next dev --turbopack'], ['vite'], ['vite dev --port 4000'], ['NODE_ENV=development vite'], ['react-scripts start'], ['node server.js', { next: '15' }]] as [string, object?][]) { set(path, dev, packages); assert.ok(group(repo, 'p'), dev) }
   // A draft from before, in an app that now runs something else: dropped, and the part isn't marked as turned down
   set(path, 'vite'); const draft = errors(repo); set(path, 'astro dev')
   if (canBox()) { assert.ok((await answerPart(repo, draft.id, 'check', never, () => undefined)).text.endsWith(said)); set(path, 'vite'); assert.ok(group(repo, 'p')) }
@@ -174,4 +174,18 @@ test('a link the app left in its copy is never written through', async () => {
   assert.equal(readFileSync(join(outside, 'a.tsx'), 'utf8'), 'mine')
   placeIn(copy, 'src/new/b.tsx', 'b'); placeIn(copy, 'src/new/b.tsx', 'c'); assert.equal(readFileSync(join(copy, 'src/new/b.tsx'), 'utf8'), 'c')
   placeIn(copy, 'src/new/b.tsx', undefined); assert.equal(existsSync(join(copy, 'src/new/b.tsx')), false)
+})
+
+test('Create React App: warnings the app already has don’t stop the check, one the change brings does', { skip: !canBox() }, async () => {
+  const { repo, path } = app(), stop = new AbortController(), steps: string[] = []
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ scripts: { start: 'react-scripts start', build: 'react-scripts build' }, dependencies: { react: '19.0.0' } }))
+  mkdirSync(join(path, 'node_modules/.bin'), { recursive: true })
+  // As react-scripts 5 does: where CI is set, a warning ends the build with 1
+  const builds = (warned: string) => writeFileSync(join(path, 'node_modules/.bin/react-scripts'), `#!/usr/bin/env node\nconst made = require('fs').existsSync('src/components/error-message.tsx')\nif (process.env.CI && process.env.CI.toLowerCase() !== 'false' && (${warned})) { console.log('Treating warnings as errors because process.env.CI = true.'); process.exit(1) }\n`, { mode: 0o755 })
+  const ask = { title: 'Error message', name: 'ErrorMessage', purpose: 'Says what went wrong', looks: [{ id: group(repo, 'p').id }] }
+  builds('true')
+  await assert.rejects(proveInApp(repo, ask, stop.signal, (text, done) => { steps.push(text); if (done) stop.abort() }))
+  assert.ok(steps.includes('Built a copy of your app'), steps.join(', '))
+  builds('made')
+  await assert.rejects(proveInApp(repo, ask, never), /^Error: your app didn’t build$/)
 })
