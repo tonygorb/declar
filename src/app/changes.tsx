@@ -9,6 +9,7 @@ import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfac
 import { linesTouched, type Change, type Proposal, type Token } from '../../shared/system.ts'
 import { blocksOf, holdsExact, configPlaces, editedLine, stuckLine, listed, typedKinds, utility, type ColorRoles, type TypedKind, type TypedName } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
+import { leftLine, restLines, restOf, type LeftBy, type Rest } from '../../shared/left-colors.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import type { System } from '../../shared/system.ts'
 import { request } from '../api.ts'
@@ -294,6 +295,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const colors = held ? Object.values(held.tokens).filter(t => t.type === 'color').length + (applied ? 0 : o.roles.length) : undefined
   // D124 Clean up (sc-clean-change), colors only
   const clean = !!o.clean, values = o.values, asks = valuesAsk(proposal), named = values && (values.state === 'done' || values.state === 'edited' || values.state === 'ask') ? values.names : [], inside = values?.state === 'done' || values?.state === 'edited' ? values.names.filter(v => !v.own).length : 0, fresh = o.roles.filter(r => !r.had).length + inside
+  const spared = o as { leftBy?: LeftBy; rest?: Rest[] }, leftOut = spared.leftBy ? leftLine(spared.leftBy, 'page') : '', reach = restLines(spared.rest)
   const others = files, unseen = values?.proof?.unseen ?? []
   const sysLine = clean ? [version ? 'version ' + version : '', fresh ? plural(fresh, inside ? 'value' : 'color') + ' added' : ''].filter(Boolean).join(' · ') : [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
   const shown = clean ? others[0] : undefined
@@ -309,7 +311,9 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
     {asks && values && <div className="unrun"><h2 className="ovs">Not checked in your app yet</h2><p className="cwhy">{runsLine(values.runs, true)}</p></div>}
     {!agent && <p className="cwhy"><Prose text={proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')} system={workspace?.system} /></p>}
     {o.roles.length > 0 && <><h2 className="ovs">{clean ? 'Colors' : 'New tokens'}<small>{o.roles.length}</small></h2>
-      <Few few={named.length > 0} rows={(clean ? [...o.roles].sort((a, b) => readBy(b) - readBy(a)) : o.roles).map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{clean ? plural(readBy(r), 'place') : plural(readBy(r), 'class', 'classes')}</small></div>)} /></>}
+      <Few few={named.length > 0} rows={(clean ? [...o.roles].sort((a, b) => readBy(b) - readBy(a)) : o.roles).map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{clean ? (restOf(spared.rest, r.value) ? readBy(r) + ' of ' : '') + plural(readBy(r) + restOf(spared.rest, r.value), 'place') : plural(readBy(r), 'class', 'classes')}</small></div>)} /></>}
+    {clean && leftOut && <div className="cnote"><p>{leftOut}</p></div>}
+    {clean && reach && <><div className="cnote"><p>{reach.line}</p></div><ul className="cfiles">{reach.files.map(f => <li key={f}>{f}</li>)}</ul></>}
     {typedKinds.map(kind => ({ kind, of: named.filter(v => v.kind === kind) })).filter(k => k.of.length).map(({ kind, of }) => <div key={kind}><h2 className="ovs">{kindTitle[kind]}<small>{of.length}</small></h2>
       <Few few rows={of.map(v => <div key={v.name}><span className="nm"><Sample {...v} /><b>{v.name}</b></span><small>{v.value}{v.own === 'tailwind' && ' · Tailwind’s own name'}</small><small className="u">{plural(v.places, 'place')}</small></div>)} /></div>)}
     {/* Every color that changes on screen, before and after: the swatch and class it was, then the token it reads (coordinator, 22 Dec) */}
