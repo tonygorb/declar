@@ -2,6 +2,7 @@
 // links on the first one, and photographs each in Light (and Dark when the system has it) with Playwright. In each
 // capture it marks what the page uses: the system's tokens (rules that read them, counted on visible elements), the
 // system's components, and values written out where a token fits (Check's findings), with where they sit on the image.
+import type { Box as ShutIn } from './box.ts'
 import { createServer } from 'node:net'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { here } from '../shared/platform.ts'
@@ -69,10 +70,11 @@ export type Running = { url: string; child: ChildProcess; stop: () => void }
 const ansi = /\u001b\[[0-9;]*[A-Za-z]/g
 
 /** Starts the dev script and resolves with the address it prints, once it answers. Rejects with the reason it stopped. */
-export function startApp(repo: Repo, dev: DevScript, signal: AbortSignal, timeout = 60000, env: Record<string, string> = {}): Promise<Running> {
+export function startApp(repo: Repo, dev: DevScript, signal: AbortSignal, timeout = 60000, env: Record<string, string> = {}, /** Runs it shut in */ box?: ShutIn): Promise<Running> {
   return new Promise((resolve, reject) => {
     const start = launch(dev.manager, ['run', dev.script])
-    const child = spawn(start.file, start.args, { ...start.options, cwd: repo.path, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none', FORCE_COLOR: '0', CI: '1', ...env } })
+    const at = box ? box.wrap(start) : start
+    const child = spawn(at.file, at.args, { ...start.options, cwd: repo.path, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none', FORCE_COLOR: '0', CI: '1', ...env } })
     let output = '', settled = false
     const stop = () => stopTree(child)
     // The error carries the output, which the conversation folds under "see what I did" (build questions, 13 Dec 17:32)

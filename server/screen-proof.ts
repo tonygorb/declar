@@ -1,7 +1,7 @@
 // A part is only offered once the app itself showed that nothing moved (component cleanup, 23 Dec). In a temporary copy, with none
 // of the app's secrets and nothing of the person's account in reach, the app is checked and built with the change, then opened
 // before and after it: the same pages, the same markup, the same picture. The person's own folder is only read.
-import { constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync, copyFileSync, symlinkSync } from 'node:fs'
+import { constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync, copyFileSync, symlinkSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -11,6 +11,7 @@ import type { PartAsk, PartProof } from '../shared/part-change.ts'
 import { browser, captureDir, devScript, freePort, routes, startApp, type Running } from './capture.ts'
 import { diffBox, readPng } from './compare.ts'
 import { launch, stopTree, which } from './platform.ts'
+import { box, canBox, fontDoor, type Box } from './box.ts'
 import { repoFiles } from './adopt.ts'
 import { keepParts, makePart, readParts, type MadePart } from './parts.ts'
 import { dataPath, gitSync } from './store.ts'
@@ -19,7 +20,7 @@ import { dataPath, gitSync } from './store.ts'
 export class Unproven extends Error {}
 export type Step = (text: string) => void
 
-const secret = /(^|\/)(\.env(\.[\w.-]+)?|\.npmrc|\.netrc|[\w.-]+\.(pem|key|p12|pfx|keystore)|service-?account[\w.-]*\.json|credentials(\.json)?)$/i
+const secret = /(^|\/)(\.env(\.[\w.-]+)?|[\w.-]+\.env|\.dev\.vars(\.[\w.-]+)?|secrets?(\.[\w-]+)*\.(json|ya?ml|toml)|[\w.-]+\.tfvars|\.pypirc|\.git-credentials|[\w.-]*firebase-adminsdk[\w.-]*\.json|\.npmrc|\.netrc|[\w.-]+\.(pem|key|p12|pfx|keystore)|service-?account[\w.-]*\.json|credentials(\.json)?)$/i
 const example = /\.(example|sample|template)$/i
 const caches = /(^|\/)(\.cache|\.vite|\.vite-temp|\.next|\.turbo)$/
 
@@ -52,10 +53,11 @@ function bareEnv(home: string): Record<string, string> {
   return { ...out, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config'), CI: '1', NEXT_TELEMETRY_DISABLED: '1', ASTRO_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1',
     npm_config_offline: 'true', npm_config_update_notifier: 'false', npm_config_cache: join(home, '.npm'), COREPACK_ENABLE_NETWORK: '0' }
 }
-function run(file: string, args: string[], cwd: string, env: Record<string, string>, signal: AbortSignal, timeout: number) {
+function run(file: string, args: string[], cwd: string, env: Record<string, string>, shut: Box, signal: AbortSignal, timeout: number) {
   return new Promise<{ code: number; output: string }>(done => {
     const start = launch(file, args)
-    const child = spawn(start.file, start.args, { ...start.options, cwd, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
+    const at = shut.wrap(start)
+    const child = spawn(at.file, at.args, { ...start.options, cwd, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
     let output = '', over = false
     const end = (code: number) => { if (over) return; over = true; clearTimeout(timer); signal.removeEventListener('abort', stop); done({ code, output }) }
     const stop = () => { stopTree(child); end(1) }
@@ -131,6 +133,8 @@ const sameImage = (a: string, b: string) => { const x = readPng(a), y = readPng(
 export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, step: Step = () => undefined): Promise<{ made: MadePart; proof: PartProof }> {
   const made = makePart(repo, ask)
   const id = randomUUID(), dir = join(dataPath, 'runtime', 'parts-' + id), home = join(dir + '-home')
+  if (!canBox()) throw new Unproven('I can only run a copy of your app safely on a Mac for now')
+  let door: Awaited<ReturnType<typeof fontDoor>> | undefined
   let app: Running | undefined, instance: Awaited<ReturnType<typeof browser>> | undefined
   const stopped = () => { if (signal.aborted) throw new Error('Stopped') }
   try {
@@ -139,7 +143,15 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     step('Building a copy of your app')
     await copyApp(repo, dir)
     stopped()
-    const copy: Repo = { ...repo, path: join(dir, made.root) }, env = bareEnv(home)
+    const copy: Repo = { ...repo, path: join(dir, made.root) }, tmp = join(home, 'tmp')
+    mkdirSync(tmp, { recursive: true })
+    door = await fontDoor()
+    const env = { ...bareEnv(home), ...door.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp }
+    // Next's helpers call each other over ports of their own; nothing else needs one
+    const next = existsSync(join(copy.path, 'node_modules/next')) || existsSync(join(dir, 'node_modules/next'))
+    let boxes = 0
+    const shut = (port?: number) => box(join(home, 'box-' + boxes++ + '.sb'), [realpathSync(dir), realpathSync(home)], [door!.port, ...(port ? [port] : [])], next)
+    const building = await shut()
     const put = (files: MadePart['files'], side: 'before' | 'after') => { for (const f of files) { const at = join(dir, f.path); if (side === 'before' && !f.before) rmSync(at, { force: true }); else { mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, f[side]) } } }
     let scripts: Record<string, string> = {}
     try { scripts = (JSON.parse(readFileSync(join(copy.path, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {} } catch { /* no package.json: no scripts */ }
@@ -150,8 +162,8 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     const tsc = [join(copy.path, 'node_modules/typescript/bin/tsc'), join(dir, 'node_modules/typescript/bin/tsc')].find(existsSync), config = ['tsconfig.app.json', 'tsconfig.json'].find(f => existsSync(join(copy.path, f)))
     const npm = which('npm') ? 'npm' : undefined
     const builds = !!npm && !!scripts.build && plainBuild.test(scripts.build.trim()) && plainHook(scripts, 'build')
-    const types = () => run(process.execPath, [tsc!, '--noEmit', '-p', config!], copy.path, env, signal, 240000)
-    const [now0, built] = await Promise.all([tsc && config ? types() : undefined, builds ? run(npm!, ['run', 'build'], copy.path, { ...env, NODE_ENV: 'production' }, signal, 600000) : undefined])
+    const types = () => run(process.execPath, [tsc!, '--noEmit', '-p', config!], copy.path, env, building, signal, 240000)
+    const [now0, built] = await Promise.all([tsc && config ? types() : undefined, builds ? run(npm!, ['run', 'build'], copy.path, { ...env, NODE_ENV: 'production' }, building, signal, 600000) : undefined])
     stopped()
     if (built?.code) throw Object.assign(new Unproven('your app didn’t build'), { detail: built.output.slice(-3000) })
     if (built) proof.built = true
@@ -169,13 +181,14 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     const shots = captureDir(dataPath, repo), temp = join(dir + '-home', 'shots')
     mkdirSync(shots, { recursive: true }); mkdirSync(temp, { recursive: true })
     const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx']).some(f => /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/.test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
-    const start = async () => { try { return await startApp(copy, dev, signal, 90000, { ...env, PORT: String(await freePort()) }) } catch (error) { stopped(); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error & { output?: string }).output ?? (error as Error).message }) } }
+    const start = async () => { try { const port = await freePort(); return await startApp(copy, dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error & { output?: string }).output ?? (error as Error).message }) } }
     instance = await browser(repo)
     const open = async (base: string) => {
       const context = await instance!.newContext({ deviceScaleFactor: 1, serviceWorkers: 'block' })
       // Nothing outside this computer is asked for: no real data, and two runs that see the same
       const local = new URL(base).port
       await context.route('**/*', (route: any) => { const url = new URL(route.request().url()); return /^(data|blob):$/.test(url.protocol) || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname) && url.port === local ? route.continue() : route.abort() })
+      await context.routeWebSocket?.((url: URL) => url.port !== local || !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname), (socket: any) => socket.close())
       await context.addInitScript(() => { let seed = 7; Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647 })
       await context.clock?.setFixedTime(new Date('2026-01-15T10:00:00Z')).catch(() => undefined)
       return context
@@ -259,7 +272,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     if (JSON.stringify(current.changes) !== JSON.stringify(made.changes)) throw new Error('The files changed while Declar checked them. Try again.')
     return { made, proof }
   } finally {
-    app?.stop()
+    app?.stop(); door?.close()
     await instance?.close().catch(() => undefined)
     for (const at of [dir, home]) try { rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch { /* Windows still holds it; it is in Declar's own folder */ }
   }

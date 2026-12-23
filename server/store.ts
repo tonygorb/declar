@@ -506,9 +506,19 @@ export function codeEdits(repo: Repo, changes: Change[]) {
   }
   return out
 }
-/** Writes what codeEdits worked out. A file that wasn't there is made, never written through whatever took its place since */
-export function putCode(files: Map<string, string | null>) {
-  for (const [path, text] of files) if (text === null) rmSync(path); else if (existsSync(path)) writeFileSync(path, text); else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text, { flag: 'wx' }) }
+/** A file isn't taken away while the code still uses it: a component made by a change, and used in new places since */
+function stillUsed(repo: Repo, files: Map<string, string | null>) {
+  const code = () => gitSync(repo.path, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(file => /\.(?:[cm]?[jt]sx?|mdx?|vue|svelte|astro)$/.test(file)).map(file => join(repo.path, file))
+  for (const [gone, now] of files) {
+    if (now !== null || !/\.[jt]sx?$/.test(gone) || !existsSync(gone)) continue
+    const names = [...readFileSync(gone, 'utf8').matchAll(/export (?:default )?(?:function|const) (\w+)/g)].map(m => m[1]), from = basename(gone).replace(/\.[jt]sx?$/, '')
+    const imports = new RegExp('[\'"`][^\'"`\\n]*/' + from.replace(/[^\w]/g, '\\$&') + '(?:\\.[jt]sx?)?[\'"`]'), drawn = names.length ? new RegExp('<(?:' + names.join('|') + ')\\b') : undefined
+    for (const path of new Set(code())) {
+      if (files.get(path) === null || !existsSync(path)) continue
+      const text = files.get(path) ?? readFileSync(path, 'utf8')
+      if (imports.test(text) || files.has(path) && drawn?.test(text)) throw new Error(basename(path) + ' uses ' + (names[0] ?? basename(gone)) + ' in a new place, so undoing this would break it. Take it out there first, then undo.')
+    }
+  }
 }
 /** The line above and the line below each code edit, as the file reads now: before the edit while the change is pending or rejected,
  *  after it once applied (the change page's diff, design sc-change). One list per change, one entry per edit, in the edit's order. */
@@ -638,6 +648,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       write(area(repo, 'proposals.json'), source.proposals)
       if (readSystem(repo).revision !== item.base) throw new Error('The system changed while Declar was applying this. None of your files were changed.')
       const edits = codeEdits(repo, item.changes)
+      stillUsed(repo, edits)
       putCode(edits, () => writeText(join(repo.path, systemFile), text))
       noteApproved(repo, text)
       item.status = 'applied'
@@ -958,7 +969,7 @@ export function draftRevert(repo: Repo, id: string, author: string, /** Applied 
   // Undone already: nothing left to revert (sc-change-reverted; journey sims round 5, Maya reverted one change twice)
   if (proposals(repo).some(p => p.revertOf === id && p.status === 'applied')) throw new Error('This change was already reverted.')
   let draft: Proposal
-  try { draft = draftProposal(repo, revertDraft(item), author) } catch (error) {
+  try { const back = revertDraft(item); stillUsed(repo, codeEdits(repo, back.changes as Change[])); draft = draftProposal(repo, back, author) } catch (error) {
     // A later change that touched the same place comes first; saying which one is the way out (test round 9, Kai: Revert did nothing)
     const touched = new Set(item.changes.map(change => change.kind + ':' + change.id)), at = (p: Proposal) => p.decided ?? p.created
     const later = proposals(repo).filter(p => p.status === 'applied' && p.id !== id && at(p) > at(item) && !proposals(repo).some(r => r.revertOf === p.id && r.status === 'applied') && !p.revertOf && p.changes.some(change => touched.has(change.kind + ':' + change.id)))
