@@ -513,8 +513,10 @@ export async function proveValues(repo: Repo, root: string, make: () => { files:
     const lit = pages.filter(p => !p.blank).sort((a, b) => Number(!!a.restless) - Number(!!b.restless))
     if (!lit.length) throw Object.assign(new Unproven('none of them showed on a page I could compare'), { detail: 'Opened, and nothing came on: ' + pages.map(p => p.path).join(', ') })
     // The pages that show each name at least once, and up to six in all
-    const becomes = namesOf(files, named, colors), drew = covering(lit, p => namesOn({ path: p.path, mode: p.mode, width: p.width, before: p.values!.classes, after: [], drawn: p.drawn }, becomes), [], reach)
-    drew.push(...lit.filter(p => !drew.includes(p)).slice(0, Math.max(0, most - drew.length)))
+    const becomes = namesOf(files, named, colors), on = new Map(lit.map(p => [p, namesOn({ path: p.path, mode: p.mode, width: p.width, before: p.values!.classes, after: [], drawn: p.drawn }, becomes)]))
+    const drew = covering(lit, p => on.get(p)!, [], reach)
+    // The rest first from pages that show one too: one that shows none proves nothing (3 of 6 on TailAdmin, 23 Dec)
+    drew.push(...lit.filter(p => !drew.includes(p)).sort((a, b) => Number(!on.get(a)!.length) - Number(!on.get(b)!.length)).slice(0, Math.max(0, most - drew.length)))
     const jobs = drew.flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
     proof.opened = Math.min(drew.length + pages.length - lit.length, Math.max(most, drew.length))
     const shows = (a: Shot, b: Shot | undefined) => !b ? 'did not open' : a.final !== b.final || a.dom !== b.dom ? differs(a, { ...b, css: a.css }) : sameImage(a.image, b.image) ? undefined : differs({ ...a, css: [] }, { ...b, css: [] })
