@@ -84,22 +84,50 @@ a.li { color: inherit; text-decoration: none; }
 @media (max-width: 599px) { .rev { flex-direction: column; align-items: flex-start; } }
 /* Component cleanup (sc-clean-group-*): the change page's own pieces. The stage under the question's title keeps the title's own
    space; a kind on its own in the last row is the row's full width; several looks stand together in their half */
-.prt .blk > .cmp { margin-bottom: 0; }
-.prt-stage > .cc:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.prt-stage .cv2 { height: auto; min-height: 140px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); }
-.prt-stage .cv2 img { display: block; max-width: 100%; height: auto; }
-.prt-stage .prt-says { font: var(--type-body); text-align: center; overflow-wrap: anywhere; }
-.prt .pf .n { flex: none; font: var(--type-label); color: var(--ink-3); }
 /* The places that never showed, named under the row that counts them, in line with its words */
-.prt-un { margin: 0; padding: 0 var(--space-3-5) var(--space-3) 34px; list-style: none; display: grid; gap: var(--space-0-5); font: var(--type-label); color: var(--ink-3); overflow-wrap: anywhere; }
-.prt .pf small { white-space: normal; }
-.prt .pf { height: auto; min-height: 40px; }
-.phone .d-ph ~ .body:has(> .prt) { padding-top: var(--space-6); }
-.phone .prt .cmp .cl { display: grid; gap: var(--space-0-5); } .phone .prt .cmp .cc { padding: var(--space-3); }
-.phone .prt .pfw > .pf { display: flex; min-height: 40px; padding-block: var(--space-2); }
-.phone .prt .pfw > .pf.tap small { flex: none; white-space: nowrap; } .phone .prt .pfw > .pf.tap .cvb { margin-left: auto; }
-.phone .prt .pfw > .pf:not(.tap) > b { flex: none; } .phone .prt .pfw > .pf:not(.tap) > small { flex: 1; overflow: visible; }
 /* The two answers share a phone's bar equally (sc-phone-clean-group-ask) */
-.phone:has(.prt.asks) .d-cbar { grid-template-columns: 1fr 1fr; }
+.phone:has(.cp.asks) .d-cbar { grid-template-columns: 1fr 1fr; }
 /* A message sits above a phone's bar, never over Revert and Publish (sc-phone-clean-group-applied) */
 body:has(.phone .d-cbar) .tw { bottom: calc(96px + env(safe-area-inset-bottom)); }
+/* The cleanup page (sc-clean-change and the pages that follow it): the Overview tile, a row for every other name, and rows that open */
+.cp .ovg2 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6) var(--space-4); margin-top: var(--space-3); }
+.cp .ovk { display: grid; gap: var(--space-0-5); align-content: start; min-width: 0; cursor: default; }
+.cp .ovk .t, .cp .ovk:hover .t { height: 148px; border-radius: var(--r-object); background: var(--window); display: grid; place-items: center; margin-bottom: var(--space-2-5); overflow: hidden; color: var(--ink); }
+.cp .ovk b { font: var(--type-body-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp .ovk small { font: var(--type-label); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpcrn { display: block; width: 56px; height: 56px; background: var(--page); box-shadow: inset 0 0 0 1.5px var(--ink-2); }
+.cpshd { display: block; width: 96px; height: 64px; border-radius: var(--radius-10); background: var(--object); }
+div.cp { container-type: inline-size; }
+.cp .sl { display: grid; margin-top: var(--space-2); } .cp .ovg2 + .sl { margin-top: var(--space-6); }
+.cp .sl > div { display: grid; grid-template-columns: minmax(0, 1fr) 340px 96px; align-items: center; gap: var(--space-4); min-height: 44px; padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.cp .sl > div:first-child { border-top: 0; } .cp .sl > div.q { grid-template-columns: 200px minmax(0, 1fr); }
+.cp .sl b { font: var(--type-body-strong); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp .sl small { font: var(--type-label); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .cp .sl .u { justify-self: end; } .cp .sl .q small { white-space: normal; }
+.cp .sl .to { display: flex; align-items: center; gap: var(--space-2); color: var(--ink); } .cp .sl .to .i { color: var(--ink-3); flex: none; }
+.cp .nm { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.cp .sw { width: 28px; height: 28px; border-radius: var(--r-inner); box-shadow: inset 0 0 0 1px var(--black-a8); flex: none; }
+.cp .mk1 { width: 28px; height: 28px; border-radius: var(--r-inner); background: var(--window); display: grid; place-items: center; flex: none; overflow: hidden; color: var(--ink); line-height: 1; } .cp .mk1 i { display: block; }
+.cp .mo { width: 100%; height: 44px; display: flex; align-items: center; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; font: var(--type-label-strong); color: var(--ink-2); cursor: pointer; }
+.cp .mo:hover { color: var(--ink); }
+@container (max-width: 640px) { .cp .sl > div:not(.q) { grid-template-columns: minmax(0, 1fr) auto; } .cp .sl > div:not(.q) > small:not(.u):not(.to) { display: none; } }
+/* The rows that open, here and on a component cleanup's page */
+.cpr .pfin { padding: 0 var(--space-3-5) var(--space-3-5) 36px; font: var(--type-label); color: var(--ink-2); display: grid; gap: var(--space-2); max-width: 620px; } .cpr .pfin.wide { max-width: none; }
+.cpr .pfin p { margin: 0; } .cpr .pfin ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); color: var(--ink-3); overflow-wrap: anywhere; }
+.cpr .pfin .dblk { margin: var(--space-2) 0 0; background: var(--page); min-width: 0; }
+.cptip { margin: var(--space-4) 0 0; max-width: 620px; font: var(--type-label); color: var(--ink-3); }
+.d-ph:has(~ .body > .cp) p.dim { margin-top: var(--space-2); color: var(--ink-2); }
+.phone .cp .ovg2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4-5) var(--space-3); }
+.phone .cp .ovk .t, .phone .cp .ovk:hover .t { height: 104px; margin-bottom: var(--space-2); }
+.phone .cp .ovg2 + .sl { margin-top: var(--space-4); }
+.phone .cp .sl > div:not(.q) { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); padding: var(--space-2-5) 0; }
+.phone .cp .sl > div.q { grid-template-columns: minmax(0, 1fr); }
+.phone .cp .sl > div:not(.q) > small:not(.u) { display: block; grid-row: 2; grid-column: 1 / -1; padding-left: 40px; white-space: normal; } .phone .cp .sl > div > small.to:not(.u) { display: flex; }
+.phone .cpr .pfw > .pf { display: flex; height: auto; min-height: 44px; } .phone .cpr .pf small { display: none; } .phone .cpr .pf .cvb { margin-left: auto; }
+.phone .cpr .pf b { flex: 0 1 auto; white-space: normal; } .phone .cpr .pfin { padding-left: var(--space-3-5); }
+.phone .d-ph ~ .body:has(> .cp) { padding-top: var(--space-6); }
+.cpfile > b { display: block; margin-top: var(--space-2); font: var(--type-label-strong); color: var(--ink); overflow-wrap: anywhere; }
+/* A component cleanup's card: the part on its app's own background, and the words of a kind with no picture */
+.cp .ovg2.kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cpshot { width: 100%; height: 100%; display: grid; place-items: center; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); border-radius: inherit; } .cpshot img { display: block; max-width: calc(100% - 24px); height: auto; }
+.phone .cp .ovk .t > .cpshot { transform: none; } .phone .cpshot > * { transform: scale(.78); }
+.cpsays { display: block; max-width: 128px; font: var(--type-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cpnone { font: var(--type-label); color: var(--ink-3); }

@@ -519,13 +519,22 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 /* D124 Clean up (sc-clean-change): a wider value column, the note on what was left alone, and one copy's diff */
 @media (min-width: 768px) { .std.clean .sl > div:not(.q) { grid-template-columns: minmax(0,1fr) 360px 80px; } }
 .std .cnote { margin-top: var(--space-3); }
+.std .cnote.on { margin-top: var(--space-6); }
+/* The other kinds a cleanup names: a specimen the size of a swatch, and the rest of a long section (sc-clean-change) */
+.std .mk1 { width: 28px; height: 28px; border-radius: var(--r-inner); background: var(--window); display: grid; place-items: center; flex: none; overflow: hidden; color: var(--ink); line-height: 1; }
+.std .mo { width: 100%; height: 44px; display: flex; align-items: center; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; font: var(--type-label-strong); color: var(--ink-2); cursor: pointer; }
+.std .mo:hover { color: var(--ink); }
+.std .unrun { margin-bottom: var(--space-10); } .std .unrun .ovs { margin-top: 0; }
 .std .cnote p { font: var(--type-label); color: var(--ink-3); margin: 0; }
+/* sc-clean-change-left: the places a new name doesn't reach yet, by file */
+.std .cnote + .cnote { margin-top: var(--space-4); }
+.std .cfiles { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); font: var(--type-label); color: var(--ink-2); overflow-wrap: anywhere; }
 .std .cdiff { margin-top: var(--space-3); }
 /* D134 (sc-phone-clean-change-row-open): on a phone a colors change's or a cleanup's file row keeps one line, its count */
 .phone .std .pfl .pf small .w { display: none; }
-.phone .std .pfw.one > .pf { display: flex; height: 40px; min-height: 0; padding-block: 0; }
-.phone .std .pfw.one > .pf b { display: block; white-space: nowrap; text-overflow: ellipsis; }
-.phone .std .pfw.one > .pf > small { flex: 1 0 auto; white-space: nowrap; }
+.phone .std .pfw.line > .pf { display: flex; height: 40px; min-height: 0; padding-block: 0; }
+.phone .std .pfw.line > .pf b { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.phone .std .pfw.line > .pf > small { flex: 1 0 auto; white-space: nowrap; }
 /* A row that holds several files names each one over its lines (test round 9, Mo) */
 .pfx.many .dh { display: flex; } .pfx.many .dblk + .dblk { margin-top: 6px; }
 .std .sl > div.q small { white-space: normal; }

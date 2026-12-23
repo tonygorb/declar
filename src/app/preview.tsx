@@ -52,7 +52,7 @@ export const Samples = ({ phone }: { phone?: boolean }) => phone ? <>{Alert}{Wee
   : <><div data-x="col">{Weekly}<Signin /></div><div data-x="col">{Storage}{People}</div><div data-x="col">{Alert}<Email />{Delete}</div><Invoices /></>
 
 /** Declar's appearance, as the theme effect sets it on <html> */
-function useAppearance() {
+export function useAppearance() {
   const read = (): 'light' | 'dark' => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
   const [theme, setTheme] = useState(read)
   useEffect(() => {

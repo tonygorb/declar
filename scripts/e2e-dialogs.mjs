@@ -251,7 +251,7 @@ try {
     await run.goto(look + '/'); await run.getByText('Get started').click({ timeout: 10000 }); await run.waitForTimeout(600)
     await run.keyboard.type('Tester'); await run.keyboard.press('Enter')
     await run.locator('.obin .pk:not(:disabled)').first().click({ timeout: 10000 })
-    await run.getByText('Skip for now, look around first').click({ timeout: 10000 }); await run.waitForTimeout(1200)
+    await run.getByText('I don’t have an app yet').click({ timeout: 10000 }); await run.waitForTimeout(1200)
     const skippedText = await run.locator('.ob').innerText()
     if (!/your app can come later/.test(skippedText) || !['Start blank', 'Start from the Library', 'Import from Figma', 'Start from references'].every(way => skippedText.includes(way)) || /Import from code/.test(skippedText))
       failures.push('Skip the app: not sc-first-run-skipped (' + JSON.stringify(skippedText.slice(-260)) + ')')
@@ -317,7 +317,7 @@ try {
     // Start blank with no app, at 1440: its own folder made as a step, then its empty Overview
     {
       const { page, server } = await start('data-handoff', { width: 1440, height: 900 })
-      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
+      await page.getByText('I don’t have an app yet').click({ timeout: 10000 }); await page.waitForTimeout(1200)
       const pane = await page.evaluate(() => { const th = document.querySelector('.ob .th2'); const turn = th?.querySelector('.d-turn'); return { right: Math.round(th?.getBoundingClientRect().right ?? 0), left: Math.round(turn?.getBoundingClientRect().left ?? 0), width: innerWidth } })
       if (pane.right !== pane.width || Math.abs(pane.left - (pane.width - 680) / 2) > 20) failures.push('First run: the thread’s scroller ends at ' + pane.right + ' of ' + pane.width + ' with its column at ' + pane.left + ', not the window’s edge with the column centered')
       await page.locator('.obin .pk', { hasText: 'Start blank' }).click()
@@ -466,6 +466,11 @@ try {
       if (!await tools.count()) failures.push('Tools: no "Command line tools" row (sc-first-app-tools)')
       else {
         if (!(words.onMac ? /Not installed · Apple’s free installer, a few minutes/ : /Not installed · free, from git-scm.com/).test(await tools.innerText()) || !await tools.locator('.d-btn', { hasText: 'Install' }).count()) failures.push('Tools: before Install the row isn’t sc-first-app-tools-needed')
+        // Skipped here, the person's own line doesn't say they have no app: they may well have one
+        await page.getByText('Skip for now, look around first').click(); await page.waitForTimeout(800)
+        const own = page.locator('.ob', { hasText: 'No problem, your app can come later.' }).getByText('Look around first', { exact: true })
+        if (!await own.count() || await page.getByText('I don’t have an app yet').count()) failures.push('Tools: skipped, your line isn’t "Look around first"')
+        await page.goBack(); await page.waitForTimeout(800)
         if (words.onMac) { await tools.click(); await page.waitForTimeout(300) }
         if (words.onMac && !/Installing with Apple’s installer · this can take a few minutes/.test(await tools.innerText())) failures.push('Tools: the row doesn’t say "Installing with Apple’s installer · this can take a few minutes"')
       }
@@ -499,7 +504,7 @@ try {
       await page.goto(hUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(600)
       await page.keyboard.type('Tester'); await page.keyboard.press('Enter'); await page.waitForTimeout(1500)
       await page.locator('.obin .pk', { hasText: 'Claude Code' }).click(); await page.waitForTimeout(1200)
-      await page.getByText('Skip for now, look around first').click(); await page.waitForTimeout(1200)
+      await page.getByText('I don’t have an app yet').click(); await page.waitForTimeout(1200)
       signedOut = true
       await page.getByText('Skip for now, open Home').click()
       const banner = page.locator('.ob .d-banner', { hasText: 'Claude Code isn’t signed in on ' + words.here + ' any more. Sign in to it, then try again.' })
@@ -524,7 +529,7 @@ try {
       await page.goto(hUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(600)
       await page.keyboard.type('Tester'); await page.keyboard.press('Enter'); await page.waitForTimeout(1500)
       await page.getByText('Skip for now, pick one when I need it').click(); await page.waitForTimeout(1200)
-      await page.getByText('Skip for now, look around first').click(); await page.waitForTimeout(1200)
+      await page.getByText('I don’t have an app yet').click(); await page.waitForTimeout(1200)
       await page.locator('.obin .pk', { hasText: 'Start blank' }).click()
       await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('Agent ask: never opened the project'))
       await page.waitForTimeout(1500)
@@ -544,7 +549,7 @@ try {
     // D108: only Declar's latest turn keeps buttons; your answers are what you said, not buttons; no "Click any answer" footer
     {
       const { page, server } = await start('data-d108', { width: 1440, height: 900 })
-      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1500)
+      await page.getByText('I don’t have an app yet').click({ timeout: 10000 }); await page.waitForTimeout(1500)
       const d108 = await page.evaluate(() => {
         const turns = [...document.querySelectorAll('.ob .obturn')]
         return { footer: document.querySelector('.ob .obft')?.textContent ?? '', answers: document.querySelectorAll('.ob button.obyou').length,
@@ -559,7 +564,7 @@ try {
     // (15 Dec 22:11)
     {
       const { page, server } = await start('data-longname', { width: 390, height: 844 }, home, { FAKE_CLAUDE_DELAY_MS: '6000' })
-      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1500)
+      await page.getByText('I don’t have an app yet').click({ timeout: 10000 }); await page.waitForTimeout(1500)
       await page.locator('.obin .pk', { hasText: 'Start from references' }).click(); await page.waitForTimeout(2500)
       const long = join(temp, 'Screen_Shot_2025_12_15_at_22_10_33_reference_board_from_dribbble_final.png')
       writeFileSync(long, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
@@ -602,7 +607,7 @@ try {
       const kept = await page.evaluate(() => { const a = document.activeElement; return a?.tagName === 'TEXTAREA' ? a.selectionStart : -1 })
       if (kept !== 1) failures.push('Grayed +: a click on it moves focus off the composer (caret ' + kept + ')')
       await page.locator('.ob textarea').fill('')
-      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
+      await page.getByText('I don’t have an app yet').click({ timeout: 10000 }); await page.waitForTimeout(1200)
       if (await plus.isDisabled() || await plus.getAttribute('aria-disabled') === 'true') failures.push('D109: + is still grayed at the way step')
       else {
         await plus.click()
@@ -622,7 +627,7 @@ try {
     // changed." with one Try again
     for (const end of ['question', 'failed']) {
       const { page, server } = await start('data-end-' + end, { width: 1440, height: 900 }, home, { FAKE_CLAUDE_DELAY_MS: '1500', ...(end === 'question' ? { FAKE_CLAUDE_ASK: '1' } : { FAKE_CLAUDE_FAIL: '1' }) })
-      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
+      await page.getByText('I don’t have an app yet').click({ timeout: 10000 }); await page.waitForTimeout(1200)
       await page.locator('.ob textarea').fill('kdjf sldk fjsl'); await page.keyboard.press('Enter')
       await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('Draft ' + end + ': never opened the project'))
       const turn = page.locator('.d-thread .d-turn').last()
@@ -643,7 +648,7 @@ try {
     for (const app of [false, true]) {
       const { page, server } = await start('data-typed-' + app, { width: 1440, height: 900 }, home, { FAKE_CLAUDE_DELAY_MS: '3000' })
       if (app) await page.locator('.obin .pk:not(:disabled)').first().click()
-      else await page.getByText('Skip for now, look around first').click({ timeout: 10000 })
+      else await page.getByText('I don’t have an app yet').click({ timeout: 10000 })
       await page.waitForTimeout(1200)
       const brief = 'Calm and warm, with soft grays and one green accent.'
       await page.locator('.ob textarea').fill(brief); await page.keyboard.press('Enter')
@@ -696,7 +701,7 @@ try {
     // what you brought with its kind's mark, one acknowledgment names the new folder, then the import's or the draft's own work
     for (const way of ['figma', 'references']) {
       const { page, server } = await start('data-ask-' + way, { width: 1440, height: 900 })
-      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
+      await page.getByText('I don’t have an app yet').click({ timeout: 10000 }); await page.waitForTimeout(1200)
       if (way === 'references' && !await page.locator('.obin .pk', { hasText: (words.onMac ? 'Links, screenshots or PDFs' : 'Links or screenshots') + '; Declar drafts one system to review' }).count()) failures.push('First run: the references way doesn’t read "Links, screenshots or PDFs; Declar drafts one system to review" (sc-first-run-skipped)')
       await page.locator('.obin .pk', { hasText: way === 'figma' ? 'Import from Figma' : 'Start from references' }).click()
       const asked = way === 'figma' ? 'Drop your .fig file here, or choose it with +. I read it on ' + words.here + '; nothing is uploaded.' : 'Show me a few apps or sites whose look you like. Paste links, or drop screenshots' + (words.onMac ? ' or PDFs' : '') + ' here, then send.'
@@ -737,7 +742,7 @@ try {
     {
       const { page, server } = await start('data-figma-fail', { width: 1440, height: 900 })
       await page.route(/\/figma$/, route => route.request().method() === 'POST' ? route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'The file holds no variables or styles.' }) }) : route.continue())
-      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
+      await page.getByText('I don’t have an app yet').click({ timeout: 10000 }); await page.waitForTimeout(1200)
       await page.locator('.obin .pk', { hasText: 'Import from Figma' }).click(); await page.waitForTimeout(800)
       await page.locator('.ob input[type=file]').setInputFiles(join(root, 'tests/fixtures/figma/sds-fig/simple-design-system-community.fig'))
       await page.waitForURL(/#\/p\//, { timeout: 20000 }).catch(() => failures.push('Figma failed: never opened the project'))

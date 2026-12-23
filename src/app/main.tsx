@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
 import { declarSystem } from '../../shared/declar-system.ts'
-import { blankTurn, defaultProfile, providerNames, providers, type Boot, type ChatMessage, type Connections, type MarkName, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type TurnNext, type Workspace } from '../../shared/workspace.ts'
+import { blankTurn, defaultProfile, isNoGitLine, providerNames, providers, type Boot, type ChatMessage, type Connections, type MarkName, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type TurnNext, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
@@ -21,7 +21,7 @@ import { readableAsk } from '../../shared/check.ts'
 import { addWhatFits, readImage, type Attached } from './composer-parts.tsx'
 import { allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
 import { PartOrChange, type PartActions } from './parts.tsx'
-import { partAnswers, partAsks, partOf, partRuns, partStep, type PartAnswer } from './part-words.ts'
+import { partAnswers, partAsks, partOf, partRuns, partStep, valuesAsk, valuesOf, type PartAnswer } from './part-words.ts'
 import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
 import { FirstRun, Welcome, type Brought } from './firstrun.tsx'
@@ -590,7 +590,7 @@ function App() {
     undo: async id => { if (!workspace) return; setWorkspace(await changesApi.partUndo(workspace.repo.id, id)); void loadProjects(); void conversation.reload() } }
   const answerPart = async (id: string, answer: PartAnswer, label = partAnswers[answer]) => {
     if (!workspace || conversation.busy) return
-    const repo = workspace.repo.id, from = partOf(workspace.proposals.find(item => item.id === id))?.thread, talk = conversation.list.find(item => item.id === from)
+    const repo = workspace.repo.id, change = workspace.proposals.find(item => item.id === id), from = change?.origin?.kind === 'color-roles' ? change.origin.thread : partOf(change)?.thread, talk = conversation.list.find(item => item.id === from)
     if (talk && talk.id !== conversation.thread?.id) conversation.show(talk)
     setPhoneTab('conv'); if (folded) setConvOpen(true)
     await conversation.send(label, [], undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { id, answer, ...(talk ? { thread: talk.id } : {}) })
@@ -659,7 +659,7 @@ function App() {
   if (!isPublic && route.page !== 'welcome' && route.page !== 'first' && (!boot || !boot.onboarded)) screen = null
   else if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
   // The first run waits for Boot: its questions are skipped by what the saved profile already answers
-  else if (route.page === 'first') screen = !boot ? <div className="ob" /> : <FirstRun current={boot.current} onRecheck={loadConnections} connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
+  else if (route.page === 'first') screen = !boot ? <div className="ob" /> : <FirstRun current={boot.current} noGit={isNoGitLine(boot.openError) ? boot.openError : undefined} onRecheck={loadConnections} connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
     you={profile.name} onName={name => saveProfile({ ...profile, name })}
     go={(step, replace) => { const to = href({ page: 'first', step }); if (replace) history.replaceState(null, '', to); else location.hash = to; if (replace) dispatchEvent(new HashChangeEvent('hashchange')) }}
     noAgent={profile.noAgent} onSkipAgent={() => saveProfile({ ...profile, noAgent: true })} onEnd={endFirst}
@@ -721,7 +721,8 @@ function App() {
         else if (action === 'references') { setInto(workspace.repo); setOverlay('references') }
         else if (action === 'connect-app') void ready().then(() => setOverlay('connect-app'))
         // A new conversation's next steps (D086): review a pending change, fix a finding, or run Check
-        else if (action.startsWith('review:')) review(action.slice(7))
+        // A cleanup that names more than colors asks to check it in the app first, in the conversation (sc-clean-change-run)
+        else if (action.startsWith('review:')) { const id = action.slice(7), item = workspace.proposals.find(p => p.id === id); review(id); if (valuesAsk(item) && !valuesOf(item)!.asked) void answerPart(id, 'review') }
         else if (part) void answerPart(part.id, part.answer, message?.next?.find(step => step.action === action)?.label)
         // Review Overview, Dark (sc-review-changed): the screen that changed, on Screens
         // Try again on a redo that couldn't run (sc-review-rejected): the same note, sent again
@@ -752,6 +753,8 @@ function App() {
         // Check's Try again: re-runs only the areas that couldn't be checked, and Declar answers in the same conversation
         else if (action === 'check-retry') void checker.start(false, true).then(() => conversation.reload())
         else if (action.startsWith('ask:')) void conversation.send(action.slice(4), [])
+        // Check again (sc-clean-fix) and Try again (sc-clean-packages): the person changed something outside, so the ask is sent again
+        else if (action.startsWith('again:')) void conversation.send(action.slice(6), [])
         else if (action.startsWith('url:')) open(action.slice(4), '_blank', 'noopener')
         // D097: a JavaScript tokens package that wasn't installed when screens were skipped
         else if (action === 'install-js') void importApi.answer(workspace.repo.id, { choice: 'install' }).then(() => conversation.reload(), e => toast((e as Error).message))

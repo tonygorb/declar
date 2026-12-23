@@ -170,3 +170,47 @@ test('a purpose with a character that has no place in a comment is cleaned, neve
   const out = make({ 'components/a.tsx': page(three(B)) }, { purpose: 'Shows “or” — the label */ alert(1) /* `x`\nof a divider' })!
   assert.match(partOf(out)[1], /\/\*\* Shows “or” — the label alert\(1\) x of a divider \*\//)
 })
+
+// ---------- Screens in .js files (Create React App, older Next.js)
+const inJs = (body: string, before = '') => page(body, before).replace(': any', '')
+test('markup in .js files is read, and the component is a .js file too', () => {
+  const out = make({ 'src/index.js': `import { Page } from './screens/a'\nexport default Page`, 'src/components/Card.js': `export function Card() { return <i /> }`, 'src/components/Row.js': `export function Row() { return <i /> }`, 'src/screens/a.js': inJs(three(B)) }, { pkg: react('18.2.0') })!
+  const [file, text] = partOf(out)
+  assert.equal(file, 'src/components/ZzPart.js'); assert.doesNotMatch(text, /: (string|any)|interface|\btype [A-Z]/, 'no types in a .js file')
+  assert.match(out['src/screens/a.js'], /from ['"]\.\.\/components\/ZzPart['"]/)
+})
+test('beside .jsx files the component is .jsx, beside .tsx it is .tsx', () => {
+  for (const end of ['jsx', 'tsx']) assert.equal(partOf(make({ ['src/components/Card.' + end]: `export function Card() { return <i /> }`, ['src/components/Row.' + end]: `export function Row() { return <i /> }`, 'src/screens/a.js': inJs(three(B)) })!)[0], 'src/components/ZzPart.' + end)
+})
+test('an app that writes the ending of its imports gets it too', () => {
+  const out = make({ 'src/components/Card.js': `export function Card() { return <i /> }`, 'src/components/Row.js': `export function Row() { return <i /> }`, 'src/screens/a.js': inJs(three(B), `import { Card } from '../components/Card.js'\n`) })!
+  assert.match(out['src/screens/a.js'], /from ['"]\.\.\/components\/ZzPart\.js['"]/)
+})
+test('a .js app that imports React in every file gets a component that does', () => assert.match(partOf(make({ 'src/a.js': inJs(three(B), `import React from 'react'\n`) }, { pkg: react('^16.13.1') })!)[1], /import (\* as )?React\b/))
+test('HTML in a string, a .js file in another dialect and a built file are not markup', () => {
+  refused({ 'src/a.js': `export const html = '${three(B).replace(/\n/g, '')}'` })
+  refused({ 'src/a.js': '// @flow\ntype P = {| id: number |}\n' + inJs(three(B)).replace('({ items, a, edit })', '(p: P)') })
+  refused({ 'build/static/js/main.js': inJs(three(B)), 'src/a.js': 'export const x = 1' })
+})
+test('Next.js pages in .js files have their addresses', () => {
+  const path = mkdtempSync(join(tmpdir(), 'declar-js-'))
+  try {
+    for (const [file, text] of Object.entries({ 'package.json': JSON.stringify({ dependencies: { react: '18', next: '13' } }), 'pages/index.js': inJs(three(B)), 'pages/shop/cart.js': inJs(B), 'pages/api/x.js': 'export default () => 1' })) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), text) }
+    execFileSync('git', ['init', '-q'], { cwd: path })
+    assert.deepEqual(readParts({ id: 'js-' + path.slice(-6), name: 'js', path } as Parameters<typeof readParts>[0]).groups[0].pages, ['/', '/shop/cart'])
+  } finally { rmSync(path, { recursive: true, force: true }) }
+})
+test('a folder named pages holds addresses in Next.js, and in another app its router does', () => {
+  const pagesOf = (files: Files) => {
+    const path = mkdtempSync(join(tmpdir(), 'declar-js-'))
+    try {
+      for (const [file, text] of Object.entries(files)) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), text) }
+      execFileSync('git', ['init', '-q'], { cwd: path })
+      return readParts({ id: 'js-' + path.slice(-6), name: 'js', path } as Parameters<typeof readParts>[0]).groups[0].pages
+    } finally { rmSync(path, { recursive: true, force: true }) }
+  }
+  const app = { 'package.json': JSON.stringify(react('18')), 'src/pages/ForgotPassword.js': inJs(three(B)) }
+  assert.deepEqual(pagesOf({ ...app, 'src/App.js': `import { Route } from 'react-router-dom'\nimport { Page } from './pages/ForgotPassword'\nexport const App = () => <><Route path="/forgot-password" element={<Page />} /><Route path="/app/*" /></>` }), ['/forgot-password'])
+  assert.deepEqual(pagesOf(app), ['/ForgotPassword'], 'with no router to read, the folder is the best there is')
+  assert.deepEqual(pagesOf({ ...app, 'src/App.js': `import { Route } from 'react-router-dom'\nimport { Page } from './pages/ForgotPassword'\nexport const App = () => <Route path="/"><Route path="ForgotPassword" element={<Page />} /></Route>` }), ['/ForgotPassword'], 'an address written in pieces')
+})

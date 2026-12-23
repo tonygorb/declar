@@ -8,14 +8,14 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { changedModes, describe, list } from '../shared/changes.ts'
-import { blocksOf } from '../shared/color-roles.ts'
+import { blocksOf, configPlaces, listed, namesIn } from '../shared/color-roles.ts'
 import { kindCount } from '../shared/figma.ts'
 import { cssName, modesOf, type Proposal, type System, type Token } from '../shared/system.ts'
 import { versionOf, type ChatMessage, type Repo, type Thread } from '../shared/workspace.ts'
 import { captureAgain, importRun } from './adopt.ts'
 import { madeStandalone } from './home.ts'
 import { command } from './process.ts'
-import { assertApprovedOnDisk, getSettings, markPublished, proposalsOf, publicationState, readSystem, savePublication, saveThread, setPublishedState, systemFile, threads, workspace } from './store.ts'
+import { assertApprovedOnDisk, getSettings, markPublished, proposalsOf, publicationState, readSystem, savePublication, saveThread, setPublishedState, settleStyles, systemFile, threads, workspace } from './store.ts'
 
 const active = new Set<string>()
 const git = (cwd: string, ...args: string[]) => command('git', args, cwd, 45000)
@@ -102,19 +102,23 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
       const tokens = Object.values(system.tokens).filter(token => token.type === 'color').length
       const modes = system.modes?.length ? system.modes : []
       what.set(systemFile, [...(what.get(systemFile) ?? []), 'version ' + versionOf(proposalsOf(repo)) + ': ' + plural(tokens, 'color') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '')])
-      const roles = item.origin.roles.length, into = [...new Set((item.origin.merged ?? []).map(m => m.into))]
-      const names = new Set([...item.origin.roles.map(role => role.name), ...into.map(name => cssName(name).slice(2))])
+      // A cleanup checked in the app names other kinds of values too
+      const values = item.origin.values && namesIn(item.origin.values) ? item.origin.values.names : [], roles = item.origin.roles.length + values.length, what1 = values.length ? 'value' : 'role', into = [...new Set((item.origin.merged ?? []).map(m => m.into))]
+      const names = new Set([...item.origin.roles.map(role => role.name), ...into.map(name => cssName(name).slice(2)), ...values.map(v => v.kind === 'space' ? v.name : v.name.includes('-') ? v.name.slice(v.name.indexOf('-') + 1) : '')])
       for (const change of item.changes) {
         if (change.kind !== 'code') continue
         const edits = (change.value as { edits: { before: string; after: string }[] }).edits
-        if (/\.(css|scss|sass|less|pcss)$/.test(change.id)) {
+        if (change.id === item.origin.config) what.set(change.id, [...(what.get(change.id) ?? []), plural(item.origin.roles.length + values.filter(v => !v.own).length, what1) + ' under ' + listed([...(item.origin.roles.length ? ['theme.extend.colors'] : []), ...configPlaces(values)])])
+        else if (/\.(css|scss|sass|less|pcss)$/.test(change.id)) {
           // Only the blocks it changes: with nothing named, a merge adds a Tailwind name alone
-          const blocks = blocksOf(item.origin, edits), own = blocks.filter(b => b !== '@theme inline'), theme = blocks.length > own.length
-          what.set(change.id, [...(what.get(change.id) ?? []), own.length ? (roles ? plural(roles, 'role') : plural(into.length, 'token')) + ' under ' + own.join(' and ') + (theme ? ', and in @theme inline' : '') : 'a Tailwind name in @theme inline'])
+          const blocks = blocksOf(item.origin, edits), own = values.length ? blocks : blocks.filter(b => b !== '@theme inline'), theme = blocks.length > own.length
+          what.set(change.id, [...(what.get(change.id) ?? []), own.length ? (roles ? plural(roles - values.filter(v => v.own).length, what1) : plural(into.length, 'token')) + ' under ' + own.join(' and ') + (theme ? ', and in @theme inline' : '') : 'a Tailwind name in @theme inline'])
         } else {
-          const swaps = [...names].reduce((n, name) => n + edits.reduce((m, edit) => m + (edit.after.match(new RegExp('-' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g'))?.length ?? 0), 0), 0)
+          // border-1.5 is also in p-1.5, and border stands alone: only what the change brought counts
+          const inIt = (text: string, name: string) => text.match(name ? new RegExp('-' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g') : /(?<![\w-])(?:border(?:-[xytrblse])?|divide-[xy]|ring|rounded(?:-[a-z]{1,2})?)(?![\w-])/g)?.length ?? 0
+          const swaps = [...names].reduce((n, name) => n + edits.reduce((m, edit) => m + Math.max(0, inIt(edit.after, name) - (values.length ? inIt(edit.before, name) : 0)), 0), 0)
           classes.set(change.id, (classes.get(change.id) ?? 0) + swaps)
-          what.set(change.id, [...(what.get(change.id) ?? []), plural(swaps, 'class', 'classes') + ' read the roles'])
+          what.set(change.id, [...(what.get(change.id) ?? []), plural(swaps, 'class', 'classes') + (values.length ? ' read the tokens' : ' read the roles')])
         }
       }
       continue
@@ -191,6 +195,7 @@ async function versionOne(repo: Repo): Promise<PublishFile[]> {
 /** D073 (frame publish-new-repo): creates owner/name on GitHub with your gh sign-in, Private unless you pick Public, commits the
  *  folder as version 1 on main and pushes it. Later changes open pull requests, as usual. */
 export async function publishNewRepo(repo: Repo, input: { owner: string; name: string; visibility: 'private' | 'public'; digest: string; thread?: string }) {
+  settleStyles()
   assertApprovedOnDisk(repo)
   if (active.has(repo.id)) throw new Error('Publish is already running for this project.')
   active.add(repo.id)
@@ -223,6 +228,7 @@ export async function publishNewRepo(repo: Repo, input: { owner: string; name: s
 const contents = (repo: Repo, files: { path: string }[]) => files.map(file => existsSync(join(repo.path, file.path)) ? readFileSync(join(repo.path, file.path), 'utf8') : null)
 
 export async function previewPublish(repo: Repo): Promise<PublishPreview> {
+  settleStyles()
   const items = unpublished(workspace(repo).proposals)
   const title = items.length === 1 ? items[0].title : items.length ? items[0].title + ' and ' + plural(items.length - 1, 'more change') : ''
   const files = await filesOf(repo, items)
@@ -457,6 +463,7 @@ function body(items: Proposal[], files: PublishFile[]) {
 
 /** Opens a draft pull request with every applied change, or adds them to Declar's open one (mode "update"). */
 export async function publish(repo: Repo, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string; leaveOut?: boolean }, lead = '') {
+  settleStyles()
   // An edit to the system file Declar didn't make is reviewed before anything goes out (fix 2)
   assertApprovedOnDisk(repo)
   if (active.has(repo.id)) throw new Error('Publish is already running for this project.')
@@ -601,7 +608,7 @@ export async function pullRequestState(repo: Repo) {
     // A colors change merged with nothing new on main (sc-std-published): say what main has now, and capture the app again
     // so the same message says whether anything moved (sc-std-preview-merged)
     const all = proposalsOf(repo), shipped = all.filter(item => item.published?.number === pending.number)
-    const roles = shipped.flatMap(item => item.origin?.kind === 'color-roles' ? item.origin.roles.map(role => role.name) : [])
+    const roles = shipped.flatMap(item => item.origin?.kind === 'color-roles' ? [...item.origin.roles.map(role => role.name), ...(item.origin.values && namesIn(item.origin.values) ? item.origin.values.names.map(v => v.name) : [])] : [])
     if (!behind && roles.length) {
       const named = roles.length > 2 ? roles.slice(0, 2).join(', ') + ' and the other ' + plural(roles.length - 2, 'role') : roles.join(' and ')
       const said = text + ' ' + (pending.base ?? 'main') + ' has version ' + versionOf(all) + ', and your app reads ' + named + '.'

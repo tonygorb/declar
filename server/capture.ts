@@ -42,6 +42,13 @@ export function managerOf(repo: Repo, pkg: { packageManager?: unknown }) {
 }
 /** The app's packages aren't installed: no node_modules folder next to its package.json */
 export const notInstalled = (repo: Repo) => existsSync(join(repo.path, 'package.json')) && !existsSync(join(repo.path, 'node_modules'))
+/** What a cleanup says when it needs them (sc-clean-packages, sc-clean-group-packages), after the reason, and its one button */
+export function installFirst(repo: Repo, why: string, again: string) {
+  let pkg = {}
+  try { pkg = JSON.parse(readFileSync(join(repo.path, 'package.json'), 'utf8')) as object } catch { /* npm, then */ }
+  return { text: why + ', because your app’s packages aren’t installed yet. Nothing was changed.\n\nRun ' + managerOf(repo, pkg) + ' install in its folder, then try again.',
+    next: [{ icon: 'arrows-clockwise', label: 'Try again', action: 'again:' + again }] }
+}
 
 /** Installs the app's packages with its own manager, in its folder. Rejects with the last error line, and the output. */
 export function installPackages(repo: Repo, manager: string, signal: AbortSignal, timeout = 600000): Promise<void> {
@@ -89,6 +96,8 @@ export function startApp(repo: Repo, dev: DevScript, signal: AbortSignal, timeou
       // An address in a line that says the port is taken is another program's, not one this script opened: Declar capturing itself
       // said it had started an app that never ran (22 Dec). The script then ends, and who holds the port is looked at (startOwn)
       const found = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d+[^\s'"]*/.exec(output.split('\n').filter(line => !/EADDRINUSE|\bin use\b/i.test(line)).join('\n'))
+      // Create React App says its address only when nothing in the app has a warning. Started on a port it was given, that is where it is
+        ?? (env.PORT && /\breact-scripts\b/.test(dev.line) && /Compiled with warnings|webpack compiled with \d+ warning/.test(output) ? ['http://localhost:' + env.PORT] : null)
       if (!found || settled) return
       const url = found[0].replace('0.0.0.0', 'localhost').replace(/[.,;)]+$/, '')
       void waitFor(url, signal).then(() => { if (settled) return; settled = true; clearTimeout(timer); resolve({ url, child, stop }) }, error => fail((error as Error).message))

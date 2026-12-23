@@ -1,6 +1,7 @@
 import { fontCatalog } from './fonts.ts'
 import type { PartOrigin } from '../shared/part-change.ts'
 import { decidedPart, undonePart } from './part-turn.ts'
+import { undoEdit } from './value-turn.ts'
 import { appCheck, homeOf, homeState, keepSeparate, moveIn, updateApp } from './home.ts'
 import { componentDoc, type Prop } from './props.ts'
 import { appTokens, draftMoveIn, incomingOf, pickMoveIn, runRenames, runRolePass } from './merge.ts'
@@ -24,7 +25,7 @@ import { exportSystem, importTokens, modesOf, type ExportFormat } from '../share
 import { showInFiles, startAside, terminalFor } from './platform.ts'
 import { providers, terminalCommand, type Repo } from '../shared/workspace.ts'
 import { compose, connections, pickAgent, shownSchema, stopRun, stopRuns } from './composer.ts'
-import { saveThread, noteOpen, dismissRule, saveRule, undoRule, foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, updateProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setProjectMark, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { saveThread, noteOpen, dismissRule, saveRule, undoRule, foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, updateProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setProjectMark, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, moveToMain, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp, unlinkApp } from './agents.ts'
@@ -391,11 +392,12 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'part-undo') {
           // Undo on the message after Apply: the files go back at once (D146)
           const id = z.object({ id: z.uuid() }).parse(payload).id
-          if (proposalsOf(repo).find(item => item.id === id)?.origin?.kind !== 'part') throw new Error('Use Revert on this change.')
+          const kind = proposalsOf(repo).find(item => item.id === id)?.origin
+          if (kind?.kind !== 'part' && !(kind?.kind === 'color-roles' && kind.clean)) throw new Error('Use Revert on this change.')
           // A revert that waits already may have been revised since: it is reviewed, never applied unseen
           if (proposalsOf(repo).some(item => item.revertOf === id && item.status === 'pending')) throw new Error('The opposite change waits for your review already. Open it in Changes.')
           const next = decideProposal(repo, draftRevert(repo, id, 'Declar', true).id, 'apply'), item = next.proposals.find(item => item.id === id)!
-          undonePart(repo, item)
+          if (item.origin?.kind === 'part') undonePart(repo, item)
           return json(res, next)
         }
         if (action === 'decision') {
@@ -455,7 +457,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           const input = z.object({ thread: z.uuid(), index: z.number().int().min(0).max(10000) }).parse(payload)
           return json(res, action === 'rule-save' ? saveRule(repo, input.thread, input.index, 'Declar') : action === 'rule-dismiss' ? dismissRule(repo, input.thread, input.index) : undoRule(repo, input.thread, input.index))
         }
-        if (action === 'undo-revision') return json(res, undoRevision(repo, z.object({ id: z.uuid() }).parse(payload).id))
+        if (action === 'undo-revision') return json(res, undoEdit(repo, z.object({ id: z.uuid() }).parse(payload).id))
         if (action === 'revert') return json(res, draftRevert(repo, z.object({ id: z.uuid() }).parse(payload).id, 'Declar'))
         if (action === 'pick-agent') {
           const input = z.object({ thread: z.uuid(), provider: z.enum(providers) }).parse(payload)

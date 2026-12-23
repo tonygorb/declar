@@ -7,8 +7,8 @@ import { parse } from '@babel/parser'
 import { colorLike } from '../shared/css-writeback.ts'
 import type { DtcgColor } from '../shared/color.ts'
 import { readColor } from '../shared/css-tokens.ts'
-import { themePath, type Change, type Token } from '../shared/system.ts'
-import { sameColor } from '../shared/color-roles.ts'
+import { classEnd, cssName, themePath, type Change, type Token } from '../shared/system.ts'
+import { sameColor, type ConfigHome } from '../shared/color-roles.ts'
 import { tailwind3Colors } from '../shared/tailwind3-colors.ts'
 
 type Node = { type: string; start: number; end: number; [key: string]: unknown }
@@ -21,6 +21,7 @@ type Read = {
   /** Tailwind's own colors still stand under these */ stock: boolean
   /** Colors can come from code this file only names (a preset, a plugin, a spread, a prefix), so a missing name proves nothing */ unknown: false | 'file' | 'plugin'
   /** Names the config works out or brings in, which nothing else Declar reads holds either, each with its group */ left: Map<string, string>
+  /** What the config writes for a name when it is a string and no color: hsl(var(--primary)) */ strings: Map<string, string>
 }
 
 const dig = (node: unknown): Node | undefined => {
@@ -35,7 +36,19 @@ const keyOf = (property: Node) => {
 }
 const properties = (object: Node) => object.properties as Node[]
 const prop = (object: Node | undefined, name: string) => object?.type === 'ObjectExpression' ? properties(object).findLast(item => item.type === 'ObjectProperty' && keyOf(item) === name) : undefined
-const objectAt = (object: Node | undefined, name: string) => { const value = dig(prop(object, name)?.value); return value?.type === 'ObjectExpression' ? value : undefined }
+/** Every name written in a piece of code */
+const wordsIn = (node: unknown): string[] => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(wordsIn)
+  : [...((node as Node).type === 'Identifier' ? [(node as Node).name as string] : []), ...((node as Node).type === 'ThisExpression' ? ['this'] : []), ...Object.entries(node).filter(([key]) => !/^(loc|leadingComments|trailingComments|innerComments|extra)$/.test(key)).flatMap(([, value]) => wordsIn(value))]
+/** colors: () => ({ … }) is the object it returns, as long as nothing in it comes from what Tailwind hands the function (Horizon UI, 23 Dec) */
+const returned = (node: Node | undefined): Node | undefined => {
+  if (node?.type !== 'ArrowFunctionExpression' && node?.type !== 'FunctionExpression' || node.async || node.generator) return node
+  const body = dig(node.body), steps = body?.type === 'BlockStatement' ? body.body as Node[] : undefined
+  const object = steps ? steps.length === 1 && steps[0].type === 'ReturnStatement' ? dig(steps[0].argument) : undefined : body
+  if (object?.type !== 'ObjectExpression') return node
+  const given = new Set([...wordsIn(node.params), 'this', 'arguments'])
+  return wordsIn(object).some(name => given.has(name)) ? node : object
+}
+const objectAt = (object: Node | undefined, name: string) => { const inner = dig(prop(object, name)?.value), value = name === 'colors' ? returned(inner) : inner; return value?.type === 'ObjectExpression' ? value : undefined }
 
 /** The config object: the outermost one with a theme or a content list, whatever wraps it (module.exports, defineConfig, withUt) */
 function configObject(text: string): { root: Node; body: Node[] } | undefined {
@@ -91,13 +104,16 @@ function quiet(root: Node, body: Node[]) {
   })
 }
 
+/** A class prefix (tw-). shadcn and Lovable write prefix: "", which is none */
+const prefixed = (root: Node | undefined) => { const at = prop(root, 'prefix'), value = dig(at?.value); return !!at && !(value?.type === 'StringLiteral' && value.value === '') }
+
 function readConfig(text: string): Read | undefined {
   const found = configObject(text)
   if (!found) return undefined
   const { root, body } = found, stock = stockNames(body)
-  const out: Read = { written: [], other: new Map(), groups: new Map(), stock: true, unknown: false, left: new Map() }
+  const out: Read = { written: [], other: new Map(), groups: new Map(), stock: true, unknown: false, left: new Map(), strings: new Map() }
   // A preset or a class prefix changes names from outside this file
-  if (prop(root, 'presets') || prop(root, 'prefix') || properties(root).some(item => item.type !== 'ObjectProperty')) return { ...out, stock: false, unknown: 'file' }
+  if (prop(root, 'presets') || prefixed(root) || properties(root).some(item => item.type !== 'ObjectProperty')) return { ...out, stock: false, unknown: 'file' }
   const drop = (name: string) => { out.written = out.written.filter(color => color.path[0] !== name); out.groups.delete(name); for (const names of [out.other, out.left]) for (const [other, group] of names) if (group === name) names.delete(other) }
   // colors.white, colors.blue[500]: one of Tailwind's own, by its place
   const stockValue = (node: Node | undefined): string | undefined => {
@@ -134,6 +150,7 @@ function readConfig(text: string): Read | undefined {
       else if (!path.length && value?.type === 'MemberExpression' && !value.computed && stock.has((value.object as Node).name as string) && typeof tailwind3Colors[(value.property as Node).name as string] === 'object') out.groups.set(name, (value.property as Node).name as string)
       else {
         out.other.set(name, at[0])
+        if (literal !== undefined) out.strings.set(name, literal); else out.strings.delete(name)
         // A string (hsl(var(--brand)), transparent) says what it is: a variable is read where the stylesheet sets it
         if (literal === undefined && !(value?.type === 'TemplateLiteral' && /var\(/.test(text.slice(value.start, value.end)))) out.left.set(name, at[0])
       }
@@ -167,7 +184,7 @@ function readConfig(text: string): Read | undefined {
 const stops = /[\s"'`{}$(),;=<>]+/
 const colorClass = /^(?:bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|outline|fill|stroke|from|via|to|divide|placeholder|decoration|accent|caret|shadow)-([a-z]+(?:-\d{2,3})?)$/
 /** Tailwind's own names (blue-600, white) the app's classes and @apply lines use */
-function usedNames(files: { path: string; text: string }[]) {
+export function usedNames(files: { path: string; text: string }[]) {
   const names = new Set<string>()
   for (const { path, text } of files) {
     const said = /\.(css|scss)$/.test(path) ? [...text.matchAll(/@apply\s+([^;}]+)/g)].map(m => m[1]).join(' ') : text
@@ -226,7 +243,7 @@ const quoteOf = (text: string) => (text.match(/"/g)?.length ?? 0) > (text.match(
 const plain = /^[A-Za-z_$][\w$]*$|^[1-9]\d*$/
 /** The config with new values for some of its colors. One it types out is edited where it stands; one of Tailwind's own gets a line
  *  under theme.extend.colors, where it leaves the rest of Tailwind's colors as they are. */
-export function writeConfig(text: string, next: { color: ConfigColor; value: string }[]): string | undefined {
+export function writeConfig(text: string, next: { color: ConfigColor; value: string }[], /** What theme.extend names them under: colors, fontSize */ kind = 'colors'): string | undefined {
   const found = configObject(text)
   if (!found) return undefined
   const { root } = found, q = quoteOf(text), eol = text.includes('\r\n') ? '\r\n' : '\n'
@@ -244,7 +261,7 @@ export function writeConfig(text: string, next: { color: ConfigColor; value: str
     const into = (object: Node, tree: Tree) => {
       const items = properties(object), last = items.at(-1), fresh: Tree = new Map()
       for (const [key, value] of tree) {
-        const has = prop(object, key), inner = dig(has?.value)
+        const has = prop(object, key), inner = key === 'colors' ? returned(dig(has?.value)) : dig(has?.value)
         if (typeof value !== 'string' && inner?.type === 'ObjectExpression') into(inner, value)
         // gray: colors.zinc keeps zinc's other steps under the one that changes
         else if (typeof value !== 'string' && inner?.type === 'MemberExpression' && [...value.values()].every(item => typeof item === 'string')) puts.push({ from: inner.start, to: inner.end, text: '{ ...' + text.slice(inner.start, inner.end) + ', ' + lines(value, '').join(', ') + ' }' })
@@ -253,10 +270,16 @@ export function writeConfig(text: string, next: { color: ConfigColor; value: str
       }
       if (!fresh.size) return
       const oneLine = !text.slice(object.start, object.end).includes('\n')
-      if (!last) { const base = indentAt(object.start); puts.push({ from: object.start + 1, to: object.end - 1, text: eol + lines(fresh, base + step).join(',' + eol) + eol + base }); return }
+      // A comment in an empty object stays
+      if (!last) { const base = indentAt(object.start), note = text.slice(object.start + 1, object.end - 1).trimEnd(); puts.push({ from: object.start + 1 + note.length, to: object.end - 1, text: eol + lines(fresh, base + step).join(',' + eol) + eol + base }); return }
       const tail = /^\s*,/.exec(text.slice(last.end, object.end))
       if (oneLine) puts.push({ from: last.end, to: last.end, text: ', ' + lines(fresh, '').map(line => line.trim()).join(', ') })
-      else puts.push({ from: last.end + (tail?.[0].length ?? 0), to: last.end + (tail?.[0].length ?? 0), text: (tail ? '' : ',') + eol + lines(fresh, indentAt(last.start)).join(',' + eol) + (tail ? ',' : '') })
+      else {
+        // A comment at the end of the last line stays with that line
+        const end = last.end + (tail?.[0].length ?? 0), note = /^[ \t]*(?:\/\/[^\r\n]*|\/\*[^\r\n]*?\*\/[ \t]*)(?=\r?\n)/.exec(text.slice(end))?.[0].length ?? 0
+        if (note && !tail) puts.push({ from: end, to: end, text: ',' })
+        puts.push({ from: end + note, to: end + note, text: (tail || note ? '' : ',') + eol + lines(fresh, indentAt(last.start)).join(',' + eol) + (tail ? ',' : '') })
+      }
     }
     let stuck = false
     const colors: Tree = new Map()
@@ -265,7 +288,7 @@ export function writeConfig(text: string, next: { color: ConfigColor; value: str
       for (const key of color.path.slice(0, -1)) { if (!at.has(key)) at.set(key, new Map()); at = at.get(key) as Tree }
       at.set(color.path.at(-1)!, value)
     }
-    into(root, new Map([['theme', new Map([['extend', new Map([['colors', colors]])]])]]))
+    into(root, new Map([['theme', new Map([['extend', new Map([[kind, colors]])]])]]))
     if (stuck) return undefined
   }
   return puts.sort((a, b) => b.from - a.from).reduce((out, put) => out.slice(0, put.from) + put.text + out.slice(put.to), text)
@@ -346,5 +369,111 @@ export function configBack(file: { path: string; text: string }, changes: Change
   const lineOf = (color: ConfigColor, value: string) => color.at && !own.length ? file.text.slice(0, color.at.start).split('\n').length : edits.find(edit => edit.after.includes(value))?.line ?? edits[0].line
   return { edits, rows: next.map(({ id, color, value }) => ({ line: lineOf(color, value), variable: color.name, token: id, mode: modes[0] ?? 'Default', now: color.value, after: value })) }
 }
+const ownLists = ['backgroundColor', 'textColor', 'borderColor', 'ringColor', 'ringOffsetColor', 'outlineColor', 'divideColor', 'placeholderColor', 'gradientColorStops', 'textDecorationColor', 'accentColor', 'caretColor', 'boxShadowColor', 'fill', 'stroke']
+/** Why no name can be added to the app's config, in words for the person, and what their own agent can be asked to do about it (approved
+ *  23 Dec, each tried with a real agent). None is safe for a prefix */
+export function configBlocked(configs: { path: string; text: string }[]): { why: string; request?: string } | undefined {
+  const same = ' Keep the app looking the same: build it before and after, and check that the built CSS is the same. If you can’t keep it the same, put everything back and tell me why. Change nothing else.'
+  // A request is pasted into an agent, so a file name in it is only ever a plain one: a repo could write instructions in a name
+  const ordinary = configs.every(config => config.path.length <= 120 && /^[\w@.()[\]/-]+$/.test(config.path)), ask = (request: string) => ordinary ? { request: request + same } : {}
+  if (!configs.length) return { why: 'This app uses Tailwind 3 but has no Tailwind config file, so there is nowhere to add the color names. Nothing was changed.',
+    ...ask('This app uses Tailwind 3 but has no Tailwind config file. Find where its Tailwind settings are now, and move them as they are into tailwind.config.js next to package.json, as one plain object.') }
+  if (configs.length > 1) return { why: 'This app has ' + configs.length + ' Tailwind config files, and Declar can’t tell which one to add the color names to. Nothing was changed.',
+    ...ask('This app has ' + configs.length + ' Tailwind config files: ' + list(configs.map(config => config.path)) + '. Find out which one the app builds with. '
+      + (configs.length === 2 ? 'If nothing uses the other one, delete it. If both are used' : 'If nothing uses the others, delete them. If more than one is used') + ', change nothing and tell me which part uses each.') }
+  const { path, text } = configs[0], read = readConfig(text)
+  // theme.textColor stands in for the colors text classes read, so text-brand would name nothing
+  const theme = objectAt(configObject(text)?.root, 'theme'), own = ownLists.find(name => prop(theme, name))
+  if (own && read?.unknown !== 'file') {
+    const kind = own === 'gradientColorStops' ? 'gradient' : own.replace(/Color$/, '').replace(/[A-Z]/g, c => ' ' + c.toLowerCase())
+    return { why: 'Declar can’t add color names to ' + path + ', because it has a separate list of ' + kind + ' colors (' + own + '), so some classes couldn’t use the new names. Nothing was changed.',
+      ...ask('In ' + path + ', move ' + own + ' from theme to theme.extend, so ' + kind + ' classes can use the app’s other colors too.') }
+  }
+  if (read && prefixed(configObject(text)?.root)) return { why: 'Declar can’t safely add color names to ' + path + ', because it puts a prefix on every class. Nothing was changed.' }
+  // colors: () => ({ … }) types them out in this file, inside a function
+  const made = [prop(configObject(text)?.root, 'theme'), prop(theme, 'colors'), prop(theme, 'extend'), prop(objectAt(theme, 'extend'), 'colors')].some(item => /Function|^Call/.test(returned(dig(item?.value))?.type ?? ''))
+  if (!read || made) return { why: 'Declar can’t add color names to ' + path + ', because code that Declar doesn’t run puts the file together. Nothing was changed.',
+    ...ask('In ' + path + ', code works out some of the settings. Write those settings out as plain values in the same file, so the config is one plain object.') }
+  if (read.unknown === 'file') return { why: 'Declar can’t safely add color names to ' + path + ', because it brings in settings from another file. Nothing was changed.',
+    ...ask(path + ' brings in settings from another file. Write those settings out as plain values in ' + path + ', with no presets or spreads left.') }
+}
+/** An app's Tailwind 3 config as the place new color names go (D118, D124). `sheet`: the stylesheet its variables are in; `code`: the
+ *  app's files; `tokenOf`: a token the system has, with its color */
+export function configHome(file: { path: string; text: string }, sheet: string | undefined, code: { text: string }[], tokenOf: (id: string) => { token: Token; value: unknown } | undefined): ConfigHome {
+  const had = readConfig(file.text)!
+  const set = new Set([...(sheet ?? '').matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]))
+  const wraps = (variable: string, value: string) => new RegExp('^(?:rgb|hsl)a?\\(\\s*var\\(\\s*' + variable + '\\s*\\)\\s*(/\\s*<alpha-value>\\s*)?\\)$').exec(value.trim())
+  // bg-opacity-50 fades a typed color and one with <alpha-value>, and does nothing to rgb(var(--brand))
+  const fades = code.some(f => /(?:bg|text|border|ring|divide|placeholder)-opacity-[\d[]/.test(f.text))
+  return { ...file, variables: [...had.strings.values()].some(value => [...value.matchAll(/var\(\s*(--[\w-]+)/g)].some(m => set.has(m[1]))),
+    // As any key: a font size or a background image called brand would answer to text-brand or bg-brand too
+    has: name => new RegExp('(?<![\\w-])(["\']?)' + name + '\\1\\s*:').test(file.text) || [...had.written.map(color => color.name), ...had.other.keys()].includes(name),
+    classOf: id => {
+      const found = tokenOf(id), place = found && themePath(found.token)
+      if (!found) return undefined
+      if (place) { const color = colorAt(file.text, place); return color && color !== 'unknown' && sameColor(readColor(color.value), found.value) ? classEnd(found.token) : undefined }
+      return [...had.strings].find(([, value]) => { const m = wraps(cssName(id), value); return m && (m[1] || !fades) })?.[0]
+    },
+    add: colors => {
+      const now = writeConfig(file.text, colors.map(({ name, value }) => ({ color: { name, path: [name], value: '' }, value }))), has = now === undefined ? undefined : readConfig(now)
+      // Read back before it is offered: the new names are there, and nothing else differs
+      const seen = (read: Read, but: Set<string>) => JSON.stringify([read.unknown, read.stock, [...read.groups], read.written.filter(c => !but.has(c.name)).map(c => [c.name, c.value]), ...[read.other, read.left, read.strings].map(map => [...map].filter(([name]) => !but.has(name)))])
+      const names = new Set(colors.map(c => c.name))
+      if (now === undefined || !has || seen(has, names) !== seen(had, new Set()) || colors.some(({ name, value }) => (has.written.find(c => c.name === name)?.value ?? has.strings.get(name)) !== value))
+        throw new Error('Declar can’t add ' + list([...names]) + ' to ' + file.path + ' without touching other colors there. Nothing was changed.')
+      return lineEdits(file.text, now)
+    } }
+}
 /** The form the config types its colors in, for one it doesn't have yet: a hex, in the case most of its own have */
 const styleOf = (text: string) => { const typed = (text.match(/#[0-9a-f]{3,8}\b/gi) ?? []).filter(hex => /[a-f]/i.test(hex)), upper = typed.filter(hex => hex === hex.toUpperCase()).length; return upper > typed.length / 2 ? '#FFFFFF' : '#ffffff' }
+
+/** The variable a text size reads. Tailwind 4 writes the dot of a name as an underscore there: text-1.5xl reads --text-1_5xl */
+export const sizeVariable = (name: string) => cssName('text.' + name.replace('.', '_'))
+export const addFontSizes = (file: { path: string; text: string }, names: string[]) => addSteps(file, 'fontSize', names.map(name => ({ name, variable: sizeVariable(name) })))
+/** What the config's own keys hold, in words for the person */
+const holds = { fontSize: 'text sizes', borderWidth: 'border widths', ringWidth: 'ring widths', ringOffsetWidth: 'ring widths', outlineWidth: 'outline widths', borderRadius: 'corners', boxShadow: 'shadows', spacing: 'spacing', lineHeight: 'line heights' }
+export type StepKey = keyof typeof holds
+/** An app's Tailwind 3 config with names added under one key of theme.extend, as line edits. Each reads its variable. Throws, in
+ *  words for the person, where that can't be done without touching anything else */
+export function addSteps(file: { path: string; text: string }, under: StepKey, steps: { name: string; variable: string }[]): LineEdit[] {
+  const names = steps.map(s => s.name), place = '/theme/extend/' + under
+  const cannot = (why: string) => new Error(file.path + why + ' Nothing was changed.')
+  const root = configObject(file.text)?.root, theme = objectAt(root, 'theme'), extend = objectAt(theme, 'extend')
+  // The app's own list stands in for Tailwind's sizes, so what stands between which isn't known here
+  if (prop(theme, under)) throw cannot(' gives ' + holds[under] + ' a list of its own, so Declar can’t tell which names fit.')
+  const own = prop(extend, under), sizes = objectAt(extend, under)
+  if (own && (!sizes || properties(sizes).some(item => item.type !== 'ObjectProperty' || keyOf(item) === undefined))) throw cannot(' brings its ' + holds[under] + ' in from somewhere else, so Declar can’t add names there safely.')
+  const now = writeConfig(file.text, steps.map(({ name, variable }) => ({ color: { name, path: [name], value: '' }, value: 'var(' + variable + ')' })), under)
+  // Read back before it is offered: with the new names taken out again, it is the config it was
+  const plain = (node: unknown, trail: string): unknown => {
+    if (Array.isArray(node)) return node.map(item => plain(item, trail))
+    if (!node || typeof node !== 'object') return node
+    const at = node as Node, key = at.type === 'ObjectProperty' ? keyOf(at) : undefined, here = key === undefined ? trail : trail + '/' + key
+    const out = Object.fromEntries(Object.entries(at).filter(([name]) => !['start', 'end', 'loc', 'extra', 'leadingComments', 'trailingComments', 'innerComments'].includes(name)).map(([name, value]) => [name, plain(value, here)]))
+    if (at.type !== 'ObjectExpression') return out
+    const gone = (item: Node) => trail === place ? names.includes(keyOf(item) ?? '')
+      : (trail === '/theme/extend' && keyOf(item) === under && !own || trail === '/theme' && keyOf(item) === 'extend' && !prop(theme, 'extend') || trail === '' && keyOf(item) === 'theme' && !theme) && !left(dig(item.value), trail + '/' + keyOf(item))
+    return { ...out, properties: properties(at).flatMap(item => gone(item) ? [] : [plain(item, trail)]) }
+  }
+  /** Whether an object the names brought along holds anything else */
+  const left = (object: Node | undefined, trail: string): boolean => object?.type !== 'ObjectExpression' || properties(object).some(item => trail === place ? !names.includes(keyOf(item) ?? '') : left(dig(item.value), trail + '/' + keyOf(item)))
+  const after = now === undefined ? undefined : configObject(now)?.root, added = objectAt(objectAt(objectAt(after, 'theme'), 'extend'), under)
+  if (now === undefined || !root || !after || JSON.stringify(plain(after, '')) !== JSON.stringify(plain(root, '')) || steps.some(({ name, variable }) => (dig(prop(added, name)?.value) as { value?: unknown } | undefined)?.value !== 'var(' + variable + ')')) throw cannot(' is built in a way Declar can’t add names to safely.')
+  return lineEdits(file.text, now)
+}
+/** The names the config adds under a key, with the value where it is typed as one */
+export function configSizes(text: string, key: StepKey = 'fontSize'): { name: string; value: string }[] {
+  const sizes = objectAt(objectAt(objectAt(configObject(text)?.root, 'theme'), 'extend'), key)
+  return sizes ? properties(sizes).flatMap(item => { const name = item.type === 'ObjectProperty' ? keyOf(item) : undefined, value = dig(item.value); return name === undefined ? [] : [{ name, value: value?.type === 'StringLiteral' ? String(value.value) : '' }] }) : []
+}
+/** Every name the config gives under a key, whatever its value is */
+export function configNames(text: string, key: StepKey | 'colors'): Set<string> {
+  if (key === 'colors') { const read = readConfig(text); return new Set(read ? [...read.written.map(color => color.name), ...read.other.keys()] : []) }
+  const theme = objectAt(configObject(text)?.root, 'theme')
+  return new Set([objectAt(theme, key), objectAt(objectAt(theme, 'extend'), key)].flatMap(list => list ? properties(list).flatMap(item => { const name = item.type === 'ObjectProperty' ? keyOf(item) : undefined; return name && name !== 'DEFAULT' ? [name] : [] }) : []))
+}
+/** The config gives a key a list of its own, or adds to it in a way that can't be read: Tailwind's own names can't be counted on */
+export function ownSteps(text: string, key: StepKey) {
+  const theme = objectAt(configObject(text)?.root, 'theme'), extend = objectAt(theme, 'extend'), added = prop(extend, key), sizes = objectAt(extend, key)
+  return !!prop(theme, key) || !!added && (!sizes || properties(sizes).some(item => item.type !== 'ObjectProperty' || keyOf(item) === undefined))
+}

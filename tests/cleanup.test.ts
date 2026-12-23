@@ -1,7 +1,7 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { colorRolesDraft, type Swap } from '../shared/color-roles.ts'
@@ -169,15 +169,26 @@ test('a cleanup drafted before it kept to colors can’t be applied, even when i
   }
   assert.equal(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), page)
 })
-test('a cleanup that only points classes at tokens the system has still waits for its questions, and for the system it was drafted on', () => {
+test('Apply and Undo note the stylesheet to touch where Next’s dev server kept styles; another app gets no note', () => {
+  const noted = (name: string, next: boolean) => {
+    const repo = app(name, { 'app/globals.css': css, 'app/page.tsx': page }); if (next) mkdirSync(join(repo.path, '.next/dev'), { recursive: true })
+    const id = (systemTool(repo, 'make_cleanup', { typed: [typed] }, own) as { id: string }).id, of = (id: string) => store.proposalsOf(repo).find(p => p.id === id)!
+    store.decideProposal(repo, id, 'apply')
+    const back = store.draftRevert(repo, id, 'Declar').id
+    assert.equal(of(back).stylesKept, undefined); store.decideProposal(repo, back, 'apply')
+    assert.equal(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), page)
+    return [of(id).stylesKept, of(back).stylesKept]
+  }
+  assert.deepEqual(noted('styles-kept', true), ['app/globals.css', 'app/globals.css'])
+  assert.deepEqual(noted('no-next', false), [undefined, undefined])
+})
+test('a cleanup that only points classes at tokens the system has asks no questions, and still waits for the system it was drafted on', () => {
   const lime = { type: 'color' as const, value: { colorSpace: 'srgb', components: [155 / 255, 223 / 255, 38 / 255], hex: '#9bdf26' } }
   const repo = app('reuse', { 'app/globals.css': css.replace('--bg: #fff;', '--bg: #fff;\n  --lime: #9bdf26;').replace('--color-bg: var(--bg);', '--color-bg: var(--bg);\n  --color-lime: var(--lime);'), 'app/page.tsx': page })
   const set = (value: unknown) => store.decideProposal(repo, store.draftProposal(repo, { title: 't', rationale: 'r', changes: [{ kind: 'token', id: 'lime', value }] } as never, 'Declar').id, 'apply')
   set(lime)
   const input = { typed: [{ ...typed, name: 'lime' }] }
-  const asks = systemTool(repo, 'make_cleanup', { ...input, questions: [{ value: '#9BDF26', text: 'Is it the brand?' }] }, own) as { id: string }
-  assert.ok(store.workspace(repo).proposals.find(p => p.id === asks.id)!.changes.every(c => c.kind === 'code'))
-  assert.throws(() => store.decideProposal(repo, asks.id, 'apply'), /Answer the questions first/)
+  assert.throws(() => systemTool(repo, 'make_cleanup', { ...input, questions: [{ value: '#9BDF26', text: 'Is it the brand?' }] }, own), /questions/)
   const plain = systemTool(repo, 'make_cleanup', input, own) as { id: string }
   set({ ...lime, value: { colorSpace: 'srgb', components: [1, 0, 0], hex: '#ff0000' } })
   assert.throws(() => store.decideProposal(repo, plain.id, 'apply'), /The system changed since/)
@@ -222,5 +233,53 @@ test('a change is written whole or not at all: a file that can\u2019t be written
   assert.equal(readFileSync(a, 'utf8') + existsSync(fresh), 'afalse')
   store.putCode(new Map<string, string | null>([[fresh, 'n'], [a, 'A'], [b, null]]))
   assert.equal(readFileSync(a, 'utf8') + readFileSync(fresh, 'utf8') + existsSync(b), 'Anfalse')
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('where Next’s dev server has run, a stylesheet changed with other files changes once more a moment later, and ends exact', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'declar-next-'))), sheet = join(dir, 'app.css'), page = join(dir, 'page.tsx'), write = () => store.putCode(new Map([[sheet, 'b{}'], [page, 'new']]))
+  const back = () => { writeFileSync(sheet, 'a{}'); writeFileSync(page, 'old') }, later = () => new Promise(r => setTimeout(r, 1700))
+  back(); mkdirSync(join(dir, '.git')); write()
+  assert.equal(readFileSync(sheet, 'utf8'), 'b{}', 'no such server: written once')
+  back(); mkdirSync(join(dir, '.next/dev'), { recursive: true }); write()
+  assert.equal(readFileSync(sheet, 'utf8'), 'b{}\n'); assert.equal(readFileSync(page, 'utf8'), 'new')
+  await later(); assert.equal(readFileSync(sheet, 'utf8'), 'b{}')
+  back(); write(); writeFileSync(sheet, 'mine'); await later()
+  assert.equal(readFileSync(sheet, 'utf8'), 'mine', 'what the person wrote since stays')
+  back(); assert.throws(() => store.putCode(new Map([[sheet, 'b{}'], [page, 'new']]), () => { throw new Error('no') }), /no/); await later()
+  assert.equal(readFileSync(sheet, 'utf8'), 'a{}'); assert.equal(readFileSync(page, 'utf8'), 'old')
+})
+
+test('that empty line never outlives the next thing Declar does, and never costs anyone an edit', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'declar-settle-'))), path = join(dir, 'app.css'), page = join(dir, 'page.tsx'), first = '/* ä */\na { color: red }\n\n', later = () => new Promise(r => setTimeout(r, 1700))
+  const repo = { id: 'settle', path: dir, name: 'settle' } as Parameters<typeof store.codeEdits>[0]
+  const line = (id: string, at: number, before: string, after: string) => ({ kind: 'code' as const, id, value: { edits: [{ line: at, before, after }] } })
+  const go = [line('app.css', 2, 'a { color: red }', 'a { color: var(--c) }\nb {}'), line('page.tsx', 1, 'old', 'new')], undo = [line('app.css', 2, 'a { color: var(--c) }\nb {}', 'a { color: red }'), line('page.tsx', 1, 'new', 'old')]
+  const put = (changes: typeof go) => store.putCode(store.codeEdits(repo, changes)), now = () => readFileSync(path), start = () => { writeFileSync(path, first); writeFileSync(page, 'old') }
+  mkdirSync(join(dir, '.git')); mkdirSync(join(dir, '.next/dev'), { recursive: true })
+  const applied = Buffer.from(first.replace('a { color: red }', 'a { color: var(--c) }\nb {}')), original = Buffer.from(first)
+  start(); put(go); assert.ok(now().equals(Buffer.concat([applied, Buffer.from('\n')])), 'the line waits')
+  put(undo); await later(); assert.ok(now().equals(original), 'Undo right after Apply: the same bytes')
+  for (let i = 0; i < 3; i++) { put(go); put(undo) }
+  await later(); assert.ok(now().equals(original), 'again and again: the same bytes')
+  // A second Apply, with other files and alone
+  put(go); put([line('app.css', 3, 'b {}', 'c {}'), line('page.tsx', 1, 'new', 'newer')]); await later()
+  assert.ok(now().equals(Buffer.from(applied.toString().replace('b {}', 'c {}'))), 'a second Apply: only its own change')
+  start(); put(go); put([line('app.css', 3, 'b {}', 'c {}')]); assert.ok(now().equals(Buffer.from(applied.toString().replace('b {}', 'c {}'))), 'the stylesheet alone: exact at once')
+  await later(); assert.ok(now().equals(Buffer.from(applied.toString().replace('b {}', 'c {}'))))
+  // Someone else's edit stays, byte for byte, through the wait and through Undo
+  start(); put(go); const theirs = Buffer.from(now().toString().replace('/* ä */', '/* mine */')); writeFileSync(path, theirs)
+  await later(); assert.ok(now().equals(theirs), 'their edit stays')
+  start(); put(go); writeFileSync(path, theirs); put(undo); await later()
+  assert.ok(now().equals(Buffer.from(theirs.toString().replace('a { color: var(--c) }\nb {}', 'a { color: red }'))), 'Undo right after their edit keeps it')
+  // A second change that can't be written puts back the file without the line
+  start(); put(go); assert.throws(() => store.putCode(store.codeEdits(repo, undo), () => { throw new Error('no') }), /no/); await later()
+  assert.ok(now().equals(applied), 'a failed Undo leaves what was applied, exact')
+  // Closing Declar in that moment
+  start(); const script = 'process.env.DECLAR_DATA_DIR=' + JSON.stringify(join(dir, 'data')) + ';const s=await import(' + JSON.stringify(new URL('../server/store.ts', import.meta.url).href) + ');s.putCode(new Map([[' + JSON.stringify(path) + ',"x{}"],[' + JSON.stringify(page) + ',"new"]]));'
+  for (const end of ['process.exit()', 'process.kill(process.pid,"SIGTERM");await new Promise(r=>setTimeout(r,1000))']) {
+    try { execFileSync(process.execPath, ['--input-type=module', '-e', script + end], { stdio: 'pipe' }) } catch { /* a signal's own code */ }
+    assert.equal(readFileSync(path, 'utf8'), 'x{}', 'closed at once: ' + end)
+  }
   rmSync(dir, { recursive: true, force: true })
 })

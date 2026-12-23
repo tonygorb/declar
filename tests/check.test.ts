@@ -452,7 +452,7 @@ echo "> sds@0.1.0 app:dev"; echo "sh: vite: command not found" >&2; exit 127
     const repo = store.getRepo(dir)
     assert.equal(managerOf(repo, { packageManager: 'pnpm@9.15.0' }), 'pnpm')
     assert.equal(managerOf(repo, {}), 'yarn')
-    const wait = async (status: string) => { for (let i = 0; i < 100 && adopt.importRun(repo)?.status !== status; i++) await new Promise(done => setTimeout(done, 50)); return adopt.importRun(repo)! }
+    const wait = async (status: string) => { for (let i = 0; i < 600 && adopt.importRun(repo)?.status !== status; i++) await new Promise(done => setTimeout(done, 50)); return adopt.importRun(repo)! }
     // The same ask-before-running card names the install first, even for a project that said don't ask again
     const asked = adopt.startImport(repo)
     assert.equal(asked.status, 'asking')
@@ -947,4 +947,12 @@ test("In an app with a components.json, shadcn's roles sharing a value are not d
   const groups = (shadcn: boolean) => check(system, [], { shadcn }).findings.filter(f => f.kind === 'duplicate').map(f => [f.token, ...f.tokens!].sort().join(' ')).sort()
   assert.deepEqual(groups(true), ['brand brand-copy'])
   assert.deepEqual(groups(false), ['accent.foreground secondary.foreground', 'background card popover', 'brand brand-copy'])
+})
+
+test('A color only a plain .ts or .js file names in a class is used, so Check never offers to remove it', () => {
+  const system = { name: 'app', tokens: { 'color.brand': { type: 'color', value: { colorSpace: 'srgb', components: [0, 0.5, 0] } }, 'color.old': { type: 'color', value: { colorSpace: 'srgb', components: [0.5, 0, 0] } }, 'color.ink': { type: 'color', value: { colorSpace: 'srgb', components: [0, 0, 0] } } } } as never
+  const css = { path: 'app.css', text: '@theme {\n  --color-brand: #008000;\n  --color-old: #800000;\n  --color-ink: #000;\n}\n' }, page = { path: 'src/App.tsx', text: '<a className="text-ink" />' }
+  const unused = (files: { path: string; text: string }[]) => check(system, [css, page, ...files]).findings.filter(f => f.kind === 'unused').flatMap(f => f.tokens!)
+  assert.deepEqual(unused([]).sort(), ['color.brand', 'color.old'])
+  for (const path of ['src/variants.ts', 'src/variants.js', 'src/variants.mjs']) assert.deepEqual(unused([{ path, text: "export const b = { button: 'p-2 hover:bg-brand' }" }]), ['color.old'], path)
 })

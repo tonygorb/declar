@@ -35,3 +35,16 @@ test('An address named by a dev script that found its port taken is not the app 
     app.stop()
   } finally { other.close() }
 })
+
+// react-scripts 5 says its address only when nothing in the app has a warning (WebpackDevServerUtils.js)
+test('Create React App with warnings is opened on the port it was given', async () => {
+  const path = join(root, 'cra'), dev = { manager: 'npm' as const, script: 'start', command: 'npm run start', line: 'react-scripts start' }
+  mkdirSync(join(path, 'node_modules/.bin'), { recursive: true }); execFileSync('git', ['init', '-q', path])
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ scripts: { start: 'react-scripts start' } }))
+  writeFileSync(join(path, 'node_modules/.bin/react-scripts'), `#!/usr/bin/env node\nrequire('http').createServer((_, res) => { res.setHeader('content-type', 'text/html'); res.end('<p>App</p>') }).listen(process.env.PORT, () => console.log('Compiled with warnings.\\n\\nwebpack compiled with 1 warning'))\n`, { mode: 0o755 })
+  const free = createServer(); await new Promise<void>(done => free.listen(0, '127.0.0.1', done))
+  const port = (free.address() as AddressInfo).port; await new Promise(done => free.close(done))
+  const app = await startApp(getRepo(path), dev, new AbortController().signal, 20000, { PORT: String(port) })
+  assert.equal(app.url, 'http://localhost:' + port)
+  app.stop()
+})

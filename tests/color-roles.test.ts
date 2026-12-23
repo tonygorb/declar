@@ -185,7 +185,7 @@ test('answering a colors change folded into another draft keeps what that draft 
 })
 
 // 22 Dec, on a real shadcn app: @theme inline means nothing to Tailwind 3, so the ten classes a cleanup renamed had no rule at all
-test('an app on Tailwind 3 is never given names its classes can’t read, by Declar or by an outside agent', async () => {
+test('an app on Tailwind 3 with no config to hold them is never given names, by Declar or by an outside agent', async () => {
   const { writesByHand } = await import('../server/standard.ts')
   const make = (name: string, files: Record<string, string>) => {
     const path = join(root, name)
@@ -197,7 +197,7 @@ test('an app on Tailwind 3 is never given names its classes can’t read, by Dec
   }
   const typed = 'export default () => <><i className="bg-[#24A0ED]" /><i className="bg-[#24A0ED]" /><i className="bg-[#24A0ED]" /></>\n'
   const root3 = ':root {\n  --background: 0 0% 100%;\n}\n'
-  const cleanup = { colors: [], typed: [{ value: '#24A0ED', name: 'brand', uses: 'buttons' }], questions: [] }
+  const cleanup = { colors: [], typed: [{ value: '#24A0ED', name: 'brand', uses: 'buttons' }] }
   const three = {
     says: make('three-says', { 'app/globals.css': '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' + root3, 'app/page.tsx': typed }),
     asks: make('three-asks', { 'app/globals.css': '@tailwind utilities;\n' + root3, 'app/page.tsx': typed, 'package.json': '{"devDependencies":{"tailwindcss":"^3.4.17"}}' })
@@ -205,8 +205,8 @@ test('an app on Tailwind 3 is never given names its classes can’t read, by Dec
   for (const repo of Object.values(three)) {
     assert.equal(writesByHand(repo), false)
     for (const context of [{ author: 'Declar' }, { author: 'Codex', origin: { kind: 'agent' as const, agent: 'Codex', calls: [] } }]) {
-      assert.throws(() => systemTool(repo, 'make_cleanup', cleanup, context), context.origin ? /only for Declar’s own agent/ : /This app uses Tailwind 3\./)
-      assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [{ value: 'white', name: 'surface' }], questions: [] }, context), /This app uses Tailwind 3\./)
+      assert.throws(() => systemTool(repo, 'make_cleanup', cleanup, context), context.origin ? /only for Declar’s own agent/ : /This app uses Tailwind 3 but has no Tailwind config file/)
+      assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [{ value: 'white', name: 'surface' }], questions: [] }, context), /This app uses Tailwind 3 but has no Tailwind config file/)
     }
     assert.equal(store.workspace(repo).proposals.length, 0)
     assert.equal(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), typed)
@@ -216,4 +216,164 @@ test('an app on Tailwind 3 is never given names its classes can’t read, by Dec
   assert.equal(writesByHand(four), true)
   systemTool(four, 'make_cleanup', cleanup, { author: 'Declar' })
   assert.equal(store.workspace(four).proposals.length, 1)
+})
+
+type Made = { id: string; roles: number; questions?: number; leftOut?: { value: string; why: string }[]; differentJobs?: number; stillTyped?: object }
+const own = { author: 'Declar', cleanup: true }
+const pageOf = (name: string, text: string) => {
+  const repo = app(name)
+  writeFileSync(join(repo.path, 'app/(dashboard)/page.tsx'), text)
+  return { repo, clean: (colors: object[], typed: object[] = []) => systemTool(repo, 'make_cleanup', { colors, typed }, own) as Made, facts: () => (systemTool(repo, 'read_code_only', { part: 'Color' }, own) as { groups: { values: { key: string; left?: string; examples?: string[] }[] }[] }).groups.flatMap(g => g.values) }
+}
+const lines = (n: number, cls: string, tag = 'p') => ('  <' + tag + ' className="' + cls + '">x</' + tag + '>\n').repeat(n)
+const pageWith = (...body: string[]) => 'export default () => <main>\n' + body.join('') + '</main>\n'
+const orange = { value: 'orange-500', name: 'brand' }
+test('a cleanup names what it can: a hex is the color it stands for, one that can’t be named doesn’t stop the rest, and nothing is asked', () => {
+  const { repo, clean } = pageOf('cleanup-partial', pageWith(lines(3, 'text-orange-500'), lines(2, 'bg-white'), lines(1, 'text-white')))
+  const made = clean([{ value: '#ff6900', name: 'brand' }, { value: '#123456', name: 'navy' }, { value: 'white', name: 'surface' }])
+  assert.deepEqual([made.roles, made.questions, made.differentJobs, made.leftOut!.map(o => o.value)], [1, undefined, 1, ['#123456', 'white']])
+  assert.match(made.leftOut![0].why, /isn’t one of Tailwind’s own colors in this app’s classes\. The ones that can get a name: [\w, -]*orange-500/)
+  assert.match(made.leftOut![1].why, /^white is used for different jobs: fills 2, 1 text\./)
+  store.decideProposal(repo, made.id, 'apply')
+  assert.equal(readFileSync(join(repo.path, 'app/(dashboard)/page.tsx'), 'utf8'), pageWith(lines(3, 'text-brand'), lines(2, 'bg-white'), lines(1, 'text-white')))
+  // A name that doesn't fit is the agent's to change, not a reason to leave the color
+  const other = pageOf('cleanup-names', pageWith(lines(3, 'text-orange-500'), lines(3, 'border-gray-900')))
+  assert.throws(() => other.clean([orange, { value: 'gray-900', name: 'white' }]), /Pick another name/)
+  assert.throws(() => systemTool(other.repo, 'make_color_tokens', { names: [orange], questions: [{ value: 'white', text: 'one or two?' }] }, own), /call make_cleanup, which asks nothing/)
+})
+test('the colors with different jobs are counted from the classes: a placeholder is text, a hover fill is a fill, and one used twice isn’t counted', () => {
+  const { clean, facts } = pageOf('cleanup-jobs', pageWith(lines(2, 'text-gray-900 placeholder-gray-900'), lines(2, 'bg-orange-500 hover:bg-orange-500/90'), lines(2, 'bg-white'), lines(1, 'text-white'), lines(1, 'bg-red-500 text-red-500')))
+  assert.deepEqual(facts().filter(v => v.left).map(v => v.key), ['white'])
+  assert.equal(clean([orange]).differentJobs, 1)
+})
+test('a name has to be true in Light and in Dark: a color that shows in only one of them is left', () => {
+  const pair = (light: string, dark: string) => pageOf('modes-' + light + dark, pageWith(lines(3, 'bg-' + light + ' dark:bg-' + dark)))
+  const dark = pair('white', 'gray-900')
+  assert.match(dark.facts().find(v => v.key === 'gray-900')!.left!, /^gray-900 shows only in Dark/)
+  assert.throws(() => dark.clean([{ value: 'gray-900', name: 'panel' }]), /^Error: gray-900 shows only in Dark where it could be named: Light has another color/)
+  assert.throws(() => pair('orange-500', 'gray-900').clean([orange]), /orange-500 shows only in Light/)
+  // The same as a hex, in a longer variant (tailadmin-next, 23 Dec)
+  const typed = pageOf('modes-typed', pageWith(lines(3, 'before:bg-white dark:before:bg-[#1E2635]')))
+  assert.throws(() => typed.clean([], [{ value: '#1E2635', name: 'panel', uses: 'menus' }]), /#1e2635 shows only in Dark/i)
+  // Shown in both, on one element or on two
+  assert.equal(pair('orange-500', 'orange-500').clean([orange]).roles, 1)
+  assert.equal(pageOf('modes-plain', pageWith(lines(3, 'bg-orange-500'))).clean([orange]).roles, 1)
+})
+test('a name keeps the meaning shadcn gives it: -foreground sits on a fill, and a popover is a fill', () => {
+  const { clean } = pageOf('names-shadcn', pageWith(lines(3, 'text-orange-500')))
+  assert.throws(() => clean([{ value: 'orange-500', name: 'success-foreground' }]), /success-foreground would say it is the text on a success fill, as shadcn uses it\. Pick another name, such as success\./)
+  assert.throws(() => clean([{ value: 'orange-500', name: 'popover' }]), /popover says it is a fill, and orange-500 is used as text 3\. Pick another name/)
+  assert.equal(clean([{ value: 'orange-500', name: 'muted-foreground' }]).roles, 1)
+})
+test('a color that fewer than half of its places can take is left; from half on it is named, and both tools say which places stay typed', () => {
+  const half = (name: string, n: number) => {
+    const made = pageOf(name, pageWith(lines(n, 'text-orange-500')))
+    writeFileSync(join(made.repo.path, 'app/other.tsx'), 'export const B = ({ on }) => <i className={`text-gray-900 ${on ? "text-orange-500" : ""}`} />\n'.repeat(3))
+    execFileSync('git', ['add', '-A'], { cwd: made.repo.path })
+    return made
+  }
+  assert.throws(() => half('half-less', 2).clean([orange]), /^Error: Only 2 of the 5 places that use orange-500 can take a name/)
+  const { repo, clean } = half('half-more', 3), places = [{ value: 'orange-500', places: ['app/other.tsx:1', 'app/other.tsx:2', 'app/other.tsx:3'] }]
+  assert.deepEqual(clean([orange]).stillTyped, places)
+  assert.deepEqual((systemTool(repo, 'make_color_tokens', { names: [orange] }, { author: 'Declar' }) as Made).stillTyped, places)
+})
+test('the agent sees where a color sits: the element, the file and its line', () => {
+  const { facts } = pageOf('examples', pageWith(lines(3, 'mt-2 bg-gray-900 p-4', 'pre')))
+  assert.deepEqual(facts().find(v => v.key === 'gray-900')!.examples, ['app/(dashboard)/page.tsx:2 <pre> <pre className="mt-2 bg-gray-900 p-4">x</pre>'])
+})
+
+const btn = (n: number, cls: string, words = 'Go') => ('  <button className="' + cls + '">' + words + '</button>\n').repeat(n)
+test('the main color is the one the buttons are filled with, or none when that isn’t clear', async () => {
+  const { mainColor } = await import('../server/standard.ts')
+  const uses = (...keys: string[]) => keys.map(key => ({ key, value: '#000', uses: 9 })) as never
+  const main = (text: string, more: { path: string; text: string }[] = []) => mainColor([{ path: 'app/page.tsx', text: pageWith(text) }, ...more], uses('blue-500', 'blue-600', 'red-600', 'pink-500', 'pink-600', 'gray-900', 'blue-100'))
+  // The buttons' blue, not the more used one of the borders; a hover is another color
+  assert.equal(main(btn(3, 'bg-blue-600 hover:bg-red-600') + lines(9, 'border-blue-500')), 'blue-600')
+  assert.equal(main(btn(3, 'bg-gradient-to-r from-pink-500 to-blue-600')), 'pink-500')
+  assert.equal(main('  <Link className="bg-blue-600">Go</Link>\n'.repeat(3)), 'blue-600')
+  // Too few, a tie, only on delete buttons, a gray, a tint, and boxes that aren't clicked
+  assert.equal(main(btn(2, 'bg-blue-600')), undefined)
+  assert.equal(main(btn(4, 'bg-pink-600') + btn(4, 'bg-pink-500')), undefined)
+  assert.equal(main(btn(5, 'bg-red-600', 'Delete')), undefined)
+  assert.equal(main(btn(5, 'bg-gray-900') + btn(5, 'bg-blue-100')), undefined)
+  assert.equal(main(lines(9, 'bg-blue-600')), undefined)
+  // The app's own color leads, whatever it is called; an unused primary doesn't count
+  for (const own of ['primary', 'ark-600', '[#7c3aed]']) assert.equal(main(btn(4, 'bg-blue-600') + btn(4, 'bg-' + own)), undefined)
+  const button = { path: 'components/ui/button.tsx', text: 'const v = { variants: { default: "bg-primary text-white" } }\n' }
+  assert.equal(main(btn(3, 'bg-blue-600'), [button]), 'blue-600')
+  assert.equal(main(btn(3, 'bg-blue-600') + '  <Button>Go</Button>\n'.repeat(3), [button]), undefined)
+})
+test('the main color gets one name for fills, text and lines; a place kept by file and line stays, and it isn’t counted as left', () => {
+  const body = [btn(4, 'bg-orange-500'), lines(2, 'text-orange-500', 'a'), lines(1, 'border-orange-500', 'input'), lines(1, 'bg-orange-500', 'Chart'), lines(2, 'bg-white'), lines(1, 'text-white')]
+  const { repo, clean, facts } = pageOf('main-color', pageWith(...body))
+  const fact = facts().find(v => v.key === 'orange-500') as unknown as { left?: string; main?: true; elsewhere: string[] }
+  assert.deepEqual([fact.left, fact.main, fact.elsewhere.map(p => p.split(' <')[0])], [undefined, true, ['app/(dashboard)/page.tsx:8', 'app/(dashboard)/page.tsx:9']])
+  assert.throws(() => clean([{ value: 'orange-500', name: 'warning' }]), /warning says it is a status, and orange-500 is the app’s main color/)
+  const made = clean([{ value: 'orange-500', name: 'brand', keep: ['app/(dashboard)/page.tsx:9'] }])
+  assert.deepEqual([made.roles, made.differentJobs], [1, 1])
+  store.decideProposal(repo, made.id, 'apply')
+  assert.equal(readFileSync(join(repo.path, 'app/(dashboard)/page.tsx'), 'utf8'), pageWith(...body.map((b, i) => i < 3 ? b.replaceAll('orange-500', 'brand') : b)))
+})
+test('in the main color, a button or a link always gets the name, whatever is kept; a status or a chart beside it can stay', () => {
+  const page = pageWith(btn(3, 'bg-orange-500'), lines(1, 'bg-orange-500', 'Badge'), '  <button className="bg-orange-500"><Icon className="text-orange-500" /></button>\n', lines(1, 'text-orange-500', 'Chart'))
+  const { repo, clean } = pageOf('main-keep', page), file = 'app/(dashboard)/page.tsx'
+  // The whole file kept, a button's line kept, and a place inside a button
+  const made = clean([{ value: 'orange-500', name: 'brand', keep: [file, file + ':2', file + ':6'] }])
+  store.decideProposal(repo, made.id, 'apply')
+  assert.equal(readFileSync(join(repo.path, file), 'utf8'), pageWith(btn(3, 'bg-brand'), lines(1, 'bg-orange-500', 'Badge'), '  <button className="bg-brand"><Icon className="text-brand" /></button>\n', lines(1, 'text-orange-500', 'Chart')))
+})
+test('a name shadcn uses for a background never goes to a text color, nor its -foreground to a fill; primary can be both', () => {
+  const text = pageOf('pairs-text', pageWith(lines(3, 'text-orange-500')))
+  for (const name of ['muted', 'secondary', 'accent', 'card', 'popover', 'sidebar', 'sidebar-accent']) assert.throws(() => text.clean([{ value: 'orange-500', name }]), new RegExp(name + ' says it is a fill, and orange-500 is used as text 3\\. Pick another name'))
+  assert.throws(() => pageOf('pairs-fill', pageWith(lines(3, 'bg-orange-500'))).clean([{ value: 'orange-500', name: 'muted-foreground' }]), /muted-foreground says it is a text color/)
+  assert.equal(pageOf('pairs-muted', pageWith(lines(3, 'bg-orange-500'))).clean([{ value: 'orange-500', name: 'muted' }]).roles, 1)
+  assert.equal(text.clean([{ value: 'orange-500', name: 'primary' }]).roles, 1)
+})
+test('what a cleanup left is counted by reason, from the code, each color once, also when nothing is drafted', async () => {
+  const { leftBy } = await import('../server/standard.ts')
+  const page = pageWith(lines(2, 'bg-white'), lines(1, 'text-white'), lines(3, 'bg-orange-500 dark:bg-gray-900'), lines(3, 'text-red-500'))
+  const { repo, clean } = pageOf('left-by', page)
+  assert.deepEqual(leftBy(repo), { jobs: 1, mode: 2, unnamed: 1 })
+  const made = clean([{ value: 'red-500', name: 'danger' }])
+  const origin = store.workspace(repo).proposals.find(p => p.id === made.id)!.origin as { leftBy?: object; jobs?: number }
+  assert.deepEqual([origin.leftBy, origin.jobs], [{ jobs: 1, mode: 2 }, 1])
+  // All in one mode says which; a class the code looks for by name is a risk; fewer than half of its places
+  assert.deepEqual(leftBy(pageOf('left-dark', pageWith(lines(3, 'dark:text-red-500'))).repo), { mode: 1, all: 'Dark' })
+  const risky = pageOf('left-risky', pageWith(lines(3, 'text-red-500')))
+  writeFileSync(join(risky.repo.path, 'app/find.ts'), 'export const find = () => document.querySelector(".text-red-500")\n'); execFileSync('git', ['add', '-A'], { cwd: risky.repo.path })
+  assert.deepEqual(leftBy(risky.repo), { risky: 1 })
+  const half = pageOf('left-half', pageWith(lines(1, 'text-red-500')))
+  writeFileSync(join(half.repo.path, 'app/c.tsx'), 'export const c = ["text-red-500", "text-red-500"]\n'); execFileSync('git', ['add', '-A'], { cwd: half.repo.path })
+  assert.deepEqual(leftBy(half.repo), { half: 1 })
+})
+test('only a refusal because a color could look different counts as that; a color the agent kept back is left without a clear name', () => {
+  // "bg-white bg-orange-500": white shows, and zest would sort after it and show instead
+  const page = (white: string) => pageWith(lines(3, 'text-red-500'), lines(3, white + 'bg-orange-500'))
+  const left = (name: string, white: string, keepLines: boolean) => {
+    const { repo, clean } = pageOf(name, page(white)), file = 'app/(dashboard)/page.tsx', drawing = 'app/drawing.tsx'
+    writeFileSync(join(repo.path, drawing), pageWith(lines(3, 'text-gray-900'))); execFileSync('git', ['add', '-A'], { cwd: repo.path })
+    const made = clean([{ value: 'red-500', name: 'danger' }, { value: 'gray-900', name: 'sketch', keep: [drawing] }, { value: 'orange-500', name: 'zest', ...(keepLines ? { keep: [5, 6, 7].map(n => file + ':' + n) } : {}) }])
+    assert.deepEqual(made.leftOut!.map(o => o.value), ['gray-900', 'orange-500'])
+    return (store.workspace(repo).proposals.find(p => p.id === made.id)!.origin as { leftBy?: { risky?: number; unnamed?: number } }).leftBy
+  }
+  assert.deepEqual(left('left-kept', '', true), { unnamed: 2 })
+  assert.deepEqual(left('left-beside', 'bg-white ', false), { unnamed: 2, risky: 1 })
+})
+test('a color typed as hex in classes 3 times or more is counted too, by the rules a cleanup names it by', async () => {
+  const { leftBy } = await import('../server/standard.ts')
+  assert.deepEqual(leftBy(pageOf('hex-dark', pageWith(lines(3, 'dark:bg-[#1E2635]'), lines(2, 'text-[#abcdef]'))).repo), { mode: 1, all: 'Dark' })
+  // One of its places is in a class Declar can rename; and a hex that fills and writes is still one brand color
+  const half = pageOf('hex-half', pageWith(lines(1, 'text-[#6A7282]'), lines(2, 'bg-[#9bdf26]'), lines(1, 'text-[#9BDF26]')))
+  writeFileSync(join(half.repo.path, 'app/c.tsx'), 'export const c = ["text-[#6A7282]", "text-[#6a7282]"]\n'); execFileSync('git', ['add', '-A'], { cwd: half.repo.path })
+  assert.deepEqual(leftBy(half.repo), { half: 1, unnamed: 1 })
+  const made = half.clean([], [{ value: '#9BDF26', name: 'brand', uses: 'buttons' }])
+  assert.deepEqual((store.workspace(half.repo).proposals.find(p => p.id === made.id)!.origin as { leftBy?: object }).leftBy, { half: 1 })
+})
+test('a name that points at Tailwind’s own color still holds what its classes write', async () => {
+  const { holdsExact } = await import('../shared/color-roles.ts')
+  const origin = { kind: 'color-roles', roles: [{ name: 'primary', id: 'color.primary', value: 'blue-500', uses: '', classes: 11, css: '#3b82f6' }], questions: [] } as unknown as ColorRoles
+  const of = (value: unknown, id = 'color.primary') => ({ kind: 'token' as const, id, value: { type: 'color' as const, value } }) as never
+  assert.equal(holdsExact({ origin, changes: [of('{color.blue-500}')] }), true)
+  assert.equal(holdsExact({ origin, changes: [of('{color.red-500}')] }), false, 'another color')
+  assert.equal(holdsExact({ origin, changes: [of('{color.blue-500}'), of('{color.red-500}', 'color.blue-500')] }), false, 'the color it points at changes too')
 })

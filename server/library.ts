@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import type { Change, Draft, System } from '../shared/system.ts'
 import { modesOf, validateSystem } from '../shared/system.ts'
+import { placesNamed } from '../shared/color-roles.ts'
 import { versionOf, type ChatMessage, type Provider, type Repo, type Thread } from '../shared/workspace.ts'
 import { dataPath, draftProposal, proposalsOf, readSystem, reviseProposal, updateProposal, saveThread, threads } from './store.ts'
 import { replaceRows, updatePlan } from '../shared/update.ts'
@@ -244,7 +245,11 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
   // Named as the sidebar names it, the system's own name, which can differ from its folder (QA 16 Dec 22:23)
   const name = readSystem(repo).system.name || repo.name
   let text: string
-  if (origin.kind === 'library' && origin.update) {
+  // sc-clean-change-applied: where it landed, and nothing to press; the message with Undo and Publish are on the page
+  const cleanup = origin.kind === 'color-roles' && origin.clean ? origin : undefined
+  if (cleanup) {
+    text = 'Applied in ' + plural(placesNamed(cleanup), 'place') + ', in your app’s own files. Publishing opens a pull request.'
+  } else if (origin.kind === 'library' && origin.update) {
     // An update (sc-library-applied-update): what changed, from the update's own rows, and what stays
     const entry = libraryEntry(origin.id), u = origin.update
     const changed = u.replaces.length - u.skip.length
@@ -260,7 +265,7 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
   }
   const messages: ChatMessage[] = [
     ...(say ? [{ role: 'user' as const, text: say }] : []),
-    { role: 'assistant', text, next: [{ icon: 'git-pull-request', label: 'Publish version ' + versionOf(proposalsOf(repo)), action: 'publish' }, { icon: 'palette', label: 'Open Color', action: 'open:color' }] }
+    { role: 'assistant', text, ...(cleanup ? {} : { next: [{ icon: 'git-pull-request', label: 'Publish version ' + versionOf(proposalsOf(repo)), action: 'publish' }, { icon: 'palette', label: 'Open Color', action: 'open:color' }] }) }
   ]
   saveThread(repo, { ...thread, messages: [...thread.messages.map(message => message.next ? { ...message, next: undefined } : message), ...messages] })
 }

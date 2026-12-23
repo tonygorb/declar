@@ -8,14 +8,15 @@ import { notColor, utility, type Source, type Swap } from '../shared/color-roles
 import { kindOf } from '../shared/standard.ts'
 
 type Node = { type: string; start: number; end: number; [key: string]: unknown }
-type Span = { start: number; end: number; /** Joined to something else on this side, so its first or last class may be half a class */ openStart?: boolean; openEnd?: boolean; /** The branches it is in: two sides of one condition never show together */ sides: string[] }
+export type Span = { start: number; end: number; /** Joined to something else on this side, so its first or last class may be half a class */ openStart?: boolean; openEnd?: boolean; /** The branches it is in: two sides of one condition never show together */ sides: string[] }
 /** The classes one element or one helper call can give. open: others can join them that aren't written here */
-type Group = { spans: Span[]; open: boolean }
+export type Group = { spans: Span[]; open: boolean; /** Classes from elsewhere can reach it through tailwind-merge, which drops the one it knows and keeps a name it doesn't */ mixes?: boolean }
 const helpers = new Set(['cn', 'cx', 'clsx', 'cva', 'tv', 'twMerge', 'twJoin', 'classNames', 'classnames'])
 const classAttribute = /^(class|className|classNames|\w+Class(Name|Names)?)$/
 // An email or a share image is drawn without the app's stylesheet, where the new name lives; a native app has no stylesheet at all
 const apart = /from\s*["'](?:@react-email\/|react-email|next\/og|@vercel\/og|satori|react-native|nativewind)|(?:^|\/)emails?\//
 
+const lineAt = (text: string, at: number) => text.slice(0, at).split('\n').length
 const isNode = (value: unknown): value is Node => !!value && typeof value === 'object' && typeof (value as Node).type === 'string'
 const names = new Set(['StringLiteral', 'NullLiteral', 'BooleanLiteral', 'NumericLiteral'])
 /** The class strings an expression can give, and nothing else in it: not what it compares, calls or looks up */
@@ -51,7 +52,7 @@ function classesIn(node: unknown, out: Group, at: { start?: boolean; end?: boole
   }
 }
 const blank = (m: string) => m.replace(/[^\n]/g, ' ')
-function groupsOf({ path, text }: Source, app: App): Group[] {
+export function groupsOf({ path, text }: Source, app: App): Group[] {
   const out: Group[] = []
   if (apart.test(text) || apart.test(path)) return out
   if (/\.(tsx|jsx)$/.test(path)) {
@@ -70,14 +71,15 @@ function groupsOf({ path, text }: Source, app: App): Group[] {
           const group: Group = { spans: [], open: false }
           classesIn(value, group)
           // A component adds classes of its own, unless it comes from a package or merges the ones it is given
+          group.mixes = group.open || !/^[a-z]/.test(name)
           group.open = /^[a-z]/.test(name) ? group.open && !merged : !app.takes(name) && !(merged && !app.has(name))
-          if (merged || (!/^[a-z]/.test(name) && app.takes(name) && group.spans.length < 2)) for (const span of group.spans) out.push({ spans: [span], open: group.open })
+          if (merged || (!/^[a-z]/.test(name) && app.takes(name) && group.spans.length < 2)) for (const span of group.spans) out.push({ spans: [span], open: group.open, mixes: group.mixes || group.spans.length > 1 })
           else out.push(group)
         }
         return
       }
       if (node.type === 'CallExpression' && helpers.has(String((node.callee as Node).name))) {
-        const group: Group = { spans: [], open: true }
+        const group: Group = { spans: [], open: true, mixes: true }
         classesIn(node, group)
         // Where its classes go isn't known here; with tailwind-merge they are merged there, as shadcn's cn(buttonVariants()) does
         if (app.merges.size) group.open = false
@@ -110,8 +112,10 @@ export function order(a: string, z: string) {
   }
   return Math.sign(a.length - z.length)
 }
-type App = { /** cn and twMerge, when they are tailwind-merge */ merges: Set<string>; has: (component: string) => boolean; /** A component from a package, or one whose file merges the classes it is given */ takes: (component: string) => boolean; /** Every color class the app writes, by group */ all: Map<string, Set<string>> }
-function appOf(sources: Source[]): App {
+/** Tailwind 3's: the plain order of their characters, so gray-100 comes before gray-50 (23 Dec, built with 3.3.6 and 3.4.17) */
+export const order3 = (a: string, z: string) => a < z ? -1 : a > z ? 1 : 0
+export type App = { /** cn and twMerge, when they are tailwind-merge */ merges: Set<string>; has: (component: string) => boolean; /** A component from a package, or one whose file merges the classes it is given */ takes: (component: string) => boolean; /** Every color class the app writes, by group */ all: Map<string, Set<string>> }
+export function appOf(sources: Source[]): App {
   const code = sources.filter(f => /\.(tsx|jsx|ts|js|mjs|vue|svelte|astro)$/.test(f.path)), merges = new Set<string>()
   if (code.some(f => /from\s*["']tailwind-merge["']/.test(f.text))) {
     merges.add('twMerge')
@@ -129,9 +133,9 @@ function appOf(sources: Source[]): App {
 
 /** Points each color class at its name, where that is safe in this app. A color is as the class writes it: orange-500, or
  *  [#9bdf26] in lowercase */
-export function classSwapper(sources: Source[]): Swap {
+export function classSwapper(sources: Source[], sorts = order): Swap {
   const app = appOf(sources), read = new Map<string, Group[]>()
-  return (source, names) => {
+  return (source, names, skip) => {
     const swapped: ReturnType<Swap>['swapped'] = new Map()
     const lower = source.text.toLowerCase()
     if (![...names.keys()].some(value => lower.includes(value))) return { text: source.text, swapped }
@@ -144,13 +148,13 @@ export function classSwapper(sources: Source[]): Swap {
         const c = classOf(m[0]), end = m.index + m[0].length
         // Half a class: the rest of it is worked out when the page runs
         const half = (span.openStart && m.index === 0) || (span.openEnd && end === span.end - span.start)
-        return c ? [{ ...c, start: span.start + m.index, end: span.start + end, sides: span.sides, to: half ? undefined : renamed(c.name) }] : []
+        return c ? [{ ...c, start: span.start + m.index, end: span.start + end, sides: span.sides, to: half || skip?.(c.name.replace(/\/[^/\]]+$/, '').toLowerCase(), lineAt(source.text, span.start + m.index)) ? undefined : renamed(c.name) }] : []
       }))
       const together = (a: string[], b: string[]) => !a.some(x => b.some(y => x !== y && x.split(':')[0] === y.split(':')[0]))
       // The color that shows is the same before and after: each pair that can meet keeps its order
       const keeps = (w: typeof words[number], other: string, now?: string) => {
-        const was = order(w.name, other)
-        return was === 0 || (was === order(w.to!.name, other) && (now === undefined || was === order(w.to!.name, now)))
+        const was = sorts(w.name, other)
+        return was === 0 || (was === sorts(w.to!.name, other) && (now === undefined || was === sorts(w.to!.name, now)))
       }
       const safe = (w: typeof words[number]) => words.every(o => o === w || o.group !== w.group || !together(w.sides, o.sides) || keeps(w, o.name, o.to?.name))
         && (!group.open || [...app.all.get(w.group) ?? []].every(name => keeps(w, name, renamed(name)?.name)))
@@ -159,6 +163,10 @@ export function classSwapper(sources: Source[]): Swap {
         const text = source.text.slice(w.start, w.end), important = text.endsWith('!') ? 1 : 0
         edits.push({ start: w.end - important - w.name.length, end: w.end - important, text: w.to.name })
         const m = /^((?:.*:)?)!?(.+?)!?$/.exec(w.group)!, kind = kindOf(m[2], m[1].split(':')), seen = swapped.get(w.to.value) ?? { classes: 0, kinds: {} }
+        // bg-white dark:bg-[#1E2635]: each shows in one mode only
+        const plain = (group: string) => group.replace(/(^|:)dark:/, '$1'), inDark = plain(w.group) !== w.group
+        if (inDark) seen.dark = (seen.dark ?? 0) + 1
+        else if (words.some(o => o.group !== w.group && plain(o.group) === w.group && together(w.sides, o.sides))) seen.light = (seen.light ?? 0) + 1
         seen.classes++; seen.kinds[kind] = (seen.kinds[kind] ?? 0) + 1
         swapped.set(w.to.value, seen)
       }

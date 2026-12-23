@@ -51,7 +51,7 @@ try {
     await page.goto(url + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(600)
     await page.keyboard.type('Tester'); await page.keyboard.press('Enter')
     await page.locator('.obin .pk:not(:disabled)').first().click({ timeout: 10000 }); await page.waitForTimeout(900)
-    await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1500)
+    await page.getByText('I don’t have an app yet').click({ timeout: 10000 }); await page.waitForTimeout(1500)
     let sent
     if (how === 'typed') {
       await page.locator('.ob textarea, .ob [contenteditable]').first().fill('Calm and warm, with a soft green accent')

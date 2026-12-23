@@ -10,8 +10,8 @@ const root = mkdtempSync(join(tmpdir(), 'declar-check-after-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 const store = await import('../server/store.ts')
 const { startImport, stopImport } = await import('../server/adopt.ts')
-const { checkAfterImport, noteDecision, lastCheck } = await import('../server/check.ts')
-const { checkedLine } = await import('../shared/check-run.ts')
+const { checkAfterImport, noteDecision, lastCheck, runCheck } = await import('../server/check.ts')
+const { checkedLine, checkReply } = await import('../shared/check-run.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
 test('The line names the worst finding in one clause, or says there is nothing to fix', () => {
@@ -38,7 +38,7 @@ test('The line names the worst finding in one clause, or says there is nothing t
   assert.equal(Number(/(\d+) findings/.exec(line)![1]), many.length)
   // Kinds read as words, not ids (design 16 Dec 19:10)
   assert.equal(checkedLine([f('type-scale', 0), f('missing-source', 0), f('missing-source', 1), f('hard-coded', 0)]), 'Checked it: 4 findings: 2 missing source, 1 hard-coded, 1 type scale.')
-  assert.equal(checkedLine([]), 'Checked it: nothing to fix.')
+  assert.equal(checkedLine([]), 'Checked it: nothing to fix in your tokens and stylesheets.')
 })
 
 test('Applying an import from code runs Check and ends the import’s reply with the line, See findings and Publish', () => {
@@ -77,4 +77,42 @@ test('Applied while the screens question is open: Apply closes it, and the summa
   assert.deepEqual(messages.map(m => m.role), ['user', 'assistant', 'assistant'])
   assert.deepEqual(messages[1].proposals, [run.proposal])
   assert.match(messages[2].text, /^Applied, as version 1\.[\s\S]*\n\nChecked it: /)
+})
+
+const css = '@import "tailwindcss";\n:root { --page: #ffffff; --ink: #111111; }\n.a { color: var(--ink); background: var(--page); }\n'
+const appOf = (name: string, page: string, packages = true) => {
+  const path = join(root, name)
+  mkdirSync(path)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name, devDependencies: { tailwindcss: '^4.1.0' } }))
+  writeFileSync(join(path, 'app.css'), css)
+  if (packages) { mkdirSync(join(path, 'node_modules/tailwindcss'), { recursive: true }); writeFileSync(join(path, 'node_modules/tailwindcss/theme.css'), '@theme default {\n  --color-green-500: oklch(72.3% 0.219 149.579);\n  --color-black: #000;\n  --color-white: #fff;\n}\n') }
+  writeFileSync(join(path, 'page.tsx'), 'import "./app.css"\nexport default () => <main>\n' + page + '</main>\n')
+  execFileSync('git', ['add', '-A'], { cwd: path })
+  const repo = store.getRepo(path), run = startImport(repo)
+  stopImport(repo)
+  store.decideProposal(repo, run.proposal!, 'apply')
+  noteDecision(repo, run.proposal!, 'apply')
+  checkAfterImport(repo, run.proposal!)
+  return { repo, said: store.threads(repo).find(thread => thread.id === run.thread)!.messages.at(-1)!.text }
+}
+test('An import with nothing to clean up says so before Check’s line, and never when a color repeats (sc-clean-report-nothing)', () => {
+  const nothing = /\n\nRead quiet\. It has names for 2 colors, and nothing else repeats often enough to need a name\.\n\nChecked it: /
+  assert.match(appOf('quiet', '  <p className="bg-green-500">x</p>\n').said, nothing)
+  // Its packages aren't installed, so what repeats can't be read
+  assert.doesNotMatch(appOf('unread', '  <p className="bg-green-500">x</p>\n'.repeat(10), false).said, /nothing else repeats/)
+  // Black repeats and can't be named, so it isn't nothing
+  assert.doesNotMatch(appOf('loud', '  <p className="border-black">x</p>\n'.repeat(10)).said, /nothing else repeats/)
+})
+test('Check says what it read, and that the app also uses Tailwind’s own colors (sc-check-clean-tailwind)', () => {
+  const clean = { findings: [], clean: [], files: 3, tokens: 2, modes: ['Light', 'Dark'], at: '', seconds: 1, revision: '', version: 1, fixes: {} } as never as import('../shared/check-run.ts').CheckRun
+  assert.deepEqual(checkReply(clean), { role: 'assistant', text: 'No findings in your tokens and stylesheets, in Light and Dark.' })
+  assert.equal(checkReply({ ...clean, modes: ['Light'] }).text, 'No findings in your tokens and stylesheets.')
+  const more = checkReply({ ...clean, palette: { count: 6, top: 'green-500' } })
+  assert.equal(more.text, 'No findings in your tokens and stylesheets, in Light and Dark.\n\nYour app also uses 6 of Tailwind’s own colors, like green-500, that aren’t in your system.')
+  assert.deepEqual(more.next, [{ icon: 'palette', label: 'Open Color', action: 'open:color' }])
+  // Counted in the app: the one named isn't white or black when there is another
+  const { repo } = appOf('uses', '  <p className="bg-green-500 text-black">x</p>\n'.repeat(2) + '  <p className="text-black">x</p>\n')
+  runCheck(repo, { thread: true })
+  assert.ok(store.threads(repo).find(t => t.title === 'Check the system')!.messages.at(-1)!.text.endsWith('\n\nYour app also uses 2 of Tailwind’s own colors, like green-500, that aren’t in your system.'))
 })

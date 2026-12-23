@@ -10,9 +10,12 @@ const title = z.string().trim().min(1).max(120)
 // path, which the no-leading-slash and no-.. rules still guard
 const codePath = z.string().min(1).max(500).regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?!\.declar\/)[\w@.\/ +()[\]-]+$/)
 /** A file marked new holds one edit from nothing, and one marked gone holds one edit to nothing: what the page shows is what happens */
+/** How many lines edits touch: one that puts a block of new lines in at one place counts each of them (23 Dec: "3 lines" for 214) */
+export const linesTouched = (edits: { before: string; after: string }[]) => edits.reduce((sum, edit) => sum + Math.max(1, edit.after.split('\n').length - edit.before.split('\n').length), 0)
 export const wholeFile = (value: { edits: { line: number; before: string; after: string }[]; file?: 'new' | 'gone' }) => !value.file
   || value.edits.length === 1 && value.edits[0].line === 1 && (value.file === 'new' ? value.edits[0].before : value.edits[0].after) === ''
-const codeEdit = z.object({ line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })
+// A whole system's new lines go in at one line of the stylesheet, and undoing them reads them back (a starter system: 5,000 characters)
+const codeEdit = z.object({ line: z.number().int().min(1), before: z.string().max(200000), after: z.string().max(200000) })
 const text = z.string().max(30000)
 export const modeName = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9 _-]*$/)
 
@@ -117,6 +120,8 @@ export type Proposal = Draft & {
   status: 'pending' | 'applied' | 'rejected'
   before: (Change['value'])[]
   appliedRevision?: string
+  /** The stylesheet to add an empty line to if the app starts with its old styles (sc-clean-change-applied, -undone) */
+  stylesKept?: string
   /** An edit to the system file Declar didn't make (agentic validation 17 Dec, fix 2, option A): the file as it was
    *  edited. Declar keeps serving the approved file; Apply makes this the approved file, Reject writes the approved one back. */
   outside?: { raw: string }
@@ -316,8 +321,9 @@ export function keepAliases(system: System, changes: Change[]): Change[] {
   })
 }
 
-export function makeProposal(draftInput: unknown, system: System, base: string, author: string): Proposal {
-  const parsed = proposalInput.parse(draftInput)
+/** waits: a cleanup with no colors to name holds nothing until its check, which writes its names in; it can't be applied before */
+export function makeProposal(draftInput: unknown, system: System, base: string, author: string, waits = false): Proposal {
+  const parsed = (waits ? proposalInput.extend({ changes: z.array(changeSchema).max(3000) }) : proposalInput).parse(draftInput)
   const draft = { ...parsed, changes: keepAliases(system, parsed.changes) }
   applyChanges(system, draft.changes)
   return {
@@ -400,6 +406,29 @@ export function searchSystem(system: System, query: string, kind?: EntryKind) {
   }).filter(result => result.matched > 0)
     .sort((a, b) => Number(b.matched === words.length) - Number(a.matched === words.length) || b.named - a.named || b.matched - a.matched || a.order - b.order)
     .map(result => result.entry)
+}
+
+// ---------- Names before the raw values they were made from (loop on a real app, 23 Dec): a list cut at 30 held only Tailwind's own
+// colors, so an agent wrote gray-400 again where the cleanup had just named it subtle
+const madeForRole = /^Tailwind’s (\S+), named by its role: (.+)\.$/, tailwindsOwn = /^Tailwind’s own (\S+)\.$/
+/** A step on a scale (gray.400, space-4) or one of Tailwind's own: what names are made from. A name that points at another isn't one */
+const isRaw = (id: string, token: Token) => !madeForRole.test(token.description) && !isAlias(token.value) && (tailwindsOwn.test(token.description) || /[.-]\d+$/.test(id))
+/** The same entries, raw values after the rest: each half keeps its order */
+export function namesFirst<T extends { id: string; kind: EntryKind; value: unknown }>(entries: T[]): T[] {
+  const raw = (entry: T) => entry.kind === 'token' && isRaw(entry.id, entry.value as Token)
+  return [...entries.filter(entry => !raw(entry)), ...entries.filter(raw)]
+}
+/** For a raw value a cleanup made names from: which name to use, for the jobs the cleanup recorded. Nothing recorded, nothing said */
+export function useInstead(system: System, id: string): string {
+  const token = system.tokens[id]
+  if (!token || madeForRole.test(token.description)) return ''
+  const own = tailwindsOwn.exec(token.description)?.[1]
+  return Object.entries(system.tokens).flatMap(([name, other]) => {
+    const made = madeForRole.exec(other.description)
+    if (!made || name === id || made[1] !== own && other.value !== '{' + id + '}') return []
+    const jobs = made[2].split(', ').map(use => use.replace(/\b\d+\b/g, '').trim().replace(/\s+/g, ' ').replace(/(fill|line|placeholder)$/, '$1s')).filter(Boolean)
+    return jobs.length ? ['For ' + (jobs.length > 1 ? jobs.slice(0, -1).join(', ') + ' and ' + jobs.at(-1) : jobs[0]) + ', use ' + name + ' instead.'] : []
+  }).join(' ')
 }
 
 export function hexColor(hex: string): z.infer<typeof color> {
@@ -879,7 +908,7 @@ export function sourceParts(token: Token, mode?: string) {
   return Object.fromEntries(parts.map(([part, value]) => [part, String(value)])) as Record<string, string>
 }
 
-function declarations(system: System, mode?: string, every = false) {
+export function declarations(system: System, mode?: string, every = false) {
   // In the source's order where the system keeps one (D072), else by name
   return inOrder(system, Object.entries(system.tokens)).flatMap(([key, token]) => {
     if (mode && !every && !(token.modes && Object.hasOwn(token.modes, mode))) return []
@@ -946,7 +975,7 @@ export function writeDesign(system: System) {
   const groups = [['Colors', ['color', 'gradient']], ['Typography', ['fontFamily', 'fontWeight', 'typography']], ['Layout', ['dimension', 'number']], ['Borders and shadows', ['border', 'strokeStyle', 'shadow']], ['Motion', ['duration', 'cubicBezier', 'transition']]] as const
   const others = modesOf(system).slice(1)
   const tokenSections = groups.map(([heading, types]) => {
-    const lines = Object.entries(system.tokens).filter(([, token]) => (types as readonly string[]).includes(token.type)).map(([key, token]) => '- `' + key + '` — ' + tokenValue(token) + others.filter(mode => token.modes && Object.hasOwn(token.modes, mode)).map(mode => ' (' + mode + ': ' + tokenValue(token, mode) + ')').join('') + (token.description ? '. ' + token.description : ''))
+    const lines = Object.entries(system.tokens).filter(([, token]) => (types as readonly string[]).includes(token.type)).map(([key, token]) => '- `' + key + '` — ' + tokenValue(token) + others.filter(mode => token.modes && Object.hasOwn(token.modes, mode)).map(mode => ' (' + mode + ': ' + tokenValue(token, mode) + ')').join('') + [token.description, useInstead(system, key)].filter(Boolean).map((text, i) => (i ? ' ' : '. ') + text).join(''))
     return lines.length ? '## ' + heading + '\n\n' + lines.join('\n') : ''
   })
   const fields = [

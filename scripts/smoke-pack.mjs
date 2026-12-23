@@ -3,13 +3,15 @@
 // Usage: npm pack, then node scripts/smoke-pack.mjs declarapp-0.1.0.tgz
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url)), pack = resolve(process.argv[2])
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar smoke-'))), home = join(temp, 'home'), app = join(temp, 'your-app')
+// Removed when it passes. It stays after a failure or with DECLAR_KEEP_TEMP=1
+process.on('exit', code => { if (code || process.env.DECLAR_KEEP_TEMP) console.log('Left for a look: ' + temp); else rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) })
 mkdirSync(home); mkdirSync(app)
 const env = { ...process.env, HOME: home, USERPROFILE: home, DECLAR_DATA_DIR: join(temp, 'data') }
 writeFileSync(join(temp, 'package.json'), '{"private":true}')

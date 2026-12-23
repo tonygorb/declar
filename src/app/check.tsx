@@ -16,6 +16,7 @@ import { TokenName } from './areas-parts.tsx'
 import { Icon, RepoTile } from './icons.tsx'
 import { NOT_SET, REMOVED, cssEditCells, plural, version, wroteNote } from './model.ts'
 import { revertedBy, statusOf } from '../../shared/changes.ts'
+import { stylesTip } from './open-rows.tsx'
 import { ago } from './pages.tsx'
 import { WorkStage, type StagePill } from './references.tsx'
 import { areas as areaTitles, href } from './route.ts'
@@ -331,6 +332,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onR
           {open === file && <div className="pfx"><div className="dblk">{diffRows(edits.filter(e => e.file === file), file)}</div></div>}</div> })}
         {finding?.left && <div className="pfw"><div className="pf"><span className="pi"><Icon name="eye-slash" size={14} /></span><b>Left as they are</b><small>{plural(finding.left.count, 'other ' + finding.literal + ' value')}: {finding.left.why}</small></div></div>}
       </div>
+      {stylesTip(proposal, undone || undefined)}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     <FloatBar checks={checks} />

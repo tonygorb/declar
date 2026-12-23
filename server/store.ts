@@ -1,14 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveSecond } from '../shared/second.ts'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { replaceFile, windows } from './platform.ts'
+import { atEnd, replaceFile, windows } from './platform.ts'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
 import { applyChanges, wholeFile, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token } from '../shared/system.ts'
+import { editedLine, stuckLine } from '../shared/color-roles.ts'
 import { starterSystem } from '../shared/starter.ts'
-import { defaultProfile, initialOf, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { defaultProfile, initialOf, noGitLine, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, reverseOne, revertDraft, summaryText } from '../shared/changes.ts'
@@ -18,6 +19,7 @@ import { loadedSheets, pageScheme } from './loaded.ts'
 import { devScripts } from './capture.ts'
 import { fadedTwice, tailwindConfigs, usesTailwind3 } from './tailwind.ts'
 import { configBack, withEdits } from './tailwind-colors.ts'
+import { goneNames, readsNames, usedStill } from './names-gone.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
@@ -25,13 +27,18 @@ const digest = (data: string) => createHash('sha256').update(data).digest('hex')
 /** A system's revision: the same whether git wrote its lines with LF or CRLF */
 const revisionOf = (data: string) => digest(data.replace(/\r\n/g, '\n'))
 const serialize = (data: unknown) => JSON.stringify(data, null, 2) + '\n'
-export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000 }).trim()
+/** Installed packages are never the app's own files. An app without a .gitignore (6 of 69 public ones, 23 Dec) lists all of them,
+ *  past the output Node holds by default: Declar then saw no app at all */
+const ownFiles = (args: string[]) => !args.includes('ls-files') ? args : [...args, ...(args.includes('--') ? [] : ['--']), ':(exclude,glob)**/node_modules/**']
+export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', ownFiles(args), { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, maxBuffer: 64 * 1024 * 1024 }).trim()
 
 export function getRepo(path: string): Repo {
   let root: string
   // A pasted ~/Projects/app is the home folder's, as in a terminal
-  try { root = realpathSync(gitSync(resolve(path.replace(/^~(?=[\\/]|$)/, homedir())), 'rev-parse', '--show-toplevel')) }
-  catch { throw new Error('Choose an existing Git repository folder.') }
+  const folder = resolve(path.replace(/^~(?=[\\/]|$)/, homedir()))
+  try { root = realpathSync(gitSync(folder, 'rev-parse', '--show-toplevel')) }
+  // An app's own folder without Git, such as a downloaded zip: it is the right folder, so the line says the one step missing
+  catch { throw new Error(existsSync(join(folder, 'package.json')) && !existsSync(join(folder, '.git')) ? noGitLine(basename(folder)) : 'Choose an existing Git repository folder.') }
   let branch: string
   try { branch = gitSync(root, 'symbolic-ref', '--quiet', '--short', 'HEAD') }
   catch { branch = 'detached @ ' + gitSync(root, 'rev-parse', '--short', 'HEAD') }
@@ -393,7 +400,9 @@ function configLines(repo: Repo, item: Pick<Proposal, 'changes' | 'before'>, sys
   // A renamed token is the one that left: its color is where it was
   const gone = new Map(item.changes.flatMap((change, i) => { const place = change.kind === 'token' && change.value === null && themePath(item.before[i] as Token); return place ? [[place, item.before[i] as Token] as const] : [] }))
   // A move can bring the app's own colors in and give one another value in the same change: the config still has the old one
-  const moving = (change: Change) => origin?.kind === 'move-in' && change.kind === 'token' && themePath(change.value as Token | null) ? { ...change.value as Token, value: null } as unknown as Token : null
+  // So can a new color this change writes into the config itself, given another value by a follow-up
+  const configs = tailwindConfigs(repo), adds = item.changes.some(change => change.kind === 'code' && change.value && configs.some(config => config.path === change.id))
+  const moving = (change: Change) => (origin?.kind === 'move-in' || adds) && change.kind === 'token' && themePath(change.value as Token | null) ? { ...change.value as Token, value: null } as unknown as Token : null
   const before = item.changes.map((change, i) => item.before[i] ?? (change.kind === 'token' && gone.get(themePath(change.value as Token) ?? '') || moving(change)))
   // A color that follows another token changes with it, and the config holds its value, not the link
   const changes = [...item.changes], ids = new Set(changes.map(change => change.kind === 'token' ? change.id : '')), was = resolver(system, []), will = resolver(system, changes)
@@ -401,13 +410,14 @@ function configLines(repo: Repo, item: Pick<Proposal, 'changes' | 'before'>, sys
   for (const [id, token] of Object.entries(system.tokens)) if (!ids.has(id) && themePath(token) && [undefined, ...modesOf(system)].some(mode => known(was, id, mode) !== known(will, id, mode))) { changes.push({ kind: 'token', id, value: token }); before.push({ ...token, value: null } as unknown as Token) }
   const moved = changes.filter((change, i) => change.kind === 'token' && change.value && themePath(before[i] as Token | null))
   if (!moved.length) return undefined
-  const configs = tailwindConfigs(repo)
   // A system kept apart from its app, or an app on another Tailwind now: no config here holds the color
   if (!configs.length || !usesTailwind3(repo)) return undefined
   if (configs.length > 1) throw new Error('This app has ' + configs.length + ' Tailwind configs, so Declar can’t tell which one holds ' + moved[0].id + '. Nothing was changed.')
   const config = configs[0], own = item.changes.find(change => change.kind === 'code' && change.id === config.path)
   const back = configBack(config, changes, before, modesOf(system).length ? modesOf(system) : ['Default'], will, own?.kind === 'code' ? own.value?.edits : [])
-  return back && { path: config.path, ...back }
+  // A color the config doesn't have yet has no value to list as changed
+  const fresh = new Set(origin?.kind === 'move-in' ? [] : item.changes.flatMap((change, i) => change.kind === 'token' && !item.before[i] && !gone.has(themePath(change.value as Token | null) ?? '') ? [change.id] : []))
+  return back && { path: config.path, ...back, rows: back.rows.filter(row => !fresh.has(row.token)) }
 }
 function stylesheetLines(repo: Repo, item: Proposal, system: System, origin?: Proposal['origin']): Proposal {
   if (item.outside || !item.changes.some(change => change.kind === 'token')) return item
@@ -441,26 +451,51 @@ function stylesheetLines(repo: Repo, item: Proposal, system: System, origin?: Pr
   return { ...item, changes, before, writeBack: kept, rationale: item.rationale.includes(note) ? item.rationale : item.rationale.trimEnd() + ' ' + note }
 }
 
+const waitsForCheck = (origin?: Proposal['origin']) => origin?.kind === 'color-roles' && origin.values?.state === 'ask'
 export function draftProposal(repo: Repo, input: unknown, author: string, base?: string, origin?: Proposal['origin']) {
   return withLock(area(repo, 'system.lock'), () => {
     const source = readSystem(repo)
     // A repo without a system file can take a change too; applying it writes the file (Import from code, first run).
     if (base && source.revision !== base) throw new Error('The system changed in the meantime. Start again from the current version.')
-    const item = { ...withStylesheets(repo, makeProposal(input, source.system, source.revision, author), source.system, origin), ...(origin ? { origin } : {}) }
+    const item = { ...withStylesheets(repo, makeProposal(input, source.system, source.revision, author, waitsForCheck(origin)), source.system, origin), ...(origin ? { origin } : {}) }
     write(area(repo, 'proposals.json'), [item, ...proposals(repo)])
     return item
   })
 }
 
 // A pending change redrawn with new contents (Import from code, once a question is answered): same id, same base.
-export function reviseProposal(repo: Repo, id: string, input: unknown, origin?: Proposal['origin']) {
+/** What a cleanup's check stands for: these changes and no others */
+export const digestOf = (changes: Change[]) => createHash('sha256').update(JSON.stringify(changes)).digest('hex')
+/** What an edit did to a checked cleanup's own lines: the values it names now, and no claim that they stayed the same */
+function edited(item: Proposal): Proposal {
+  const o = item.origin?.kind === 'color-roles' ? item.origin : undefined, valueOf = (changes: Change[]) => new Map(changes.flatMap(c => c.kind === 'token' && c.value ? [[c.id, cssValue(c.value as Token)] as const] : []))
+  if (o?.values?.state !== 'edited') return item
+  const was = valueOf(item.revised?.previous.changes ?? []), is = valueOf(item.changes), moved = o.values.moved || [...is].some(([id, value]) => was.has(id) && was.get(id) !== value)
+  return { ...item, ...(moved ? { rationale: item.rationale.replace('them names, and the values stay the same.', 'them names.') } : {}),
+    origin: { ...o, values: { ...o.values, ...(moved ? { moved: true as const } : {}), names: o.values.names.map(n => n.id && is.has(n.id) ? { ...n, value: is.get(n.id)! } : n) } } }
+}
+/** A checked cleanup whose changes were edited since says so, wherever the edit came from: its proof is for another change */
+function stillChecked(item: Proposal): Proposal {
+  const o = item.origin?.kind === 'color-roles' ? item.origin : undefined
+  if (!o?.values || item.status !== 'pending') return item
+  const { proof: _, stuck, ...values } = o.values, of = o.values.state === 'done' ? o.values.proof?.of : stuck
+  if (o.values.state !== 'done' && !stuck || of === digestOf(item.changes)) return item
+  return { ...item, origin: { ...o, values: { ...values, state: 'edited' } } }
+}
+/** from: the changes this was made from. When the change holds others by now, nothing is written */
+export function reviseProposal(repo: Repo, id: string, input: unknown, origin?: Proposal['origin'], from?: Change[]) {
   return withLock(area(repo, 'system.lock'), () => {
     const list = proposals(repo)
     const index = list.findIndex(item => item.id === id)
     if (index < 0 || list[index].status !== 'pending') throw new Error('This change has already been reviewed.')
+    if (from && digestOf(from) !== digestOf(list[index].changes)) throw new Error('This change was edited meanwhile.')
     const system = readSystem(repo).system
-    const item = withStylesheets(repo, makeProposal(input, system, list[index].base, list[index].author), system, origin ?? list[index].origin)
+    const item = withStylesheets(repo, makeProposal(input, system, list[index].base, list[index].author, waitsForCheck(origin ?? list[index].origin)), system, origin ?? list[index].origin)
     list[index] = { ...item, id: list[index].id, created: list[index].created, base: list[index].base, ...(origin ?? list[index].origin ? { origin: origin ?? list[index].origin } : {}) }
+    const o = list[index].origin
+    // Only the check itself gives the changes it was made from: its proof is for exactly what is written here
+    if (from && o?.kind === 'color-roles' && o.values?.proof) list[index].origin = { ...o, values: { ...o.values, proof: { ...o.values.proof, of: digestOf(list[index].changes) } } }
+    list[index] = stillChecked(list[index])
     write(area(repo, 'proposals.json'), list)
     return list[index]
   })
@@ -473,6 +508,7 @@ export const dataDir = (repo: Repo) => join(dataPath, 'workspaces', repo.id)
 // The files a proposal's code changes edit, with their new text. Throws, before anything is written, when a line no longer
 // reads as it did when the change was drafted, or the path leaves the repo.
 export function codeEdits(repo: Repo, changes: Change[]) {
+  settleStyles()
   /** Each file's new text; null takes it away */
   const out = new Map<string, string | null>()
   for (const change of changes) {
@@ -509,6 +545,29 @@ export function codeEdits(repo: Repo, changes: Change[]) {
   }
   return out
 }
+/** An undo finds its own lines again after someone added or took out others around them, like a menu item an agent put in above. Only when
+ *  there is no doubt which they are: the file holds each text exactly as often as the change wrote it, so none of them is someone
+ *  else's. Anything less stops the undo: a line edited since, or copied */
+function whereNow(repo: Repo, changes: Change[]): Change[] {
+  return changes.map(change => {
+    if (change.kind !== 'code' || !change.value || change.value.file || changes.some(other => other !== change && other.kind === 'code' && other.id === change.id)) return change
+    const path = resolve(repo.path, change.id)
+    if (!path.startsWith(repo.path + sep) || !existsSync(path) || realpathSync(path) !== path) return change
+    const lines = readFileSync(path, 'utf8').split(/\r?\n/), edits = change.value.edits
+    const reads = (text: string[], at: number) => text.every((line, i) => lines[at + i] === line)
+    if (edits.every(edit => reads(edit.before.split('\n'), edit.line - 1))) return change
+    const now = new Map<typeof edits[number], number>()
+    for (const before of new Set(edits.map(edit => edit.before))) {
+      const ours = edits.filter(edit => edit.before === before).sort((a, b) => a.line - b.line), text = before.split('\n')
+      const there = lines.flatMap((_, at) => reads(text, at) ? [at + 1] : [])
+      if (there.length !== ours.length) throw new Error(change.id + ' was edited in the same place since, so undoing this could lose that edit. Nothing was changed. Remove that edit first, then undo.')
+      ours.forEach((edit, i) => now.set(edit, there[i]))
+    }
+    const moved = edits.map(edit => ({ ...edit, line: now.get(edit)! })), order = [...moved].sort((a, b) => a.line - b.line)
+    if (order.some((edit, i) => i > 0 && order[i - 1].line + order[i - 1].before.split('\n').length > edit.line)) throw new Error(change.id + ' was edited in the same place since, so undoing this could lose that edit. Nothing was changed. Remove that edit first, then undo.')
+    return { ...change, value: { ...change.value, edits: moved } }
+  })
+}
 /** A file isn't taken away while the code still uses it: a component made by a change, and used in new places since */
 function stillUsed(repo: Repo, files: Map<string, string | null>) {
   const code = () => gitSync(repo.path, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(file => /\.(?:[cm]?[jt]sx?|mdx?|vue|svelte|astro)$/.test(file)).map(file => join(repo.path, file))
@@ -522,6 +581,20 @@ function stillUsed(repo: Repo, files: Map<string, string | null>) {
       if (imports.test(text) || files.has(path) && drawn?.test(text)) throw new Error(basename(path) + ' uses ' + (names[0] ?? basename(gone)) + ' now, so undoing this would break it. Remove it there first, then undo.')
     }
   }
+}
+class NameInUse extends Error {}
+/** An undo doesn't take away a name the code still uses once it is done: bg-brand in a page written since (server/names-gone.ts) */
+function namesStillUsed(repo: Repo, files: Map<string, string | null>) {
+  const at = (path: string) => path.slice(repo.path.length + 1).split(sep).join('/')
+  const edited = [...files].filter(([path]) => existsSync(path)), before = edited.map(([path]) => ({ path: at(path), text: readFileSync(path, 'utf8') }))
+  const after = [...files].flatMap(([path, text]) => text === null ? [] : [{ path: at(path), text }]), changed = new Set([...files.keys()].map(at))
+  const gone = goneNames(before, after, stylesheets(repo).filter(sheet => !changed.has(sheet.path)), usesTailwind3(repo))
+  if (!gone.names.length && !gone.vars.length) return
+  const list = gitSync(repo.path, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n')
+    .filter(path => readsNames.test(path) && !changed.has(path) && !/(^|\/)(node_modules|dist|build|out|vendor|\.next|\.declar)\//.test(path))
+  const rest = [...new Set(list)].flatMap(path => { try { return [{ path, text: readFileSync(join(repo.path, path), 'utf8') }] } catch { return [] } })
+  const use = usedStill(gone, [...rest, ...after.filter(file => readsNames.test(file.path))])
+  if (use) throw new NameInUse(use.path + ' uses ' + use.name + ' now, so undoing this would break it. Remove it there first, then undo.')
 }
 /** The line above and the line below each code edit, as the file reads now: before the edit while the change is pending or rejected,
  *  after it once applied (the change page's diff, design sc-change). One list per change, one entry per edit, in the edit's order. */
@@ -551,19 +624,37 @@ export function codeContext(repo: Repo, id: string) {
     return change.value.edits.map(edit => found.get(edit) ?? {})
   })
 }
+/** Next's dev server goes on with the old stylesheet when it changes together with many files, even after a restart: the new sizes were
+ *  missing on screen each time (an app we tested on's demo, Next 16.2.4, 23 Dec). Changed once more a moment later, it is read. So everything is written
+ *  at once, the stylesheet with an empty line at its end, and that line goes 1.5 seconds later: stopped in between, the app is whole.
+ *  Only where that server has run: .next/dev is its folder */
+const nextDevRan = (path: string): boolean => { const dir = dirname(path); return dir !== path && (existsSync(join(dir, '.next/dev')) || !existsSync(join(dir, '.git')) && nextDevRan(dir)) }
+/** The stylesheets whose empty line still waits, and what each must end as */
+const waiting = new Map<string, { text: string; timer: NodeJS.Timeout }>()
+/** Takes the empty line off now: on its time, and before Declar reads, writes, publishes or closes, so an Undo right after Apply gives
+ *  back the very same file. A file someone else changed since is theirs: it stays as it is */
+export function settleStyles() {
+  for (const [path, { text, timer }] of waiting) {
+    clearTimeout(timer); waiting.delete(path)
+    try { if (readFileSync(path, 'utf8') === text + '\n') writeFileSync(path, text) } catch { /* gone or locked: the empty line does no harm */ }
+  }
+}
+const again = (path: string, text: string) => { atEnd(settleStyles); waiting.set(path, { text, timer: setTimeout(settleStyles, 1500) }) }
 /** Writes a change's files, all of them or none: when one can't be written, the ones before it go back as they were (23 Dec: a
  *  read-only file left an app half changed). null takes a file away; one that wasn't there is made, never over whatever took its place. `then` is what must hold with them, the system file: when it fails, they go back too */
 export function putCode(files: Map<string, string | null>, then?: () => void) {
-  const done: [string, Buffer | undefined][] = []
+  settleStyles()
+  const done: [string, Buffer | undefined][] = [], twice = new Set(files.size > 1 ? [...files].flatMap(([path, text]) => text !== null && path.endsWith('.css') && existsSync(path) && nextDevRan(path) ? [path] : []) : [])
   try {
     for (const [path, text] of files) {
       const was = existsSync(path) ? readFileSync(path) : undefined
       if (text === null) { rmSync(path); done.push([path, was]); continue }
       if (!was) mkdirSync(dirname(path), { recursive: true })
       // Listed first: a write that stops halfway, as on a full disk, is put back too
-      if (was) { done.push([path, was]); writeFileSync(path, text) } else { writeFileSync(path, text, { flag: 'wx' }); done.push([path, undefined]) }
+      if (was) { done.push([path, was]); writeFileSync(path, twice.has(path) ? text + '\n' : text) } else { writeFileSync(path, text, { flag: 'wx' }); done.push([path, undefined]) }
     }
     then?.()
+    for (const path of twice) again(path, files.get(path)!)
   } catch (error) {
     for (const [path, was] of done.reverse()) try { if (was) { if (!existsSync(path) || !readFileSync(path).equals(was)) writeFileSync(path, was) } else rmSync(path, { force: true }) } catch { /* the reason below says what stopped it */ }
     const { code, path } = error as NodeJS.ErrnoException
@@ -582,6 +673,7 @@ export function updateProposal(repo: Repo, id: string, revise: (item: Proposal) 
     // A revision that redraws the changes and keeps the old record (a contrast fix, a tidy) would leave Revert one short:
     // it can't undo a change it has no record of (journey sims round 2, Kai)
     if (all[index].changes !== was.changes && all[index].before === was.before) all[index] = { ...all[index], before: beforeOf(readSystem(repo).system, all[index].changes) }
+    all[index] = stillChecked(all[index])
     write(area(repo, 'proposals.json'), all)
     return all[index]
   })
@@ -615,6 +707,8 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       // Drafted before the cleanup kept to colors (23 Dec): it could also rewrite buttons, links and text sizes
       if ('copies' in item.origin) throw new Error('This cleanup was drafted by an older version that could also rewrite buttons and links. Reject it, then ask for a new one.')
       if (item.origin.questions.length) throw new Error('Answer the questions first.')
+      if (item.origin.values?.state === 'ask') throw new Error('This hasn’t been checked in your app yet, so it can’t be applied.')
+      if (item.origin.values?.state === 'edited' || stillChecked(item) !== item) throw new Error(item.origin.values?.stuck ? stuckLine : editedLine('Declar'))
       // A token whose value changed since would repaint the classes pointed at it
       assertNoOutsideEdit(repo)
       if (source.revision !== item.base) throw new Error('The system changed since this was drafted. Reject it, then ask for it again.')
@@ -652,8 +746,13 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       if (readSystem(repo).revision !== item.base) throw new Error('The system changed while Declar was applying this. None of your files were changed.')
       const edits = codeEdits(repo, item.changes)
       stillUsed(repo, edits)
+      if (item.revertOf) namesStillUsed(repo, edits)
       putCode(edits, () => writeText(join(repo.path, systemFile), text))
       noteApproved(repo, text)
+      // Next's dev server, off right now, starts with the styles it kept when the stylesheet and other files changed together. Saving
+      // the stylesheet as it is doesn't make it read it again; any change does (measured on 16.2.4)
+      const files = item.changes.flatMap(change => change.kind === 'code' && change.value ? [change.id] : []), sheet = files.length > 1 ? files.find(file => file.endsWith('.css') && nextDevRan(join(repo.path, file))) : undefined
+      if (sheet) item.stylesKept = sheet
       item.status = 'applied'
     }
     write(area(repo, 'proposals.json'), source.proposals)
@@ -786,6 +885,7 @@ export function foldIntoDraft(repo: Repo, draftId: string, newerId: string, keep
       Object.assign(draft, addToDraft(draft, newer, keepTitle))
       draft.changes = syncAddedLines(stylesheets(repo), draft.changes, modesOf(system), new Set(newer.changes.flatMap(change => change.kind === 'token' ? [change.id] : [])), resolver(system, draft.changes))
       Object.assign(draft, configOfBoth(repo, draft, takes, system))
+      Object.assign(draft, edited(stillChecked(draft)))
       write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
       return draft
     }
@@ -795,6 +895,7 @@ export function foldIntoDraft(repo: Repo, draftId: string, newerId: string, keep
     if (!keepTitle && newer.title) draft.title = newer.title
     // The stylesheet lines it writes follow the take too: the page's Now/After table kept the first take's values (test round 6, Nia)
     draft.writeBack = newer.writeBack
+    Object.assign(draft, edited(stillChecked(draft)))
     write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
     return draft
   })
@@ -834,7 +935,8 @@ export function addToDraft(draft: Proposal, newer: Proposal, keepTitle = false):
     if (change.kind === 'code' && next.kind === 'code' && change.value && next.value) {
       const held = new Map(change.value.edits.map(edit => [edit.line, edit])), lines = new Set(next.value.edits.map(edit => edit.line))
       changes.push({ kind: 'code', id: change.id, value: { edits: [...change.value.edits.filter(edit => !lines.has(edit.line)), ...next.value.edits.map(edit => { const was = held.get(edit.line); return was ? mergeLineEdits(was, edit) : edit })].sort((a, b) => a.line - b.line) } })
-    } else changes.push(next)
+    // Where the code holds a color stays known when a follow-up gives only its new value
+    } else changes.push(change.kind === 'token' && next.kind === 'token' && change.value && next.value && themePath(change.value as Token) && !themePath(next.value as Token) ? { ...next, value: { ...next.value as Token, extensions: { ...(next.value as Token).extensions, 'org.declar.code': (change.value as Token).extensions!['org.declar.code'] } } } as Change : next)
     before.push(newer.before[j])
     // A file both takes edit says nothing of its own: its lines follow the tokens and files named around it
     if (change.kind === 'code') return
@@ -873,6 +975,7 @@ export function undoRevision(repo: Repo, id: string) {
     delete item.revised
     write(area(repo, 'proposals.json'), all)
   })
+  const origin = proposals(repo).find(p => p.id === id)?.origin, o = origin?.kind === 'color-roles' ? origin : undefined, waits = o?.values?.state
   // Declar answers in the conversation like any next step (build questions, "Undo revision, and pending signs", 13 Dec 20:25):
   // the revision's reply stays as it was, and a new turn says what happened, with the draft reply's own next steps
   for (const thread of threads(repo)) {
@@ -881,7 +984,9 @@ export function undoRevision(repo: Repo, id: string) {
     for (const message of thread.messages) if (message.next) message.next = undefined
     thread.messages.push({ role: 'user', text: 'Undo revision' }, {
       role: 'assistant', text: 'Undone. The draft is back to before the revision. Still one change, nothing applied.', proposals: [id], at: new Date().toISOString(),
-      next: [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
+      // A cleanup has no look to redo; one whose check doesn't count yet can't be applied
+      next: waits === 'edited' ? [{ icon: 'check', label: 'Check again', action: 'part-check:' + id }] : waits === 'ask' ? [{ icon: 'sparkle', label: 'Review the cleanup', action: 'review:' + id }]
+        : [{ icon: 'check', label: 'Apply', action: 'apply' }, ...(o?.clean ? [] : [{ icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }])]
     })
     saveThread(repo, thread)
   }
@@ -972,7 +1077,8 @@ export function draftRevert(repo: Repo, id: string, author: string, /** Applied 
   // Undone already: nothing left to revert (sc-change-reverted; journey sims round 5, Maya reverted one change twice)
   if (proposals(repo).some(p => p.revertOf === id && p.status === 'applied')) throw new Error('This change was already reverted.')
   let draft: Proposal
-  try { const back = revertDraft(item); stillUsed(repo, codeEdits(repo, back.changes as Change[])); draft = draftProposal(repo, back, author) } catch (error) {
+  try { const draftBack = revertDraft(item), back = { ...draftBack, changes: whereNow(repo, draftBack.changes as Change[]) }; const edits = codeEdits(repo, back.changes); stillUsed(repo, edits); namesStillUsed(repo, edits); draft = draftProposal(repo, back, author) } catch (error) {
+    if (error instanceof NameInUse) throw error
     // A later change that touched the same place comes first; saying which one is the way out (test round 9, Kai: Revert did nothing)
     const touched = new Set(item.changes.map(change => change.kind + ':' + change.id)), at = (p: Proposal) => p.decided ?? p.created
     const later = proposals(repo).filter(p => p.status === 'applied' && p.id !== id && at(p) > at(item) && !proposals(repo).some(r => r.revertOf === p.id && r.status === 'applied') && !p.revertOf && p.changes.some(change => touched.has(change.kind + ':' + change.id)))

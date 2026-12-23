@@ -4,7 +4,9 @@
 //   The stand-ins (tests/fixtures/bin) are what a test adds in front.
 // - HOME is a scratch folder (a test may point it at its own scratch folder).
 // - DECLAR_OPEN_LOG is set, so Declar writes the pages it would open to a file and never opens Terminal or a browser.
-import { accessSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, statSync, symlinkSync } from 'node:fs'
+// - The temporary folder is one inside that scratch folder, so everything a run makes there goes with it. The process that
+//   made the scratch folder removes it when it passes. It stays after a failure or with DECLAR_KEEP_TEMP=1, and its path is printed.
+import { accessSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
@@ -16,8 +18,12 @@ const windows = process.platform === 'win32', endings = windows ? ['.exe', '.cmd
 /** The tool a folder of PATH would run, if any */
 const inFolder = (dir, tool) => endings.map(ending => join(dir, tool + ending)).find(file => { try { accessSync(file, constants.X_OK); return statSync(file).isFile() } catch { return false } })
 
+/** The scratch folder, in the process that made it. One that inherited it leaves it alone */
+let made
 if (!process.env.DECLAR_SAFE_ENV) {
-  const scratch = mkdtempSync(join(tmpdir(), 'declar-safe-'))
+  const scratch = made = mkdtempSync(join(tmpdir(), 'declar-safe-'))
+  // A short name: a socket's path can hold about 100 characters
+  const temp = join(scratch, 't'); mkdirSync(temp)
   const nodeBin = join(scratch, 'node-bin')
   mkdirSync(nodeBin)
   // Windows makes links only for admins
@@ -30,6 +36,8 @@ if (!process.env.DECLAR_SAFE_ENV) {
   if (windows) process.env.USERPROFILE = process.env.HOME
   process.env.DECLAR_OPEN_LOG = join(scratch, 'opened.txt')
   process.env.DECLAR_SAFE_ENV = scratch
+  process.env.TMPDIR = temp
+  if (windows) process.env.TEMP = process.env.TMP = temp
   assertStandIns(process.env.PATH, [])
 }
 
@@ -61,3 +69,9 @@ if (!globalThis.__declarChildren) {
   process.on('exit', stop)
   for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) process.once(signal, () => { stop(); process.exit(code) })
 }
+
+// After the handler above, so nothing it started still writes there. Only the folder this process made
+if (made) process.on('exit', code => {
+  if (code || process.env.DECLAR_KEEP_TEMP) return console.log('Left for a look: ' + made)
+  try { rmSync(made, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch (error) { console.log('Couldn\u2019t remove ' + made + ': ' + error.message) }
+})

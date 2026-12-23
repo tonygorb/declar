@@ -3,23 +3,33 @@
 import type { PartOrigin } from '../../shared/part-change.ts'
 import type { Proposal } from '../../shared/system.ts'
 import { plural } from './model.ts'
+import type { TypedValues } from '../../shared/color-roles.ts'
 
 export const partOf = (proposal?: Pick<Proposal, 'origin'>) => proposal?.origin?.kind === 'part' ? proposal.origin : undefined
 /** The person's answer to its question, or their OK to check it in a copy of the app; sent as a message of theirs */
-export type PartAnswer = 'same' | 'separate' | 'check' | /** and don't ask again for this project */ 'always' | 'later'
-export const partAnswers: Record<PartAnswer, string> = { same: 'Same thing', separate: 'Keep separate', check: 'Run them', always: 'Run them', later: 'Not now' }
+/** A cleanup's typed values wait for the same OK as a component does (value-turn.ts) */
+export const valuesOf = (proposal?: Pick<Proposal, 'origin'>): TypedValues | undefined => proposal?.origin?.kind === 'color-roles' ? proposal.origin.values : undefined
+export const valuesAsk = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && valuesOf(proposal)?.state === 'ask' && proposal.origin?.kind === 'color-roles' && !proposal.origin.questions.length
+/** Checked, then edited: it can't be applied before it is checked again (sc-clean-change-edited) */
+export const valuesEdited = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && valuesOf(proposal)?.state === 'edited'
+/** Nothing but Reject is left (sc-clean-change-edited-stuck) */
+export const valuesStuck = (proposal?: Pick<Proposal, 'origin' | 'status'>) => valuesEdited(proposal) && !!valuesOf(proposal)?.stuck
+export type PartAnswer = 'same' | 'separate' | 'check' | /** and don't ask again for this project */ 'always' | 'later' | /** Opens a cleanup whose values need the check first */ 'review'
+export const partAnswers: Record<PartAnswer, string> = { same: 'Same thing', separate: 'Keep separate', check: 'Run them', always: 'Run them', later: 'Not now', review: 'Review the cleanup' }
 /** A next step that answers a component cleanup's change: part-same:<id>, part-separate:<id>, part-check:<id> */
 export const partStep = (action: string) => { const found = /^part-(same|separate|check):(.+)$/.exec(action); return found ? { answer: found[1] as PartAnswer, id: found[2] } : undefined }
 export const partQuestion = 'Are these the same thing?'
-export const partExplains = 'They look the same, but they don’t do the same thing. If they’re one thing, I’ll make them one component, and each keeps what it does now. If you’re not sure, keep them separate: nothing changes.'
+/** Before the question: what the places have in common, and how many there are of each kind */
+export const partIntro = (part: PartOrigin) => part.question?.about ?? 'They look the same, but they don’t do the same thing.'
+export const partExplains = (part: PartOrigin) => 'If they are, I’ll make one component for all ' + part.places.length + '. If you’re not sure, keep them separate: nothing changes.'
 /** The question is still open: the change waits for Same thing or Keep separate */
 export const partAsks = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && !!partOf(proposal)?.question
 
 /** Declar asks before it runs the app (D031): the card that names the commands is open */
-export const partRuns = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' ? partOf(proposal)?.runs : undefined
+export const partRuns = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status !== 'pending' ? undefined : valuesAsk(proposal) ? valuesOf(proposal)!.asked && valuesOf(proposal)!.runs || undefined : partOf(proposal)?.runs
 
 /** What it says it will run, on the card and on the change's own page */
-export const runsLine = (runs: string) => 'To check that nothing breaks, I’ll run ' + runs + ' in a temporary copy. Your own files don’t change, and ' + (runs.includes(' and ') ? 'both stop' : 'it stops') + ' when I’m done.'
+export const runsLine = (runs: string, values = false) => 'To check that ' + (values ? 'your pages still look the same' : 'nothing breaks') + ', I’ll run ' + runs + ' in a temporary copy. Your own files don’t change, and ' + (runs.includes(' and ') ? 'both stop' : 'it stops') + ' when I’m done.'
 
 /** Nothing left to ask, and not checked in the app yet: it can't be applied until it is */
 export const partUnchecked = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && !!partOf(proposal) && !partOf(proposal)!.question && !partOf(proposal)!.proof
@@ -48,18 +58,29 @@ export const undoneLine = (files: number, published: boolean) => (files === 1 ? 
 /** The places that showed on no page Declar opened, so how they look wasn't compared: "components/SignIn.tsx:12" */
 export const unseenPlaces = (part: PartOrigin) => part.proof ? part.places.filter((_, i) => !part.proof!.seen.includes(i + 1)).map(p => p.file + ':' + p.line) : []
 
-/** What was checked: a row for each thing that was, then always one for what wasn't, naming the places that never showed */
-export function checkedRows(part: PartOrigin): { name: string; what: string; result?: string; /** Not a check that passed */ missed?: true; places?: string[] }[] {
-  const proof = part.proof
-  if (!proof) return []
-  const pages = proof.pages.length, seen = new Set(proof.seen).size, places = unseenPlaces(part), opened = 'the ' + plural(pages, 'page') + ' I opened'
-  return [
-    { name: 'Works the same', what: 'clicks, links, labels and conditions', result: proof.places + ' of ' + part.places.length },
-    ...(proof.built ? [{ name: 'Your app builds', what: 'with its own build command', result: 'Yes' }]
-      : proof.typed ? [{ name: 'Your types check', what: 'nothing new is wrong', result: 'Yes' }] : []),
-    ...(!pages ? [] : seen ? [{ name: 'Looks the same', what: 'the places that showed on ' + opened + (proof.modes.length ? ', in ' + and(proof.modes) : ''), result: seen + ' of ' + proof.places }]
-      : [{ name: 'Looks the same', what: 'none of them showed on ' + opened, result: 'Not checked', missed: true as const }]),
-    { name: 'Not checked', missed: true, places, what: [...(!places.length ? [] : pages ? [plural(places.length, 'place') + ' that didn’t show on ' + (pages === 1 ? 'that page' : 'those pages')] : ['how ' + plural(places.length, 'place') + (places.length === 1 ? ' looks' : ' look')]), ...(proof.built ? [] : ['its build']), 'hover'].join(', ') + ', and other browsers' }]
+/** What was checked, and what wasn't, as rows that open (sc-clean-group-run, -change, -lines) */
+export function partRows(part: PartOrigin, runs?: string): { key: string; icon: 'check' | 'eye-slash'; title: string; sub: string; says?: string[]; list?: string[]; open?: true }[] {
+  const proof = part.proof, all = part.places.length
+  if (!proof) return [{ key: 'check', icon: 'eye-slash', title: 'Not checked yet', sub: 'I’d like to run a copy of your app first', says: runs ? [runsLine(runs)] : [], open: true }]
+  const pages = proof.pages.length, seen = new Set(proof.seen).size, places = unseenPlaces(part), modes = proof.modes.length ? ', in ' + and(proof.modes) : ''
+  return [{ key: 'check', icon: 'check', title: 'Your app works the same', sub: (proof.built ? 'It builds, and clicks' : proof.typed ? 'Your types check, and clicks' : 'Clicks') + ', links, labels and conditions are the same',
+    says: [(proof.built ? 'I built a copy of your app with its own build command. ' : proof.typed ? 'I checked the types in a copy of your app: nothing new is wrong. ' : '') + 'Clicks, links, labels and conditions are the same in ' + (proof.places === all ? 'all ' + all : proof.places + ' of the ' + all) + ' places.',
+      !pages ? 'I haven’t compared how it looks on a page.' : seen === proof.places ? (seen === 1 ? 'Its place' : 'All ' + seen + ' places') + ' showed on the ' + plural(pages, 'page') + ' I compared' + modes + '. ' + (seen === 1 ? 'It looks' : 'They look') + ' the same.'
+        : (seen || 'None') + ' of the ' + proof.places + ' places showed on the ' + plural(pages, 'page') + ' I compared' + modes + '.' + (seen ? seen === 1 ? ' It looks the same.' : ' They look the same.' : ''),
+      'Not checked: ' + (proof.built ? '' : 'its build, ') + 'hover, and other browsers.'] },
+    ...(places.length ? [{ key: 'unseen', icon: 'eye-slash' as const, title: plural(places.length, 'place') + ' not compared', sub: (places.length === 1 ? 'It' : 'They') + ' didn’t show on ' + (pages ? 'the pages I opened' : 'a page I could compare'), list: places }] : [])]
+}
+/** "4 files change · One new, 3 use it", and each file with its places; undone, the same files put back */
+export function partFilesRow(part: PartOrigin, files: { id: string; made: boolean }[], state?: 'applied' | 'undone') {
+  const places = new Map(partFiles(part.places).map(f => [f.file, f.lines.length])), names = shortNames([...places.keys()]), made = files.filter(f => f.made), use = files.length - made.length
+  return { key: 'files', icon: 'file-code', title: plural(files.length, 'file') + (state === 'undone' ? ' put back' : state ? ' changed' : files.length === 1 ? ' changes' : ' change'),
+    sub: state === 'undone' ? 'Each place has its own copy again' : (made.length ? (made.length === 1 ? 'One' : made.length) + ' new, ' : '') + use + (use === 1 ? ' uses it' : ' use it'),
+    list: files.map(f => f.made ? f.id + (state === 'undone' ? ', removed' : ', new') : (names.get(f.id) ?? f.id) + (places.has(f.id) ? ', ' + plural(places.get(f.id)!, 'place') : '')) }
+}
+/** "8 places in 8 files · Where these names are": every file by its shortest clear name, with its lines */
+export function partWhereRow(part: PartOrigin) {
+  const files = partFiles(part.places), names = shortNames(files.map(f => f.file))
+  return { key: 'where', icon: 'file-code', title: placesLine(part), sub: 'Where they are', list: files.map(f => names.get(f.file) + ', ' + linesLine(f.lines)) }
 }
 
 /** A file by its name, with as much of its folder as tells it from the others. A page.tsx or an index.tsx says nothing alone */
@@ -73,8 +94,10 @@ export function shortNames(paths: string[]) {
 }
 
 type Picture = NonNullable<PartOrigin['proof']>['pictures'][number]
+/** The picture on the new component's card: in Dark the app's own Dark, or the one there is */
+export const cardPicture = (shot: Picture, dark: boolean) => dark && shot.dark || shot.after || shot.before
 /** One tile per kind: its look's picture when there is one, else the words one of its copies shows */
-export function kindTiles(part: PartOrigin): { what: string; places: number; does: string; picture?: Picture; says: string }[] {
+export function kindTiles(part: PartOrigin): { what: string; places: number; does: string; picture?: Picture; says: string; example?: string }[] {
   const kinds = part.question?.kinds ?? [], pictures = part.proof?.pictures ?? []
   // Words the code works out as it runs ({error}) aren't the ones on the screen
   const said = (places: PartOrigin['places']) => places.map(p => p.says.trim()).filter(s => s && !s.includes('{'))

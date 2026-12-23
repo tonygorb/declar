@@ -23,8 +23,15 @@ const scripts = named.length
 function signalGroup(pid, signal) { try { process.kill(-pid, signal) } catch { /* nothing left */ } }
 const groupAlive = pid => { try { process.kill(-pid, 0); return true } catch { return false } }
 
-let current
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { if (current) signalGroup(current, 'SIGKILL'); process.exit(1) })
+let current, stopping = false
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, async () => {
+  if (!current) process.exit(1)
+  const pid = current; stopping = true
+  // Asked first: the browser runs in a group of its own, and only the script can close it
+  signalGroup(pid, 'SIGTERM')
+  for (let i = 0; i < 30 && groupAlive(pid); i++) await new Promise(done => setTimeout(done, 100))
+  signalGroup(pid, 'SIGKILL'); process.exit(1)
+})
 
 let failed = 0
 for (const script of scripts) {
@@ -39,6 +46,7 @@ for (const script of scripts) {
   signalGroup(child.pid, 'SIGTERM')
   for (let i = 0; i < 20 && groupAlive(child.pid); i++) await new Promise(done => setTimeout(done, 100))
   signalGroup(child.pid, 'SIGKILL')
+  if (stopping) break
   current = undefined
   const seconds = Math.round((Date.now() - started) / 1000)
   const name = script.startsWith(here) ? 'scripts/' + script.slice(here.length) : script
@@ -46,4 +54,4 @@ for (const script of scripts) {
   else if (code) { failed++; console.log('FAILED (exit ' + code + ', ' + seconds + 's): ' + name) }
   else console.log('PASSED (exit 0, ' + seconds + 's): ' + name)
 }
-process.exit(failed ? 1 : 0)
+process.exit(failed || stopping ? 1 : 0)

@@ -6,13 +6,15 @@
 // whose name the code writes another way needs the agent, and never ships without every edit.
 import { classEnd, cssName, modesOf } from '../shared/system.ts'
 import { mergeLineEdits, syncAddedLines, withoutEdit, writeBack } from '../shared/css-writeback.ts'
+import { addTokens } from '../shared/css-add.ts'
 import { keepsName, lookOf, renameEdits, pairUp, unpair, mergeChanges, type Pick, type PickedPair } from '../shared/merge.ts'
 import type { Change, Proposal, System } from '../shared/system.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
-import { codeSystem, written } from './adopt.ts'
+import { codeSystem, sources, written } from './adopt.ts'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { librarySystem } from './library.ts'
+import { stylesheetOf } from './standard.ts'
 import { connections, compose } from './composer.ts'
 import { addToDraft, draftProposal, updateProposal, threads, getRepo, getSettings, proposalsOf, readSystem, resolver, reviseProposal, saveThread } from './store.ts'
 
@@ -80,6 +82,15 @@ function draftOf(app: Repo, incoming: System, origin: MoveOrigin, appName: strin
       if (at >= 0) changes[at] = next; else changes.push(next)
     }
   }
+  // The person's own system comes in whole: what the app didn't have gets its lines in the stylesheet too, Dark included. Only in the
+  // system file, 48 of 50 new tokens were names the app and its agent couldn't use (23 Dec). A Library system can hold hundreds, so it stays there
+  if ('path' in origin.source && origin.added.length) {
+    const code = sources(app), sheet = stylesheetOf(app, code), at = changes.findIndex(item => item.kind === 'code' && item.id === sheet?.path), has = changes[at]
+    const tokens = { ...base.system.tokens }
+    for (const change of drafted) if (change.kind === 'token') { if (change.value) tokens[change.id] = change.value; else delete tokens[change.id] }
+    const next = sheet && addTokens(sheet, has?.kind === 'code' && has.value ? has.value.edits : [], { ...base.system, modes, tokens }, origin.added, code)
+    if (sheet && next?.length) { const change: Change = { kind: 'code', id: sheet.path, value: { edits: next } }; if (at >= 0) changes[at] = change; else changes.push(change) }
+  }
   const kept = origin.pairs.filter(pair => pair.pick === 'keep').length
   return {
     title: ('library' in origin.source ? 'Duplicate ' : 'Move ') + origin.from + ' into ' + appName,
@@ -107,7 +118,7 @@ export function draftMoveIn(app: Repo, incoming: System, from: string, source: M
   const count = Object.keys(base.system.tokens).length
   thread.messages = [{ role: 'assistant', proposals: [proposal.id], text: app.name + ' already has ' + plural(count, 'token') + '. '
     // As the frame's reply words it (sc-move-in-change, rev 1046)
-    + (origin.pairs.length ? origin.pairs.length + (origin.pairs.length === 1 ? ' does' : ' do') + ' the same job as ' + from + '’s; each keeps ' + app.name + '’s name until you pick. ' : '')
+    + (origin.pairs.length ? origin.pairs.length + (origin.pairs.length === 1 ? ' does' : ' do') + ' the same job as ' + from + '’s; each keeps ' + app.name + '’s name and value until you pick. ' : '')
     + (origin.added.length ? origin.added.length + ' of ' + from + '’s ' + (origin.added.length === 1 ? 'is' : 'are') + ' new to ' + app.name + ' and ' + (origin.added.length === 1 ? 'gets' : 'get') + ' added.' : 'Nothing of ' + from + '’s is new to ' + app.name + '.') }]
   saveThread(app, thread)
   return proposal

@@ -6,9 +6,10 @@ import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, systemAt, type Row, type Stage } from '../../shared/changes.ts'
-import type { Change, Proposal, Token } from '../../shared/system.ts'
-import { blocksOf, holdsExact, listed, utility, type ColorRoles } from '../../shared/color-roles.ts'
+import { linesTouched, type Change, type Proposal, type Token } from '../../shared/system.ts'
+import { blocksOf, holdsExact, configPlaces, editedLine, stuckLine, listed, typedKinds, utility, type ColorRoles, type TypedKind, type TypedName } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
+import { leftLine, restLines, restOf } from '../../shared/left-colors.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import type { System } from '../../shared/system.ts'
 import { request } from '../api.ts'
@@ -17,8 +18,9 @@ import { nearby, type Around } from './diff-lines.ts'
 import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, writesNote, wroteNote } from './model.ts'
+import { stylesTip } from './open-rows.tsx'
 import { ago } from './pages.tsx'
-import { partOf, placesLine } from './part-words.ts'
+import { partOf, placesLine, runsLine, valuesAsk, valuesEdited, valuesOf, valuesStuck } from './part-words.ts'
 import { href } from './route.ts'
 import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
 import { ModePick, copy } from './areas-parts.tsx'
@@ -216,7 +218,7 @@ export function scaleOf(proposal: Proposal): Scale | undefined {
   const tokens = proposal.changes.filter(c => c.kind === 'token' && c.value).map(c => [c.id, c.value as Token] as [string, Token])
   const code = proposal.changes.filter(c => c.kind === 'code' && c.value)
   if (!tokens.length || !code.length || !tokens.every(([key, token]) => areaOf(key, token) === 'typography')) return undefined
-  return { tokens, files: code.length, lines: code.reduce((n, c) => n + (c.value as { edits: unknown[] }).edits.length, 0) }
+  return { tokens, files: code.length, lines: code.reduce((n, c) => n + linesTouched((c.value as { edits: { before: string; after: string }[] }).edits), 0) }
 }
 const dim = (token: Token) => { const v = token.value as unknown; return v && typeof v === 'object' && 'value' in v ? (v as { value: number; unit?: string }).value + ((v as { unit?: string }).unit ?? '') : String(v) }
 /** "24 tokens, 318 lines" */
@@ -279,7 +281,9 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const sw = (css?: string) => <span className="sw" style={{ background: css }} />
   const code = proposal.changes.filter(c => c.kind === 'code')
   // A change that only points classes at tokens the stylesheet has edits no stylesheet
-  const sheet = /\.(css|scss|sass|less|pcss)$/.test(code[0]?.id ?? '') ? code[0] : undefined, files = code.filter(c => c !== sheet)
+  const sheet = /\.(css|scss|sass|less|pcss)$/.test(code[0]?.id ?? '') ? code[0] : undefined
+  // On Tailwind 3 the names go in the app's config
+  const config = code.find(c => c.id === o.config), files = code.filter(c => c !== sheet && c !== config)
   const lines = sheet?.kind === 'code' && sheet.value ? sheet.value.edits.reduce((n, e) => n + e.after.split('\n').length - e.before.split('\n').length, 0) : 0
   const classes = o.roles.reduce((n, r) => n + r.classes, 0) + (o.merged ?? []).reduce((n, m) => n + m.classes, 0)
   // Every class that reads the new token: its own color's, and the ones merged into it
@@ -290,12 +294,8 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const version = applied ? versionOf(tracked, proposal.id) : (tracked.filter(p => p.status === 'applied' && p.base !== 'empty').length + 2)
   const held = useMemo(() => { try { return workspace && systemAt(workspace.system, workspace.proposals, proposal, true) } catch { return workspace?.system } }, [workspace, proposal])
   const colors = held ? Object.values(held.tokens).filter(t => t.type === 'color').length + (applied ? 0 : o.roles.length) : undefined
-  // D124 Clean up (sc-clean-change), colors only
-  const clean = !!o.clean, fresh = o.roles.filter(r => !r.had).length
   const others = files
-  const sysLine = clean ? [version ? 'version ' + version : '', fresh ? plural(fresh, 'color') + ' added' : ''].filter(Boolean).join(' · ') : [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
-  const shown = clean ? others[0] : undefined
-  const edits = shown?.kind === 'code' && shown.value ? shown.value.edits : []
+  const sysLine = [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
   // The class as the code writes it: border-gray-300 on a border, no prefix when it is used as several (test round 9, Mo: the row
   // said text-gray-300 while the lines were borders)
   const role = o.roles[0] ?? (o.merged?.[0] && { value: o.merged[0].value, name: o.merged[0].into }), prefixes = new Set(role ? others.flatMap(editsOf).flatMap(e => [...e.before.matchAll(new RegExp('(?<![\\w-])(' + utility + '-)' + role.value.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'g'))].map(m => m[1])) : [])
@@ -303,9 +303,9 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const more = o.roles.length + (o.merged?.length ?? 0) - 1
   const prefix = prefixes.size === 1 ? [...prefixes][0] : ''
   const swapped = role ? prefix + role.value + ' → ' + prefix + role.name + (more > 0 ? ' and ' + plural(more, 'more color') : '') : ''
-  return <div className={cx('std', clean && 'clean')}>
+  return <div className="std">
     {!agent && <p className="cwhy"><Prose text={proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')} system={workspace?.system} /></p>}
-    {o.roles.length > 0 && <><h2 className="ovs">{clean ? 'Colors' : 'New tokens'}<small>{o.roles.length}</small></h2>
+    {o.roles.length > 0 && <><h2 className="ovs">New tokens<small>{o.roles.length}</small></h2>
       <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{plural(readBy(r), 'class', 'classes')}</small></div>)}</div></>}
     {/* Every color that changes on screen, before and after: the swatch and class it was, then the token it reads (coordinator, 22 Dec) */}
     {(o.merged?.length ?? 0) > 0 && <><h2 className="ovs">Colors that change<small>{o.merged!.length}</small></h2>
@@ -316,14 +316,13 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
     {o.stay.some(s => !kept.includes(s)) && <><h2 className="ovs">Stay classes<small>{o.stay.filter(s => !kept.includes(s)).length}</small></h2>
       <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place.</p></>}
     {!!o.left && <div className="cnote"><p>{plural(o.left, 'other color')} typed in your code {o.left === 1 ? 'was' : 'were'} left as {o.left === 1 ? 'it is' : 'they are'}.</p></div>}
-    <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + (sheet ? 2 : 1), 'file')}</small></h2>
+    <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(code.length + 1, 'file')}</small></h2>
     <FileRows rows={[
       // Its tokens are the rows above, so the system file's row doesn't open
-      { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: fresh ? '+' + plural(fresh, 'token') : '' },
+      { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: o.roles.some(r => !r.had) ? '+' + plural(o.roles.filter(r => !r.had).length, 'token') : '' },
       ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: listed(blocksOf(o, editsOf(sheet))), unit: '+' + plural(lines, 'line'), code: [sheet] }] : []),
-      ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: clean ? 'classes read the tokens' : swapped, unit: clean ? '+' + lineCounts(others)[0] + ' −' + lineCounts(others)[1] : plural(classes, 'class', 'classes'), code: others }] : [])]} />
-    {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCount(edits)[0]}</i> <i className="m">−{lineCount(edits)[1]}</i></span></div>
-      {diffRows(edits, shown.id)}</div>}
+      ...(config ? [{ key: config.id, icon: 'file-code', name: config.id, what: listed([...(/\bcolors\b/.test(editsOf(config).map(e => e.after).join('\n')) ? ['theme.extend.colors'] : [])]), unit: '+' + plural(Math.max(1, lineCounts([config])[0] - lineCounts([config])[1]), 'line'), code: [config] }] : []),
+      ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: swapped, unit: plural(classes, 'class', 'classes'), code: others }] : [])]} />
   </div>
 }
 
@@ -331,12 +330,12 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
 // do. On a phone a row keeps one line: its count, not its description (sc-phone-clean-change-row-open)
 const editsOf = (c: Change) => c.kind === 'code' && c.value ? c.value.edits : []
 const lineCounts = (code: Change[]) => lineCount(code.flatMap(editsOf))
-const CodeBlocks = ({ code }: { code: Change[] }) => <>{code.map(c => <div className="dblk" key={c.id}><div className="dh"><b>{c.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCounts([c])[0]}</i> <i className="m">−{lineCounts([c])[1]}</i></span></div>{diffRows(editsOf(c), c.id)}</div>)}</>
+export const CodeBlocks = ({ code }: { code: Change[] }) => <>{code.map(c => <div className="dblk" key={c.id}><div className="dh"><b>{c.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCounts([c])[0]}</i> <i className="m">−{lineCounts([c])[1]}</i></span></div>{diffRows(editsOf(c), c.id)}</div>)}</>
 function FileRows({ rows }: { rows: { key: string; icon: string; name: string; what: string; unit?: string; code?: Change[] }[] }) {
   const [open, setOpen] = useState<string>()
   return <div className="pfl">{rows.map(row => {
     const code = (row.code ?? []).filter(c => editsOf(c).length), on = open === row.key, toggle = () => setOpen(on ? undefined : row.key)
-    return <div className={cx('pfw', row.unit !== undefined && 'one')} key={row.key}><div className={cx('pf', !!code.length && 'tap')} onClick={code.length ? toggle : undefined}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what + (row.unit ? ' · ' + row.unit : '')}>{row.unit ? <><span className="w">{row.what} · </span>{row.unit}</> : row.what}</small>
+    return <div className={cx('pfw', row.unit !== undefined && 'line')} key={row.key}><div className={cx('pf', !!code.length && 'tap')} onClick={code.length ? toggle : undefined}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what + (row.unit ? ' · ' + row.unit : '')}>{row.unit ? <><span className="w">{row.what} · </span>{row.unit}</> : row.what}</small>
       {code.length > 0 && <button className="cv cvb" aria-expanded={on} aria-label={on ? 'Hide' : 'Show'} onClick={event => { event.stopPropagation(); toggle() }}><Icon name={on ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
       {on && <div className={cx('pfx', code.length > 1 && 'many')}><CodeBlocks code={code} /></div>}</div>
   })}</div>
@@ -349,38 +348,40 @@ export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: P
   if (o.roles.length !== 1 || o.questions.length || o.merged?.length) return <>{why}<ColorRolesBody proposal={proposal} applied={applied} agent /></>
   const r = o.roles[0]
   const code = proposal.changes.filter(c => c.kind === 'code')
-  const files = code.length - 1, blocks = code[0] ? blocksOf(o, editsOf(code[0])) : []
+  const config = code.find(c => c.id === o.config), sheet = /\.(css|scss|sass|less|pcss)$/.test(code[0]?.id ?? '') ? code[0] : undefined, pages = code.filter(c => c !== sheet && c !== config)
+  const files = pages.length, blocks = sheet ? blocksOf(o, editsOf(sheet)) : []
   const sw = <span style={{ display: 'block', width: 120, height: 72, borderRadius: 'var(--r-object)', background: r.css }} />
   const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
   return <>
     <div className="cmp"><div className="cc"><div className="cl"><b>{l1}</b><small>{r.value}</small></div><div className="cv2">{sw}</div><div className="cf">A Tailwind class in {plural(r.classes, 'place')}, {plural(files, 'file')}. No token holds it.</div></div>
       <div className="cc"><div className="cl"><b>{l2}</b><small>{r.name}</small></div><div className="cv2">{sw}</div><div className="cf">Same color. The classes read {r.name}.</div></div></div>
     {why}
-    <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>1 token · {plural(files + 1, 'file')}</small></h2>
+    <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>1 token · {plural(code.length, 'file')}</small></h2>
       <FileRows rows={[
         { key: 'token', icon: 'palette', name: r.name, what: 'new · ' + r.css + (modes.length > 1 ? ' · ' + modes.join(' and ') : '') },
-        ...(code[0] ? [{ key: code[0].id, icon: 'file-css', name: code[0].id, what: 'adds --' + r.name + ' under ' + listed(blocks.filter(b => b !== '@theme inline')) + (blocks.includes('@theme inline') ? ', and --color-' + r.name + ' in @theme inline' : ''), code: [code[0]] }] : []),
-        { key: 'files', icon: 'file-code', name: plural(files, 'file'), what: r.classes + ' ' + r.value + (r.classes === 1 ? ' class becomes ' : ' classes become ') + r.name, code: code.slice(1) }]} /></div>
+        ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: 'adds --' + r.name + ' under ' + listed(blocks.filter(b => b !== '@theme inline')) + (blocks.includes('@theme inline') ? ', and --color-' + r.name + ' in @theme inline' : ''), code: [sheet] }] : []),
+        ...(config ? [{ key: config.id, icon: 'file-code', name: config.id, what: 'adds ' + r.name + ' under theme.extend.colors', code: [config] }] : []),
+        { key: 'files', icon: 'file-code', name: plural(files, 'file'), what: r.classes + ' ' + r.value + (r.classes === 1 ? ' class becomes ' : ' classes become ') + r.name, code: pages }]} /></div>
   </>
 }
 
 // ---------- The change page: one page for every state (D042)
 /** D131: "Revised just now. Added brand, brand-hover and 9 files. Kept primary and ring." Tokens by name, code by its file count */
-function RevisedLine({ proposal, repo, onUndone }: { proposal: Proposal; repo: string; onUndone?: (next: Workspace) => void }) {
+export function RevisedLine({ proposal, repo, onUndone, names: listed }: { proposal: Proposal; repo: string; /** A cleanup's page lists its names right under the line, so the line calls them the same and leaves out Kept (sc-clean-change-edited) */ names?: (id: string) => string; onUndone?: (next: Workspace) => void }) {
   const [busy, setBusy] = useState(false)
   const summary = proposal.revised!.summary!
   const code = new Set(proposal.changes.concat(proposal.revised!.previous.changes).filter(change => change.kind === 'code').map(change => change.id))
   const names = (ids: string[]) => { const files = ids.filter(id => code.has(id)).length, tokens = ids.filter(id => !code.has(id))
-    const parts = [...tokens.slice(0, 6), ...(tokens.length > 6 ? [plural(tokens.length - 6, 'more token')] : []), ...(files ? [plural(files, 'file')] : [])]
+    const parts = [...tokens.slice(0, 6).map(id => listed?.(id) ?? id), ...(tokens.length > 6 ? [plural(tokens.length - 6, 'more token')] : []), ...(files ? [plural(files, 'file')] : [])]
     return parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0] ?? '' }
-  const said = [['Added', summary.added], ['Changed', summary.changed], ['Took out', summary.removed], ['Kept', summary.kept]].filter(([, ids]) => ids.length).map(([verb, ids]) => verb + ' ' + names(ids as string[]) + '.').join(' ')
+  const said = [['Added', summary.added], ['Changed', summary.changed], ['Took out', summary.removed], ['Kept', listed ? [] : summary.kept]].filter(([, ids]) => ids.length).map(([verb, ids]) => verb + ' ' + names(ids as string[]) + '.').join(' ')
   return <div className="blk rev"><p><b>Revised {ago(proposal.revised!.at)}.</b> {said}</p>
     <button className="d-btn quiet" disabled={busy} onClick={() => { setBusy(true); void changesApi.undoRevision(repo, proposal.id).then(next => onUndone?.(next)).finally(() => setBusy(false)) }}><Icon name="arrow-counter-clockwise" size={14} />Undo revision</button></div>
 }
 /** What a kind of change draws in its own way on the change page: a component cleanup's (parts.tsx) */
-export type OwnPage = { body: ReactNode; /** In the status line, before who and when */ before?: string; /** and after */ after?: string; /** In place of Reject and Apply, or none */ acts?: ReactNode; /** It can't be applied yet, so Apply isn't there */ noApply?: boolean }
-export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, onReady, checks, you, fromCheck, own }: {
-  own?: OwnPage
+export type OwnPage = { body: ReactNode; /** In the status line, before who and when */ before?: string; /** and after */ after?: string; /** In place of Reject and Apply, or none */ acts?: ReactNode; /** It can't be applied yet, so Apply isn't there */ noApply?: boolean; /** Under the status line */ note?: string; /** Its body holds the line about a dev server's kept styles, under its last rows */ tip?: true }
+export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, onReady, checks, you, fromCheck, own, acts: instead }: {
+  own?: OwnPage; /** In place of Reject and Apply, on a page that is otherwise its own */ acts?: ReactNode
   /** A fix for a Check finding (sc-check-readable-change): the line names what it changes, "1 token · by Declar" */ fromCheck?: boolean
   workspace: Workspace; /** The person's own name (Settings): a change they made reads "by you", as change-applied draws it */ you?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
   /** On a phone, an applied change's bar holds Revert and Publish (sc-phone-change-applied), the page bar having no Publish */ onPublish?: () => void
@@ -415,7 +416,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const linkActs = pr ? <><button className="d-btn" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy link'}</button>
     <a className="d-btn" href={pr.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a></> : null
   const readyAct = pr?.draft && onReady && !undone ? <button className="d-btn primary" disabled={busy} onClick={() => run(() => onReady(pr.number))}><Icon name="git-pull-request" size={14} />Ready for review</button> : null
-  const acts = own?.acts !== undefined ? own.acts : proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button>{!own?.noApply && <button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button>}</>
+  const acts = own?.acts !== undefined ? own.acts : instead && !stale ? instead : proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button>{!own?.noApply && <button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button>}</>
     // D129: an open pull request, draft or ready: Revert, Copy link, Open on GitHub, and Ready for review while it is a draft
     // (sc-change-published-draft, -ready; test round 6, R6-39: Ready for review lived only in the conversation)
     : open ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}{linkActs}{readyAct}</>
@@ -443,7 +444,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const line = undone ? <><span className="d-status">Reverted</span><span className="dim">&nbsp;{st.label.replace(/^Reverted ?/, '')}{own ? '' : ' by '}</span>
     {!own && <a className="rv-l" href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: undone.id })}>{undone.title}</a>}
     {versionOf(workspace.proposals, proposal.id) ? <span className="dim">&nbsp;· was version {versionOf(workspace.proposals, proposal.id)}</span> : null}</>
-    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), proposal.status === 'rejected' && proposal.reason ? proposal.reason : '', fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', own?.before, when, own?.after, proposal.status === 'pending' && proposal.revised ? 'revised ' + ago(proposal.revised.at) : '', asks ? plural(asks, 'question') + ' before you can apply' : '', second && !second.pick ? 'choose one before you can apply' : ''].filter(Boolean).join(' · ')}</span></>
+    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), proposal.status === 'rejected' && proposal.reason ? proposal.reason : '', own?.before !== undefined ? '' : fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', own?.before, when, own?.after, proposal.status === 'pending' && proposal.revised ? 'revised ' + ago(proposal.revised.at) : '', asks ? plural(asks, 'question') + ' before you can apply' : '', second && !second.pick ? 'choose one before you can apply' : ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   // A change that edits the app's stylesheet shows its lines instead (sc-reach-apply-css draws no Now/After)
   const stage = useMemo(() => scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
@@ -451,7 +452,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? !own && (workspace.initialized ? wroteNote : writesNote)(proposal) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={valuesEdited(proposal) && !stale ? valuesStuck(proposal) ? stuckLine : editedLine('Declar') : !undone && !stale ? own ? own.note : ((workspace.initialized ? wroteNote : writesNote)(proposal)) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
@@ -470,6 +471,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : wrote ? plural(proposal.changes.filter(c => c.kind === 'token').length, 'token') + ' · ' + writeBackCounts(wrote) : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : touches(proposal)}</small></h2>
         {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} applied={applied} system={workspace.system} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
       {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}</>}
+      {!own?.tip && stylesTip(proposal, undone)}
     </div>
     {!bar && <FloatBar checks={checks} />}
   </>

@@ -6,11 +6,12 @@ import type { ChatMessage, Repo } from '../shared/workspace.ts'
 import type { PartAsk, PartOrigin } from '../shared/part-change.ts'
 import type { Proposal } from '../shared/system.ts'
 import { destructive, keepParts, keptParts, makePart, readParts } from './parts.ts'
-import { commandsFor, notProven, proveInApp, Unproven } from './screen-proof.ts'
+import { commandsFor, macOnly, notProven, proveInApp, Unproven } from './screen-proof.ts'
+import { installFirst, notInstalled } from './capture.ts'
 import { importRun } from './adopt.ts'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { draftProposal, dropProposal, proposalsOf, setPartGate, updateProposal } from './store.ts'
+import { draftProposal, dropProposal, gitSync, proposalsOf, setPartGate, updateProposal } from './store.ts'
 
 type Next = NonNullable<ChatMessage['next']>
 const count = (n: number, one: string) => n + ' ' + one + (n === 1 ? '' : one.endsWith('y') ? '' : 's')
@@ -34,11 +35,23 @@ function leftLine(repo: Repo, n: number, hidden: number) {
 }
 /** A kind of app Declar can't check is the whole answer; anything else is about these parts */
 const leftAlone = (why: string) => (why.startsWith('I can only clean up') ? '' : 'I left these as they are, because ') + why + '. Nothing was changed.'
-export function partsForAgent(repo: Repo) {
+/** An app whose copy doesn't build even without a change: no part of it can pass, so it is said at once instead of building it again
+ *  for each (TailAdmin on Tailwind 3, 23 Dec: a minute or more each). Any edit to the app, or packages installed again, asks afresh */
+const unbuilt = new Map<string, { at: string; say: string }>()
+function appNow(repo: Repo) {
+  const files = gitSync(repo.path, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(file => file && !file.startsWith('.declar/'))
+  return [...files, 'node_modules', 'node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.yarn-integrity'].map(file => { const s = statSync(join(repo.path, file), { throwIfNoEntry: false }); return file + (s ? ' ' + s.mtimeMs + ' ' + s.size : '') }).join('\n')
+}
+const wontBuild = (repo: Repo) => { const held = unbuilt.get(repo.path); return held && held.at === appNow(repo) ? held.say : undefined }
+export function partsForAgent(repo: Repo, /** A copy of an app can be run on this computer (server/box.ts) */ canCheck = true) {
+  const stuck = wontBuild(repo)
+  if (stuck) return { groups: [], say: stuck }
   const read = openParts(repo)
   if (read.unsupported) return { groups: [], say: read.unsupported + '. Nothing was changed.' }
   if (!read.groups.length && read.off) return { groups: [], say: leftAlone(read.off) }
   if (!read.groups.length) return { groups: [], say: (keptParts(repo).separate.length || keptParts(repo).left.length || read.hidden ? 'There is nothing more I can safely make a component here.' : 'I looked for parts written out more than once and found none.') }
+  // Where no copy can be run at all, that is said before anything is chosen or asked
+  if (!canCheck) return { groups: [], say: leftAlone(macOnly) }
   const shown = read.groups.slice(0, 25)
   return {
     groups: shown.map(g => ({ id: g.id, tag: g.tag, classes: g.className, places: g.places.length, files: g.files, pages: g.pages.length, ...(g.alike.length ? { alike: g.alike.filter(id => shown.some(o => o.id === id)) } : {}),
@@ -47,10 +60,17 @@ export function partsForAgent(repo: Repo) {
   }
 }
 
-export type PartInput = PartAsk & { sure: boolean; kinds?: { what: string; does: string; places: number[] }[] }
+export type PartInput = PartAsk & { sure: boolean; kinds?: { what: string; does: string; places: number[]; example?: string }[]; about?: string }
+/** The agent's sentence on what the places share, for the question's page, when every number in it is one Declar counted: else the page says its own */
+export function aboutLine(about: string | undefined, kinds: { places: number }[]) {
+  const line = about?.replace(/\s+/g, ' ').trim(), counted = new Set([kinds.reduce((sum, k) => sum + k.places, 0), ...kinds.map(k => k.places)])
+  return line && line.length <= 240 && (line.match(/\d[\d,.]*/g) ?? []).every(m => counted.has(Number(m.replace(/[,.]/g, '')))) ? line : undefined
+}
 /** The agent's grouping, as a change that waits: for the answer when it isn't sure, then for the check */
 export function draftPart(repo: Repo, input: PartInput, author: string): Proposal {
-  const { sure, kinds, ...ask } = input
+  const { sure, kinds, about, ...ask } = input
+  const stuck = wontBuild(repo)
+  if (stuck) throw new Error(stuck)
   const read = openParts(repo), open = new Set(read.groups.map(g => g.id))
   if (!open.size && read.off) throw new Error(leftAlone(read.off))
   if (ask.looks.some(l => !open.has(l.id))) throw new Error('A group is gone, waits for review already, or was left as it is. Call read_repeated_parts again.')
@@ -63,19 +83,24 @@ export function draftPart(repo: Repo, input: PartInput, author: string): Proposa
   }
   const files = new Set(made.places.map(p => p.file)).size, n = made.places.length
   const looks = made.plan.variants.map(v => v.name).filter(Boolean)
+  const asked = kinds?.map(k => { const example = k.example?.replace(/\s+/g, ' ').trim(); return { what: k.what, does: k.does, places: k.places.length, ...(example && example.length <= 60 ? { example } : {}) } }) ?? [], said = aboutLine(about, asked)
   const origin: PartOrigin = { kind: 'part', title: ask.title, name: ask.name, file: made.file, ask, places: made.places.map(({ file, line, look, says, does }) => ({ file, line, look, says, does })),
-    ...(sure ? {} : { question: { kinds: kinds!.map(k => ({ what: k.what, does: k.does, places: k.places.length })) } }) }
+    ...(sure ? {} : { question: { kinds: asked, ...(said ? { about: said } : {}) } }) }
   return draftProposal(repo, { title: ask.title, rationale: 'All ' + n + ' become one component called ' + ask.name + (looks.length ? ', with ' + looks.length + ' looks: ' + looks.join(', ') : '') + '. Each keeps its own text, clicks and links. They are written out in ' + count(files, 'file') + ' now.', changes: made.changes }, author, undefined, origin)
 }
 
 /** The person said Declar may run this app without asking again: here, or on import (D031) */
-const trusted = (repo: Repo) => !!keptParts(repo).told || !!importRun(repo)?.trusted
+export const trusted = (repo: Repo) => !!keptParts(repo).told || !!importRun(repo)?.trusted
 /** Its own settings are in a file the copy never gets */
 const settings = (repo: Repo) => ['.env', '.env.local', '.env.development', '.env.development.local', '.dev.vars'].some(file => existsSync(join(repo.path, file)))
 const check = (id: string, label: string): Next => [{ icon: 'check', label, action: 'part-check:' + id }]
 const about = (o: PartOrigin) => 'your ' + o.title.charAt(0).toLowerCase() + o.title.slice(1) + ': ' + count(o.places.length, 'copy').replace(/copy$/, 'copies') + ' in ' + count(new Set(o.places.map(p => p.file)).size, 'file') + '.'
-type Said = { text: string; next?: Next }
+export type Said = { text: string; next?: Next }
 
+/** No packages in the app's folder, nor in the repo's when the app is inside it */
+function packagesMissing(repo: Repo, ask: PartAsk) {
+  try { const { root } = makePart(repo, ask); return notInstalled(repo) && (!root || !existsSync(join(repo.path, root, 'node_modules'))) } catch { return false }
+}
 /** After the agent's turn: Declar's own words for the change it drafted, and the check when nothing is left to ask */
 export async function followPart(repo: Repo, id: string, signal: AbortSignal, step: (text: string, done?: boolean) => void, turn: 'first' | 'next' | 'answer' = 'first', ok = false): Promise<Said> {
   const origin = partOf(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
@@ -89,6 +114,12 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
       next: [{ icon: 'copy', label: 'Keep separate', action: 'part-separate:' + id }, { icon: 'check', label: 'Same thing', action: 'part-same:' + id }] }
   }
   if (origin.proof) return { text: 'It’s checked and waits for your review.', next: [{ icon: 'eye', label: 'Review change', action: 'review:' + id }] }
+  // Nothing can be opened yet, so there is nothing to ask either
+  if (packagesMissing(repo, origin.ask)) {
+    dropProposal(repo, id)
+    const said = installFirst(repo, 'I left these as they are', 'Next part.')
+    return { ...said, text: intro + (intro ? '\n\n' : '') + said.text }
+  }
   const runs = ok || trusted(repo) ? undefined : commandsFor(repo, origin.ask)
   // The conversation asks, with the card that names what runs
   if (runs) { updateProposal(repo, id, item => ({ ...item, origin: { ...partOf(item)!, runs } })); return { text: intro || 'I’ll make them one component.' } }
@@ -102,7 +133,7 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
       return { ...item, changes: made.changes, origin: { ...o, proof } }
     })
     const unseen = proof.places - proof.seen.length
-    return { text: intro + (intro ? '\n\n' : '') + 'Drafted it: one component, in a change for you to review. ' + (unseen ? unseen + ' of the ' + proof.places + ' places didn’t show on a page I could open, so I haven’t compared how ' + (unseen === 1 ? 'it looks' : 'they look') + '. ' : '') + 'Nothing changes until you apply it.' }
+    return { text: intro + (intro ? '\n\n' : '') + 'Drafted it: one component, in a change for you to review. ' + (unseen ? unseen + ' of the ' + proof.places + ' places didn’t show on a page I could compare, so I haven’t checked how ' + (unseen === 1 ? 'it looks' : 'they look') + '. ' : '') + 'Nothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) return { text: 'Stopped before the check was done. Nothing was changed.', next: check(id, 'Check it again') }
     dropProposal(repo, id)
@@ -110,12 +141,13 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
     // When the app doesn't open, no part of it can be checked; any other reason is about this part, which isn't offered again
     if (!app && error instanceof Unproven) keepParts(repo, kept => ({ ...kept, left: [...new Set([...kept.left, ...origin.ask.looks.map(l => l.id)])] }))
     keepParts(repo, kept => ({ ...kept, refused: [...(kept.refused ?? []), origin.name + ': ' + why + ' | ' + String((error as { detail?: string }).detail ?? '').slice(-1500)].slice(-10) }))
+    if (error instanceof Unproven && /with or without this change/.test(why)) unbuilt.set(repo.path, { at: appNow(repo), say: leftAlone(why) })
     const reason = error instanceof Unproven ? why : 'the check didn’t finish: ' + why.replace(/\.$/, '')
     return { text: intro + (intro ? '\n\n' : '') + leftAlone(reason + (/couldn’t run/.test(why) && settings(repo) ? ' without its own settings, and I don’t use those' : '')), ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
   }
 }
 /** The person's answer, or their OK to open the app */
-export async function answerPart(repo: Repo, id: string, answer: 'same' | 'separate' | 'check' | 'always' | 'later', signal: AbortSignal, step: (text: string, done?: boolean) => void): Promise<Said> {
+export async function answerPart(repo: Repo, id: string, answer: 'same' | 'separate' | 'check' | 'always' | 'later' | 'review', signal: AbortSignal, step: (text: string, done?: boolean) => void): Promise<Said> {
   const origin = partOf(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
   if (!origin) throw new Error('This change was already reviewed or removed.')
   if (answer === 'separate') return separate(repo, id, origin)
