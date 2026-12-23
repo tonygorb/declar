@@ -16,6 +16,7 @@ const classAttribute = /^(class|className|classNames|\w+Class(Name|Names)?)$/
 // An email or a share image is drawn without the app's stylesheet, where the new name lives; a native app has no stylesheet at all
 const apart = /from\s*["'](?:@react-email\/|react-email|next\/og|@vercel\/og|satori|react-native|nativewind)|(?:^|\/)emails?\//
 
+const lineAt = (text: string, at: number) => text.slice(0, at).split('\n').length
 const isNode = (value: unknown): value is Node => !!value && typeof value === 'object' && typeof (value as Node).type === 'string'
 const names = new Set(['StringLiteral', 'NullLiteral', 'BooleanLiteral', 'NumericLiteral'])
 /** The class strings an expression can give, and nothing else in it: not what it compares, calls or looks up */
@@ -134,7 +135,7 @@ export function appOf(sources: Source[]): App {
  *  [#9bdf26] in lowercase */
 export function classSwapper(sources: Source[], sorts = order): Swap {
   const app = appOf(sources), read = new Map<string, Group[]>()
-  return (source, names) => {
+  return (source, names, skip) => {
     const swapped: ReturnType<Swap>['swapped'] = new Map()
     const lower = source.text.toLowerCase()
     if (![...names.keys()].some(value => lower.includes(value))) return { text: source.text, swapped }
@@ -147,7 +148,7 @@ export function classSwapper(sources: Source[], sorts = order): Swap {
         const c = classOf(m[0]), end = m.index + m[0].length
         // Half a class: the rest of it is worked out when the page runs
         const half = (span.openStart && m.index === 0) || (span.openEnd && end === span.end - span.start)
-        return c ? [{ ...c, start: span.start + m.index, end: span.start + end, sides: span.sides, to: half ? undefined : renamed(c.name) }] : []
+        return c ? [{ ...c, start: span.start + m.index, end: span.start + end, sides: span.sides, to: half || skip?.(c.name.replace(/\/[^/\]]+$/, '').toLowerCase(), lineAt(source.text, span.start + m.index)) ? undefined : renamed(c.name) }] : []
       }))
       const together = (a: string[], b: string[]) => !a.some(x => b.some(y => x !== y && x.split(':')[0] === y.split(':')[0]))
       // The color that shows is the same before and after: each pair that can meet keeps its order
@@ -162,6 +163,10 @@ export function classSwapper(sources: Source[], sorts = order): Swap {
         const text = source.text.slice(w.start, w.end), important = text.endsWith('!') ? 1 : 0
         edits.push({ start: w.end - important - w.name.length, end: w.end - important, text: w.to.name })
         const m = /^((?:.*:)?)!?(.+?)!?$/.exec(w.group)!, kind = kindOf(m[2], m[1].split(':')), seen = swapped.get(w.to.value) ?? { classes: 0, kinds: {} }
+        // bg-white dark:bg-[#1E2635]: each shows in one mode only
+        const plain = (group: string) => group.replace(/(^|:)dark:/, '$1'), inDark = plain(w.group) !== w.group
+        if (inDark) seen.dark = (seen.dark ?? 0) + 1
+        else if (words.some(o => o.group !== w.group && plain(o.group) === w.group && together(w.sides, o.sides))) seen.light = (seen.light ?? 0) + 1
         seen.classes++; seen.kinds[kind] = (seen.kinds[kind] ?? 0) + 1
         swapped.set(w.to.value, seen)
       }

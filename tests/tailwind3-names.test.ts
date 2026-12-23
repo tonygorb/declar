@@ -201,7 +201,7 @@ test('once applied, the name is a token like any other: its new value goes on it
   }
 })
 
-const blues = (n: number) => 'export default () => <main>\n' + '  <i className="bg-blue-600 p-2 hover:bg-blue-600/50 dark:text-blue-600" />\n'.repeat(n) + '</main>\n'
+const blues = (n: number) => 'export default () => <main>\n' + '  <i className="bg-blue-600 p-2 hover:bg-blue-600/50 dark:bg-blue-600" />\n'.repeat(n) + '</main>\n'
 const names = (repo: ReturnType<typeof app>['repo'], colors: object[]) => systemTool(repo, 'make_cleanup', { colors }, own) as { id: string; roles: number; classesNamed: number; tailwindColorsLeft: number; stillTyped?: { value: string; places: string[] }[] }
 test('Tailwind 3: one of Tailwind’s own colors gets a role name, its old token leaves with its last class, and Revert brings both back', () => {
   for (const [name, config, css, id] of [['palette', plain, start, 'color.brand'], ['palette-vars', shadcn, layered, 'brand']] as const) {

@@ -6,7 +6,10 @@ import { contrastPairs, failingExamples, ratioText } from './contrast.ts'
 export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding>
   /** The last Fix all change (D112) and the findings it fixes: their rows read Review fix while it is pending */ fixAll?: { proposal: string; findings: string[] }
   /** Steps that couldn't run: never counted as findings, never clean, each with its reason and a Try again that re-runs only it */
-  failed?: { label: string; areas: Area[]; reason: string }[] }
+  failed?: { label: string; areas: Area[]; reason: string }[]
+  /** Tailwind's own colors in the app's classes that the system doesn't hold: how many, and the most used one. Check itself reads
+   *  only the tokens and the stylesheets, so its reply says these are there too (sc-check-clean-tailwind) */
+  palette?: { count: number; top: string } }
 /** What the work stage hears while Check runs (sc-check-working): a step starts, ends, or fails; then the run. */
 export type CheckEvent = { type: 'step'; label: string; state: 'n' | 'd' | 'e' } | { type: 'done'; run: CheckRun } | { type: 'error'; text: string }
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
@@ -72,7 +75,8 @@ export function sinceLast(run: CheckRun, last?: CheckRun | null) {
   if (!fixed && !added) return { same: 'Same ' + plural(run.findings.length, 'finding') + ' as the last check. Nothing changed since.' }
   return { lead: fixed && added ? fixed + ' fixed and ' + added + ' new since the last check.' : fixed ? fixed + ' fixed since the last check, ' + run.findings.length + ' left.' : added + ' new since the last check.' }
 }
-export const checkReply = (run: CheckRun, last?: CheckRun | null) => ({ role: 'assistant' as const, text: (since => since?.same ?? (since?.lead ? since.lead + ' ' : '') + answer(run))(sinceLast(run, last)), ...(run.failed?.length ? { next: [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] } : fixNexts(run).length ? { next: fixNexts(run) } : {}) })
+export const checkReply = (run: CheckRun, last?: CheckRun | null) => ({ role: 'assistant' as const, text: (since => since?.same ?? (since?.lead ? since.lead + ' ' : '') + answer(run))(sinceLast(run, last)) + paletteLine(run), ...(next => next.length ? { next } : {})([...(run.failed?.length ? [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] : fixNexts(run)), ...(run.palette ? [{ icon: 'palette', label: 'Open Color', action: 'open:color' }] : [])]) })
+const paletteLine = ({ palette: p }: CheckRun) => !p ? '' : '\n\nYour app also uses ' + p.count.toLocaleString('en-US') + ' of Tailwind’s own colors, ' + (p.count === 1 ? p.top + ', that isn’t' : 'like ' + p.top + ', that aren’t') + ' in your system.'
 /** With one or two findings, the next steps are their own fixes, contrast first (build questions, "Demo Check reply with 2
  *  findings", 13 Dec 20:20) */
 const fixable = (run: CheckRun) => run.findings.length <= 2 && run.findings.every(f => (f.action || f.asks || f.kind === 'contrast') && !f.fixedBy) ? [...run.findings].sort((a, b) => Number(b.kind === 'contrast') - Number(a.kind === 'contrast')) : []
@@ -107,7 +111,7 @@ function answer(run: CheckRun) {
   return (found(run) + oracle + couldnt).trim()
 }
 function found(run: CheckRun) {
-  if (!run.findings.length) return 'No findings. ' + plural(run.tokens, 'token') + ' checked against ' + plural(run.files, 'file') + (run.modes.length > 1 ? ', in ' + run.modes.join(' and ') : '') + '.'
+  if (!run.findings.length) return 'No findings in your tokens and stylesheets' + (run.modes.length > 1 ? ', in ' + run.modes.slice(0, -1).join(', ') + ' and ' + run.modes.at(-1) : '') + '.'
   const kinds = [
     [run.findings.filter(f => f.kind === 'contrast').length, 'contrast'],
     [run.findings.filter(f => f.kind === 'hard-coded').length, 'value written out where a token fits', 'values written out where a token fits'],
@@ -146,7 +150,7 @@ export function appliedLine(finding: Finding, version: number) {
 }
 
 /** D100: the line an applied import ends with. One kind: "Checked it: 3 contrast findings, all in Dark dimmed."; several: each kind's
- *  count of findings; none: "nothing to fix". */
+ *  count of findings; none: "nothing to fix in your tokens and stylesheets". */
 /** Contrast as D100 counts it, the same words in every reply: findings, as Check counts them (16 Dec 22:28, replacing
  *  failing pairs from founder recheck 9ca4a63), "3 contrast findings, all in Dark dimmed". */
 export function contrastFails(findings: Finding[], modes: string[] = []) {
@@ -185,7 +189,7 @@ export function revisionContrastNote(before: System, after: System) {
 export const oracleLine = (oracle?: { name: string; pairs: number }) => oracle ? 'Checked against ' + oracle.name + '’s own ' + oracle.pairs.toLocaleString('en-US') + ' contrast pairs.' : ''
 
 export function checkedLine(findings: Finding[], modes: string[] = [], oracle?: { name: string; pairs: number }) {
-  if (!findings.length) return 'Checked it: nothing to fix.' + (oracle ? ' ' + oracleLine(oracle) : '')
+  if (!findings.length) return 'Checked it: nothing to fix in your tokens and stylesheets.' + (oracle ? ' ' + oracleLine(oracle) : '')
   const order: Finding['kind'][] = ['contrast', 'hard-coded', 'duplicate', 'type-scale', 'unused', 'missing-source']
   const worst = order.find(kind => findings.some(f => f.kind === kind))!
   const of = findings.filter(f => f.kind === worst)
