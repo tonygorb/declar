@@ -19,6 +19,7 @@ import { loadedSheets, pageScheme } from './loaded.ts'
 import { devScripts } from './capture.ts'
 import { fadedTwice, tailwindConfigs, usesTailwind3 } from './tailwind.ts'
 import { configBack, withEdits } from './tailwind-colors.ts'
+import { goneNames, readsNames, usedStill } from './names-gone.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
@@ -557,6 +558,20 @@ function stillUsed(repo: Repo, files: Map<string, string | null>) {
     }
   }
 }
+class NameInUse extends Error {}
+/** An undo doesn't take away a name the code still uses once it is done: bg-brand in a page written since (server/names-gone.ts) */
+function namesStillUsed(repo: Repo, files: Map<string, string | null>) {
+  const at = (path: string) => path.slice(repo.path.length + 1).split(sep).join('/')
+  const edited = [...files].filter(([path]) => existsSync(path)), before = edited.map(([path]) => ({ path: at(path), text: readFileSync(path, 'utf8') }))
+  const after = [...files].flatMap(([path, text]) => text === null ? [] : [{ path: at(path), text }]), changed = new Set([...files.keys()].map(at))
+  const gone = goneNames(before, after, stylesheets(repo).filter(sheet => !changed.has(sheet.path)), usesTailwind3(repo))
+  if (!gone.names.length && !gone.vars.length) return
+  const list = gitSync(repo.path, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n')
+    .filter(path => readsNames.test(path) && !changed.has(path) && !/(^|\/)(node_modules|dist|build|out|vendor|\.next|\.declar)\//.test(path))
+  const rest = [...new Set(list)].flatMap(path => { try { return [{ path, text: readFileSync(join(repo.path, path), 'utf8') }] } catch { return [] } })
+  const use = usedStill(gone, [...rest, ...after.filter(file => readsNames.test(file.path))])
+  if (use) throw new NameInUse(use.path + ' uses ' + use.name + ' now, so undoing this would break it. Remove it there first, then undo.')
+}
 /** The line above and the line below each code edit, as the file reads now: before the edit while the change is pending or rejected,
  *  after it once applied (the change page's diff, design sc-change). One list per change, one entry per edit, in the edit's order. */
 export function codeContext(repo: Repo, id: string) {
@@ -689,6 +704,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       if (readSystem(repo).revision !== item.base) throw new Error('The system changed while Declar was applying this. None of your files were changed.')
       const edits = codeEdits(repo, item.changes)
       stillUsed(repo, edits)
+      if (item.revertOf) namesStillUsed(repo, edits)
       putCode(edits, () => writeText(join(repo.path, systemFile), text))
       noteApproved(repo, text)
       item.status = 'applied'
@@ -1015,7 +1031,8 @@ export function draftRevert(repo: Repo, id: string, author: string, /** Applied 
   // Undone already: nothing left to revert (sc-change-reverted; journey sims round 5, Maya reverted one change twice)
   if (proposals(repo).some(p => p.revertOf === id && p.status === 'applied')) throw new Error('This change was already reverted.')
   let draft: Proposal
-  try { const back = revertDraft(item); stillUsed(repo, codeEdits(repo, back.changes as Change[])); draft = draftProposal(repo, back, author) } catch (error) {
+  try { const back = revertDraft(item); const edits = codeEdits(repo, back.changes as Change[]); stillUsed(repo, edits); namesStillUsed(repo, edits); draft = draftProposal(repo, back, author) } catch (error) {
+    if (error instanceof NameInUse) throw error
     // A later change that touched the same place comes first; saying which one is the way out (test round 9, Kai: Revert did nothing)
     const touched = new Set(item.changes.map(change => change.kind + ':' + change.id)), at = (p: Proposal) => p.decided ?? p.created
     const later = proposals(repo).filter(p => p.status === 'applied' && p.id !== id && at(p) > at(item) && !proposals(repo).some(r => r.revertOf === p.id && r.status === 'applied') && !p.revertOf && p.changes.some(change => touched.has(change.kind + ':' + change.id)))
