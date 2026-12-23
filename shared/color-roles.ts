@@ -20,7 +20,17 @@ export type ColorRole = { name: string; value: string; uses: string; classes: nu
 export type ColorQuestion = { value: string; text: string; css?: string }
 export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRole[]; /** Classes that read a token of another shade, as the person asked: these places change on screen */ merged?: { value: string; into: string; classes: number; /** Both colors, before and after (none on a change drafted before 22 Dec) */ css?: string; intoCss?: string }[]; /** The stylesheet's blocks this change adds lines to */ blocks?: string[]; /** The Tailwind 3 config this change adds the names to */ config?: string; questions: ColorQuestion[]; stay: string[]; kept?: string[]
   /** D124 Clean up, colors only (23 Dec) */ clean?: true; /** Colors typed out elsewhere in the code, left as they are */ left?: number; /** Classes that still type out a color this change names, by file and line */ still?: { value: string; places: string[] }[]
+  /** The other kinds of typed values a cleanup names. They join the change only once the app was built and opened with them */ values?: TypedValues
   /** An outside agent's draft (D119, sc-agent-draft): who, and the calls it made before proposing */ agent?: string; calls?: string[] }
+/** One value typed in classes and the name it gets: 11px, text-2xs. places: how many classes type it */
+export type TypedName = { kind: 'text'; name: string; value: string; places: number }
+/** ask: Declar would like to check them in the app first. later, failed: only the colors are in the change. done: all of it is */
+export type TypedValues = { names: TypedName[]; /** Values of these kinds that stay typed */ left: number; state: 'ask' | 'later' | 'failed' | 'done' | /** Checked, then the change itself was edited: what was checked is no longer what it holds */ 'edited'; /** What the check runs: "npm run build and npm run dev" */ runs: string; /** The question is open in the conversation */ asked?: true; proof?: { built?: true; /** Pages opened, and those that look the same */ pages: number; same: number; /** The changes it was made with, as a digest (store.ts) */ of?: string } }
+/** Its names are in the change itself, not only listed */
+export const namesIn = (values: TypedValues) => values.state === 'done' || values.state === 'edited'
+/** Why a cleanup names what it names: its colors alone, or every kind of value */
+export const colorsWhy = 'Some of your colors are written by hand, so each new screen makes them up again. This gives them names and one home, at the same values.'
+export const valuesWhy = 'Some of your values are typed by hand, so each new screen makes them up again. This gives them names, and the values stay the same.'
 export type Source = { path: string; text: string }
 
 export const utility = '(?:bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|outline|fill|stroke|from|via|to|divide|placeholder|decoration|accent|caret|shadow|inset-shadow|inset-ring)'
@@ -283,7 +293,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   const typedRoles: ColorRole[] = typedIn.map(t => ({ name: reused.has(t.name) && config ? classOf(t.name)! : t.name, ...(config && (reused.has(t.name) ? classOf(t.name) !== t.name : inConfig(t.css)) ? { id: reused.has(t.name) ? t.name : idOf(t.name, t.css) } : {}), value: t.own ? t.value : t.css.toUpperCase(), uses: t.own ? usesText(counted.get(t.key)!.kinds) : t.uses, classes: counted.get(t.key)!.classes, css: t.css, ...(t.own ? {} : { typed: true as const }), ...(reused.has(t.name) ? { had: true as const } : {}) }))
   const files = swaps.length
   const rationale = input.clean
-    ? 'Some of your colors are written by hand, so each new screen makes them up again. This gives them names and one home, at the same values.'
+    ? colorsWhy
     : 'These colors live only in classes, so a new page has no name to reach for. A role says what each one is for. The values stay the same. '
       + (roles.length + typedRoles.length) + (roles.length + typedRoles.length === 1 ? ' color gets a role' : ' colors get a role') + '; ' + classEdits + (classEdits === 1 ? ' class in ' : ' classes in ') + files + (files === 1 ? ' file' : ' files') + (classEdits === 1 ? ' reads' : ' read') + (roles.length + typedRoles.length === 1 ? ' it.' : ' them.')
       + (input.questions.length ? ' ' + input.questions.length + (input.questions.length === 1 ? ' question' : ' questions') + ' before it can be applied.' : '')

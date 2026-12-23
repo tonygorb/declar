@@ -15,6 +15,7 @@ import { box, canBox, fontDoor, type Box } from './box.ts'
 import { repoFiles } from './adopt.ts'
 import { keepParts, makePart, readParts, type MadePart } from './parts.ts'
 import { dataPath, gitSync } from './store.ts'
+import { readValues, valuesDiffer, type Named, type Seen } from './value-proof.ts'
 
 /** Why nothing was drafted, as the design words it (D146) */
 export class Unproven extends Error {}
@@ -122,7 +123,7 @@ const plainHook = (scripts: Record<string, string>, name: string) => !scripts['p
 /** Type errors by file and message: the lines move, and an app may have some already */
 const typeErrors = (output: string) => [...output.matchAll(/^(.+?)\(\d+,\d+\): error (TS\d+: .*)$/gm)].map(m => m[1] + ' ' + m[2]).sort()
 
-type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; image: string; title: string; /** The tag and classes of everything that shows */ dressed: string[] }
+type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; image: string; title: string; /** Each element as the browser made it (server/value-proof.ts) */ values?: Seen; /** The tag and classes of everything that shows */ dressed: string[] }
 const widths = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]
 const most = 6
 
@@ -147,7 +148,8 @@ const lovable = ['data-lov-id', 'data-lov-name', 'data-component-path', 'data-co
 /** Where an SVG's lines and points are. A chart works them out as it draws, so the same point is 127.11 once and 127.11000000000001
  *  the next time. Never a size, a stroke or a color */
 const drawn = ['d', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'dx', 'dy', 'transform'], longNumber = /\d*\.?\d+e-\d+|\d*\.\d{7,}/g
-export async function look(context: any, base: string, path: string, mode: string, size: { width: number; height: number }, file: string, attr: string): Promise<Shot | undefined> {
+const shortNumber = (text: string) => text.replace(longNumber, n => String(Number(Number(n).toFixed(6))))
+export async function look(context: any, base: string, path: string, mode: string, size: { width: number; height: number }, file: string, attr: string, /** Read for what each value became: then no class is in the markup, since values are what they hold */ values = false): Promise<Shot | undefined> {
   const page = await context.newPage()
   try {
     await page.setViewportSize(size)
@@ -169,7 +171,7 @@ export async function look(context: any, base: string, path: string, mode: strin
     let last = await shot()
     for (let i = 0; i < 6; i++) { await page.waitForTimeout(500); const next = await shot(); if (next.equals(last)) break; last = next }
     writeFileSync(file, last)
-    const read = await page.evaluate(({ attr, counted, lovable, drawn, longNumber }: { attr: string; counted: string; lovable: string[]; drawn: string[]; longNumber: string }) => {
+    const read = await page.evaluate(({ attr, counted, values, lovable, drawn, longNumber }: { attr: string; counted: string; values: boolean; lovable: string[]; drawn: string[]; longNumber: string }) => {
       const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), marks: number[] = [], dressed: string[] = []
       const id = (value: string) => value.replace(new RegExp(counted, 'g'), 'ID')
       const form = (el: Element): string => {
@@ -177,7 +179,7 @@ export async function look(context: any, base: string, path: string, mode: strin
         const box = el.getBoundingClientRect()
         if (box.width && box.height) dressed.push(el.tagName.toLowerCase() + ' ' + (el.getAttribute('class') ?? ''))
         const attrs = [...el.attributes].flatMap(a => {
-          if (a.name === 'nonce' || lovable.includes(a.name)) return []
+          if (a.name === 'nonce' || lovable.includes(a.name) || values && a.name === 'class') return []
           if (el.namespaceURI === 'http://www.w3.org/2000/svg' && drawn.includes(a.name)) return [a.name + '=' + a.value.replace(new RegExp(longNumber, 'g'), n => String(Number(Number(n).toFixed(6))))]
           if (a.name === attr) { const r = el.getBoundingClientRect(); if (r.width || r.height) marks.push(Number(a.value)); return ['place=' + a.value] }
           // One style is spelled two ways: as the server wrote it, and as the browser does once React sets it. The browser's own
@@ -194,9 +196,10 @@ export async function look(context: any, base: string, path: string, mode: strin
         // goober (TanStack's developer panel, toasts) adds a rule as each piece first draws, in no set order; one class each, so only which ones there are counts
         if ((sheet.ownerNode as Element | null)?.id === '_goober') css.push(...css.splice(from).sort()) }
       return { dom: form(document.documentElement), css, marks: [...new Set(marks)].sort((a, b) => a - b), title: document.title, dressed: [...new Set(dressed)] }
-    }, { attr, counted: countedIds.source, lovable, drawn, longNumber: longNumber.source })
+    }, { attr, counted: countedIds.source, values, lovable, drawn, longNumber: longNumber.source })
+    const seen = values ? await page.evaluate(readValues) as Seen : undefined, plain = (text: string) => withoutPort(text, base)
     const at = new URL(page.url())
-    return { path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }
+    return { ...(seen ? { values: { classes: seen.classes, rules: seen.rules.map(r => ({ at: r.at, text: plain(r.text) })), styles: seen.styles.map(style => plain(style).replace(/^(?:d|x|y|cx|cy): .*$/gm, shortNumber)) } } : {}), path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }
   } catch { return undefined } finally { await page.close().catch(() => undefined) }
 }
 /** Every rule that was there still is, in the same order. More may have come: Tailwind reads the new file's words too */
@@ -223,16 +226,22 @@ function howItRuns(repo: Repo, root: string) {
   return { dev: npm ? { ...found, manager: npm } : found, npm, builds: !!npm && !!scripts.build && plainBuild.test(scripts.build.trim()) && plainHook(scripts, 'build') }
 }
 /** What Declar will run, as the person reads it before the first time (D031): "npm run build and npm run dev" */
-export function commandsFor(repo: Repo, ask: PartAsk) {
-  const how = canBox() ? howItRuns(repo, makePart(repo, ask).root) : undefined
+export const commandsFor = (repo: Repo, ask: PartAsk) => commandsAt(repo, makePart(repo, ask).root)
+/** The same for the app in a folder of the repo; none where no copy of it can be run */
+export function commandsAt(repo: Repo, root: string) {
+  const how = canBox() ? howItRuns(repo, root) : undefined
   return how && (how.builds ? how.npm + ' run build and ' : '') + how.dev.manager + ' run ' + how.dev.script
 }
 
-export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, step: Step = () => undefined): Promise<{ made: MadePart; proof: PartProof }> {
-  const made = makePart(repo, ask)
+type Swap = { path: string; before?: string; after: string }
+type Job = { path: string; mode: string; size: typeof widths[number] }
+/** A copy of the app, shut in, for as long as `work` runs: built with the change in, opened with it and without it. Then it is gone */
+async function inCopy<T>(repo: Repo, root: string, signal: AbortSignal, step: Step, work: (copy: { id: string; shots: string; modes: string[]; put: (files: Swap[], side: 'before' | 'after') => void
+  /** Its build and its types, with the change in. Throws when the change breaks either */ builds: (files: Swap[]) => Promise<{ built?: true; typed?: true }>
+  /** Opens the app as the copy is now; one opened before is closed */ start: () => Promise<Running>; open: (base: string, sharp?: number) => Promise<any>; all: (jobs: Job[], attr: string, /** Read for what each value became */ values?: boolean) => Promise<(Shot | undefined)[]>; stopped: () => void }) => Promise<T>): Promise<T> {
   const id = process.pid + '-' + randomUUID(), dir = join(dataPath, 'runtime', 'parts-' + id), home = join(dir + '-home'), walls = dir + '-box'
   if (!canBox()) throw new Unproven('I can only run a copy of your app safely on a Mac for now')
-  const off = notProven(repo, made.root)
+  const off = notProven(repo, root)
   if (off) throw new Unproven(off)
   let door: Awaited<ReturnType<typeof fontDoor>> | undefined
   let app: Running | undefined, instance: Awaited<ReturnType<typeof browser>> | undefined
@@ -240,12 +249,12 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
   try {
     clearLeft(join(dataPath, 'runtime'))
     mkdirSync(dir, { recursive: true }); mkdirSync(home, { recursive: true })
-    const how = howItRuns(repo, made.root)
+    const how = howItRuns(repo, root)
     if (!how) throw new Unproven('I couldn’t run your app')
     step('Building a copy of your app')
     await copyApp(repo, dir)
     stopped()
-    const copy: Repo = { ...repo, path: join(dir, made.root) }, tmp = join(home, 'tmp')
+    const copy: Repo = { ...repo, path: join(dir, root) }, tmp = join(home, 'tmp')
     mkdirSync(tmp, { recursive: true })
     door = await fontDoor()
     const env = { ...bareEnv(home), ...door.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp }
@@ -255,43 +264,43 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     mkdirSync(walls, { recursive: true, mode: 0o700 })
     const shut = (port?: number) => box(join(walls, boxes++ + '.sb'), [realpathSync(dir), realpathSync(home)], [realpathSync(repo.path)], [door!.port, ...(port ? [port] : [])], next)
     const building = await shut()
-    const put = (files: MadePart['files'], side: 'before' | 'after') => { for (const f of files) placeIn(dir, f.path, side === 'before' && !f.before ? undefined : f[side]) }
+    // Closed first: a dev server that sees its files change would go on writing its own
+    const put = (files: Swap[], side: 'before' | 'after') => { app?.stop(); app = undefined; for (const f of files) placeIn(dir, f.path, side === 'before' && !f.before ? undefined : f[side]) }
 
-    // ---------- Its types, then its build, with the change in
-    put(made.files, 'after')
-    const proof: PartProof = { places: made.places.length, pages: [], modes: [], seen: [], pictures: [] }
-    const tsc = [join(copy.path, 'node_modules/typescript/bin/tsc'), join(dir, 'node_modules/typescript/bin/tsc')].find(existsSync), config = ['tsconfig.app.json', 'tsconfig.json'].find(f => existsSync(join(copy.path, f)))
-    const types = () => run(process.execPath, [tsc!, '--noEmit', '-p', config!], copy.path, env, building, signal, 240000)
-    const build = (more: Record<string, string> = {}) => run(how.npm!, ['run', 'build'], copy.path, { ...env, NODE_ENV: 'production', ...more }, building, signal, 600000)
-    // The build first: it writes files the types need (next-env.d.ts), so both type checks see the same ones
-    let built = how.builds ? await build() : undefined
-    stopped()
-    if (built?.code) {
-      put(made.files, 'before')
-      const alone = await build()
+    const builds = async (files: Swap[]) => {
+      const out: { built?: true; typed?: true } = {}
+      put(files, 'after')
+      const tsc = [join(copy.path, 'node_modules/typescript/bin/tsc'), join(dir, 'node_modules/typescript/bin/tsc')].find(existsSync), config = ['tsconfig.app.json', 'tsconfig.json'].find(f => existsSync(join(copy.path, f)))
+      const types = () => run(process.execPath, [tsc!, '--noEmit', '-p', config!], copy.path, env, building, signal, 240000)
+      const build = (more: Record<string, string> = {}) => run(how.npm!, ['run', 'build'], copy.path, { ...env, NODE_ENV: 'production', ...more }, building, signal, 600000)
+      // The build first: it writes files the types need (next-env.d.ts), so both type checks see the same ones
+      let built = how.builds ? await build() : undefined
       stopped()
-      // Create React App takes any warning as an error where CI is set, as it is here. An app that has some builds for the person, so it is
-      // built as they do. One that has none was built the strict way above, so the change never adds the first
-      const warned = !!alone.code && /Treating warnings as errors because process\.env\.CI/.test(alone.output)
-      if (warned) { put(made.files, 'after'); built = await build({ CI: 'false' }); stopped() }
-      if (built.code) throw Object.assign(new Unproven(alone.code && !warned ? 'a copy of your app doesn’t build, with or without this change' : 'your app didn’t build'), { detail: built.output.slice(-3000) })
+      if (built?.code) {
+        put(files, 'before')
+        const alone = await build()
+        stopped()
+        // Create React App takes any warning as an error where CI is set, as it is here. An app that has some builds for the person, so it is
+        // built as they do. One that has none was built the strict way above, so the change never adds the first
+        const warned = !!alone.code && /Treating warnings as errors because process\.env\.CI/.test(alone.output)
+        if (warned) { put(files, 'after'); built = await build({ CI: 'false' }); stopped() }
+        if (built.code) throw Object.assign(new Unproven(alone.code && !warned ? 'a copy of your app doesn’t build, with or without this change' : 'your app didn’t build'), { detail: built.output.slice(-3000) })
+      }
+      const now0 = tsc && config ? await types() : undefined
+      stopped()
+      if (built) out.built = true
+      if (now0?.code) {
+        put(files, 'before')
+        const was = typeErrors((await types()).output)
+        for (const error of typeErrors(now0.output)) { const at = was.indexOf(error); if (at < 0) throw Object.assign(new Unproven('your app didn’t build'), { detail: error }); was.splice(at, 1) }
+      } else if (now0) out.typed = true
+      return out
     }
-    const now0 = tsc && config ? await types() : undefined
-    stopped()
-    if (built) proof.built = true
-    if (now0?.code) {
-      put(made.files, 'before')
-      const was = typeErrors((await types()).output)
-      for (const error of typeErrors(now0.output)) { const at = was.indexOf(error); if (at < 0) throw Object.assign(new Unproven('your app didn’t build'), { detail: error }); was.splice(at, 1) }
-    } else if (now0) proof.typed = true
-
-    step('Built a copy of your app', true)
-    // ---------- Its pages, before and after
-    step('Opening its pages')
     const shots = captureDir(dataPath, repo), temp = join(walls, 'shots')
     mkdirSync(shots, { recursive: true }); mkdirSync(temp, { recursive: true })
     const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx', '*.js']).some(f => (f.endsWith('.js') ? /prefers-color-scheme:\s*dark|\bdark:[a-z[]/ : /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/).test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
-    const start = async () => { try { const port = await freePort(); return await startApp(copy, how.dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error & { output?: string }).output ?? (error as Error).message }) } }
+    // On a busy Mac an app can say its address and not answer in time: it is started once more
+    const start = async (again = true): Promise<Running> => { app?.stop(); app = undefined; try { const port = await freePort(); return app = await startApp(copy, how.dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); if (again && / didn’t answer$/.test((error as Error).message)) return start(false); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error).message + '\n' + ((error as Error & { output?: string }).output ?? '') }) } }
     // Two loads of an unchanged page have to give the same picture. The graphics card draws a photo's round edge a few pixels differently
     // each time (TailAdmin's avatars, 23 Dec: 22 of 60 looks, 0 without it). Painting a photo in after the page did it once in 160 (horizon)
     instance = await browser(repo, ['--disable-gpu', '--disable-partial-raster', '--disable-checker-imaging'])
@@ -306,22 +315,37 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
       return context
     }
     let n = 0
-    const all = async (base: string, jobs: { path: string; mode: string; size: typeof widths[number] }[], attr: string) => {
-      const context = await open(base), out: (Shot | undefined)[] = []
-      const work = async () => { while (true) { const i = next++; if (i >= jobs.length || signal.aborted) return; const j = jobs[i]; out[i] = await look(context, base, j.path, j.mode, j.size, join(temp, n++ + '.png'), attr) } }
+    const all = async (jobs: Job[], attr: string, values = false) => {
+      const base = app!.url, context = await open(base), out: (Shot | undefined)[] = []
+      const work = async () => { while (true) { const i = next++; if (i >= jobs.length || signal.aborted) return; const j = jobs[i]; out[i] = await look(context, base, j.path, j.mode, j.size, join(temp, n++ + '.png'), attr, values) } }
       let next = 0
       await Promise.all([work(), work(), work()])
       await context.close()
       stopped()
       return jobs.map((_, i) => out[i])
     }
+    return await work({ id, shots, modes, put, builds, start, open, all, stopped })
+  } finally {
+    app?.stop(); door?.close()
+    await instance?.close().catch(() => undefined)
+    for (const at of [dir, home, walls]) try { rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch { /* Windows still holds it; it is in Declar's own folder */ }
+  }
+}
+
+export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, step: Step = () => undefined): Promise<{ made: MadePart; proof: PartProof }> {
+  const made = makePart(repo, ask)
+  return inCopy(repo, made.root, signal, step, async ({ id, shots, modes, put, builds, start, open, all }) => {
+    const proof: PartProof = { places: made.places.length, pages: [], modes: [], seen: [], pictures: [], ...await builds(made.files) }
+    step('Built a copy of your app', true)
+    // ---------- Its pages, before and after
+    step('Opening its pages')
     const was = 'data-declar-was', now = 'data-declar-now'
     put(makePart(repo, ask, was).files.map(f => ({ ...f })), 'before')
-    app = await start()
+    let app = await start()
     // The pages they are on first, then the ones the first page links to
-    const first = await (async () => { const context = await open(app!.url), page = await context.newPage(); try { await page.goto(app!.url, { waitUntil: 'load', timeout: 60000 }); return (await routes(page, app!.url, most)).map(r => r.path) } catch { return ['/'] } finally { await context.close() } })()
+    const first = await (async () => { const context = await open(app.url), page = await context.newPage(); try { await page.goto(app.url, { waitUntil: 'load', timeout: 60000 }); return (await routes(page, app.url, most)).map(r => r.path) } catch { return ['/'] } finally { await context.close() } })()
     const paths = [...new Set([...made.pages.slice(0, 12), ...first])]
-    const pass = await all(app.url, paths.map(path => ({ path, mode: 'Light', size: widths[0] })), was)
+    const pass = await all(paths.map(path => ({ path, mode: 'Light', size: widths[0] })), was)
     // One page can stand behind many addresses (a sign-in page): each is looked at once; those that show a place come first
     const pages: Shot[] = []
     for (const s of pass) if (s && !pages.some(p => p.final === s.final)) pages.push(s)
@@ -337,17 +361,17 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     showed(new Set(pages.flatMap(p => p.marks)))
     pages.sort((a, b) => Number(b.marks.length > 0) - Number(a.marks.length > 0))
     const jobs = pages.slice(0, most).flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
-    const one = await all(app.url, jobs, was), two = await all(app.url, jobs, was)
+    const one = await all(jobs, was), two = await all(jobs, was)
     // Each look's picture, from a page that shows it
     const pictures = async (attr: string, side: 'before' | 'after') => {
-      const context = await open(app!.url, 2)
+      const context = await open(app.url, 2)
       try {
         for (const [i, variant] of made.plan.variants.entries()) {
           const look = variant.name ?? '', numbers = made.places.flatMap((p, at) => p.look === look ? [at + 1] : []), page = pages.find(p => p.marks.some(m => numbers.includes(m)))
           if (!page) continue
           const tab = await context.newPage(), file = 'part-' + id + '-' + i + '-' + side + '.png'
           try {
-            await tab.setViewportSize(widths[0]); await tab.goto(new URL(page.path, app!.url).href, { waitUntil: 'load' }); await tab.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
+            await tab.setViewportSize(widths[0]); await tab.goto(new URL(page.path, app.url).href, { waitUntil: 'load' }); await tab.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
             const at = '[' + attr + '="' + page.marks.find(m => numbers.includes(m)) + '"]'
             // A part as wide as the page is taken at a phone's width, where its words can still be read
             if (((await tab.locator(at).first().boundingBox())?.width ?? 0) > 480) { await tab.setViewportSize(widths[1]); await tab.waitForTimeout(300) }
@@ -359,7 +383,6 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
       } finally { await context.close() }
     }
     await pictures(was, 'before')
-    app.stop(); app = undefined
     put(makePart(repo, ask, was).files, 'before')
     const after = makePart(repo, ask, now)
     put(after.files, 'after')
@@ -367,14 +390,14 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     step('Comparing them')
     app = await start()
     const same = (a: Shot, b: Shot) => a.final === b.final && a.dom === b.dom && holds(a.css, b.css) && sameImage(a.image, b.image)
-    let three = await all(app.url, jobs, now)
+    let three = await all(jobs, now)
     const seen = new Set<number>(), differ: { i: number; why: Error }[] = [], good = new Set<string>(), skipped = new Map<string, string>()
     for (const [i, job] of jobs.entries()) {
       const a = one[i], b = two[i]
       // A page that changes by itself can't show whether this changed it
       if (!a || !b || !same(a, b)) { skipped.set(job.path, a && b ? 'before twice, ' + job.mode + ' ' + job.size.width + ' ' + differs(a, b) : 'before, did not open'); continue }
       // One that didn't open is tried once more; one that opened and differs never is: only the app without the change can excuse it
-      const c = three[i] ?? (await all(app.url, [job], now))[0]
+      const c = three[i] ?? (await all([job], now))[0]
       if (!c || !same(a, c)) { differ.push({ i, why: Object.assign(new Unproven('the pages didn’t look the same after'), { detail: job.path + ' ' + job.mode + ' ' + job.size.width + ' ' + differs(a, c) }) }); continue }
       good.add(job.path)
     }
@@ -382,18 +405,16 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     if (!good.size && !skipped.size && three.every(s => !s)) throw new Unproven('I couldn’t run your app')
     // Before it says no: the app as it was, started once more. A page that differs from itself then can't blame the change
     if (differ.length) {
-      app.stop(); app = undefined
-      put(makePart(repo, ask, was).files, 'before')
+        put(makePart(repo, ask, was).files, 'before')
       app = await start()
       for (const d of differ) {
         const job = jobs[d.i], first = one[d.i]!
         if (skipped.has(job.path)) continue
-        const other = await movesAlone(async () => (await all(app!.url, [job], was))[0], look => !same(first, look))
+        const other = await movesAlone(async () => (await all([job], was))[0], look => !same(first, look))
         if (!other) throw d.why
         skipped.set(job.path, 'before, started again, ' + differs(first, other))
       }
-      app.stop(); app = undefined
-      put(after.files, 'after')
+        put(after.files, 'after')
       app = await start()
     }
     // A page that changes by itself, at any size or mode, says nothing about the places on it
@@ -407,9 +428,68 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     const current = makePart(repo, ask)
     if (JSON.stringify(current.changes) !== JSON.stringify(made.changes)) throw new Error('The files changed while Declar checked them. Try again.')
     return { made, proof }
-  } finally {
-    app?.stop(); door?.close()
-    await instance?.close().catch(() => undefined)
-    for (const at of [dir, home, walls]) try { rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch { /* Windows still holds it; it is in Declar's own folder */ }
-  }
+  })
+}
+
+export type ValueProof = { built?: true; typed?: true; /** The pages that look the same */ opened: number; pages: string[]; modes: string[]; /** New names an element on those pages has */ shown: string[] }
+/** The same for a change that gives typed values names: every page the app links to, up to six, has to hold the same markup, the same
+ *  rules and the same computed styles once each name is read back as its value, and give the same picture. `make` drafts the change
+ *  from the app's files, and is asked again at the end, since the person may have gone on working. colored: the files with the
+ *  change's colors alone, when it has some. A class that reads a color by name compiles to another rule, so the colors are compared
+ *  as the page shows them, against the app as it is, and the rest rule by rule against the colors */
+export async function proveValues(repo: Repo, root: string, make: () => { files: Swap[]; colored?: Swap[]; named: Named[] }, signal: AbortSignal, step: Step = () => undefined): Promise<ValueProof> {
+  const { files, colored, named } = make()
+  return inCopy(repo, root, signal, step, async ({ modes, put, builds, start, open, all }) => {
+    const proof: ValueProof = { opened: 0, pages: [], modes, shown: [], ...await builds(files) }
+    step('Built a copy of your app', true)
+    step('Opening its pages')
+    put(files, 'before')
+    const app = await start(), context = await open(app.url), page = await context.newPage()
+    let paths = ['/']
+    try { await page.goto(app.url, { waitUntil: 'load', timeout: 60000 }); paths = (await routes(page, app.url, most)).map(r => r.path) } catch { /* its first page alone */ } finally { await context.close() }
+    const pages: Shot[] = []
+    for (const s of await all(paths.map(path => ({ path, mode: 'Light', size: widths[0] })), '')) if (s && !pages.some(p => p.final === s.final)) pages.push(s)
+    if (!pages.length) throw new Unproven('I couldn’t run your app')
+    const jobs = pages.slice(0, most).flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
+    proof.opened = Math.min(pages.length, most)
+    const shows = (a: Shot, b: Shot | undefined) => !b ? 'did not open' : a.final !== b.final || a.dom !== b.dom ? differs(a, { ...b, css: a.css }) : sameImage(a.image, b.image) ? undefined : differs({ ...a, css: [] }, { ...b, css: [] })
+    const differ = (a: Shot, b: Shot | undefined, names: Named[]) => !b || a.final !== b.final || a.dom !== b.dom ? shows(a, b) : valuesDiffer(a.values!, b.values!, names) ?? shows(a, b)
+    const was = colored ? await all(jobs, '', true) : undefined
+    if (colored) { put(files, 'before'); put(colored, 'after'); await start() }
+    const one = await all(jobs, '', true), two = await all(jobs, '', true)
+    step('Opened ' + proof.opened + (proof.opened === 1 ? ' page' : ' pages'), true)
+    step('Comparing them')
+    put(files, 'after')
+    await start()
+    const three = await all(jobs, '', true), moves = new Map<string, string>(), good = new Set<string>(), bad: { job: Job; first: Shot; why: string; plain?: true }[] = []
+    for (const [i, job] of jobs.entries()) {
+      const a = one[i], self = a ? differ(a, two[i], []) : 'did not open'
+      // A page that changes by itself can't show whether this changed it
+      if (!a || self) { moves.set(job.path, self!); continue }
+      const after = three[i] ?? (await all([job], '', true))[0], why = differ(a, after, named), first = was?.[i], color = was && !why ? first ? shows(first, after) : 'did not open' : undefined
+      if (why) bad.push({ job, first: a, why }); else if (color && !first) moves.set(job.path, color); else if (color) bad.push({ job, first: first!, why: color, plain: true }); else good.add(job.path)
+    }
+    // Before it says no: the app as it was, started once more. A page that then differs from itself can't blame the change
+    for (const plain of [undefined, true] as const) {
+      const wrong = bad.filter(b => b.plain === plain)
+      if (!wrong.length) continue
+      put(files, 'before')
+      if (!plain && colored) put(colored, 'after')
+      await start()
+      const unlike = plain ? shows : (a: Shot, b: Shot | undefined) => differ(a, b, [])
+      for (const { job, first, why } of wrong) {
+        if (moves.has(job.path)) continue
+        const other = await movesAlone(async () => (await all([job], '', true))[0], seen => !!unlike(first, seen))
+        if (!other) throw Object.assign(new Unproven('the pages didn’t look the same after'), { detail: job.path + ' ' + job.mode + ' ' + job.size.width + ' ' + why })
+        moves.set(job.path, 'started again, ' + unlike(first, other))
+      }
+    }
+    proof.pages = [...good].filter(path => !moves.has(path))
+    if (!proof.pages.length) throw Object.assign(new Unproven('the pages change by themselves, so I couldn’t compare them'), { detail: [...moves].map(m => m.join(': ')).join('\n') })
+    const on = new Set(jobs.flatMap((job, i) => proof.pages.includes(job.path) ? three[i]?.values?.classes.flatMap(list => list.split(/\s+/)) ?? [] : []).map(cls => /^(?:.*:)?!?(.+?)!?$/.exec(cls)?.[1]))
+    proof.shown = named.filter(n => on.has(n.to)).map(n => n.to)
+    step('Compared them', true)
+    if (JSON.stringify(make().files) !== JSON.stringify(files)) throw new Error('The files changed while Declar checked them. Try again.')
+    return proof
+  })
 }

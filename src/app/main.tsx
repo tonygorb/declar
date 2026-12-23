@@ -21,7 +21,7 @@ import { readableAsk } from '../../shared/check.ts'
 import { addWhatFits, readImage, type Attached } from './composer-parts.tsx'
 import { allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
 import { PartOrChange, type PartActions } from './parts.tsx'
-import { partAnswers, partAsks, partOf, partRuns, partStep, type PartAnswer } from './part-words.ts'
+import { partAnswers, partAsks, partOf, partRuns, partStep, valuesAsk, valuesOf, type PartAnswer } from './part-words.ts'
 import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
 import { FirstRun, Welcome, type Brought } from './firstrun.tsx'
@@ -590,7 +590,7 @@ function App() {
     undo: async id => { if (!workspace) return; setWorkspace(await changesApi.partUndo(workspace.repo.id, id)); void loadProjects(); void conversation.reload() } }
   const answerPart = async (id: string, answer: PartAnswer, label = partAnswers[answer]) => {
     if (!workspace || conversation.busy) return
-    const repo = workspace.repo.id, from = partOf(workspace.proposals.find(item => item.id === id))?.thread, talk = conversation.list.find(item => item.id === from)
+    const repo = workspace.repo.id, change = workspace.proposals.find(item => item.id === id), from = change?.origin?.kind === 'color-roles' ? change.origin.thread : partOf(change)?.thread, talk = conversation.list.find(item => item.id === from)
     if (talk && talk.id !== conversation.thread?.id) conversation.show(talk)
     setPhoneTab('conv'); if (folded) setConvOpen(true)
     await conversation.send(label, [], undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { id, answer, ...(talk ? { thread: talk.id } : {}) })
@@ -721,7 +721,8 @@ function App() {
         else if (action === 'references') { setInto(workspace.repo); setOverlay('references') }
         else if (action === 'connect-app') void ready().then(() => setOverlay('connect-app'))
         // A new conversation's next steps (D086): review a pending change, fix a finding, or run Check
-        else if (action.startsWith('review:')) review(action.slice(7))
+        // A cleanup that names more than colors asks to check it in the app first, in the conversation (sc-clean-change-run)
+        else if (action.startsWith('review:')) { const id = action.slice(7), item = workspace.proposals.find(p => p.id === id); review(id); if (valuesAsk(item) && !valuesOf(item)!.asked) void answerPart(id, 'review') }
         else if (part) void answerPart(part.id, part.answer, message?.next?.find(step => step.action === action)?.label)
         // Review Overview, Dark (sc-review-changed): the screen that changed, on Screens
         // Try again on a redo that couldn't run (sc-review-rejected): the same note, sent again

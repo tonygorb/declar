@@ -82,12 +82,12 @@ export function draftPart(repo: Repo, input: PartInput, author: string): Proposa
 }
 
 /** The person said Declar may run this app without asking again: here, or on import (D031) */
-const trusted = (repo: Repo) => !!keptParts(repo).told || !!importRun(repo)?.trusted
+export const trusted = (repo: Repo) => !!keptParts(repo).told || !!importRun(repo)?.trusted
 /** Its own settings are in a file the copy never gets */
 const settings = (repo: Repo) => ['.env', '.env.local', '.env.development', '.env.development.local', '.dev.vars'].some(file => existsSync(join(repo.path, file)))
 const check = (id: string, label: string): Next => [{ icon: 'check', label, action: 'part-check:' + id }]
 const about = (o: PartOrigin) => 'your ' + o.title.charAt(0).toLowerCase() + o.title.slice(1) + ': ' + count(o.places.length, 'copy').replace(/copy$/, 'copies') + ' in ' + count(new Set(o.places.map(p => p.file)).size, 'file') + '.'
-type Said = { text: string; next?: Next }
+export type Said = { text: string; next?: Next }
 
 /** No packages in the app's folder, nor in the repo's when the app is inside it */
 function packagesMissing(repo: Repo, ask: PartAsk) {
@@ -139,7 +139,7 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
   }
 }
 /** The person's answer, or their OK to open the app */
-export async function answerPart(repo: Repo, id: string, answer: 'same' | 'separate' | 'check' | 'always' | 'later', signal: AbortSignal, step: (text: string, done?: boolean) => void): Promise<Said> {
+export async function answerPart(repo: Repo, id: string, answer: 'same' | 'separate' | 'check' | 'always' | 'later' | 'review', signal: AbortSignal, step: (text: string, done?: boolean) => void): Promise<Said> {
   const origin = partOf(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
   if (!origin) throw new Error('This change was already reviewed or removed.')
   if (answer === 'separate') return separate(repo, id, origin)

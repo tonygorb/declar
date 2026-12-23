@@ -1,0 +1,74 @@
+// A cleanup's text sizes join its change once the app was checked with them: the proof is for exactly those changes, and Apply
+// refuses anything else (server/value-turn.ts, server/store.ts)
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const dir = mkdtempSync(join(tmpdir(), 'declar-cleanup-values-'))
+process.env.DECLAR_DATA_DIR = join(dir, 'data')
+const { getRepo, initSystem, decideProposal, proposalsOf, reviseProposal, updateProposal } = await import('../server/store.ts')
+const { makeColorTokens } = await import('../server/standard.ts')
+const { reportOf } = await import('../server/value-turn.ts')
+test.after(() => rmSync(dir, { recursive: true, force: true }))
+
+const path = join(dir, 'shop'), put = (file: string, text: string) => { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
+put('package.json', JSON.stringify({ name: 'shop', scripts: { dev: 'vite', build: 'vite build' }, dependencies: { react: '19', vite: '7' } }))
+put('.gitignore', 'node_modules\n')
+put('node_modules/.keep', '') // its packages are installed: Declar runs only an app that has them
+put('src/globals.css', '@import "tailwindcss";\n:root {\n  --background: #ffffff;\n}\n@theme inline {\n  --color-background: var(--background);\n}\n')
+put('src/app.tsx', 'export const App = () => <div>' + '<p className="text-[11px] bg-[#9BDF26]">a</p>'.repeat(3) + '<p className="text-[13px]">b</p></div>\n')
+execFileSync('git', ['init', '-q'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path }); execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one'], { cwd: path })
+const repo = getRepo(path)
+initSystem(repo, { mode: 'blank' })
+const draft = (calls?: string[]) => makeColorTokens(repo, { clean: true, names: [], questions: [], typed: [{ value: '#9BDF26', name: 'brand', uses: 'pill' }], title: 'Clean up shop' }, 'Declar', calls)
+const now = (id: string) => proposalsOf(repo).find(p => p.id === id)!, valuesOf = (id: string) => { const o = now(id).origin; return o?.kind === 'color-roles' ? o.values : undefined }
+
+test('the change holds its colors alone until the check, and can’t be applied while it is asked for', { skip: process.platform !== 'darwin' }, () => {
+  const { id } = draft()
+  assert.deepEqual(valuesOf(id), { names: [{ kind: 'text', name: 'text-2xs', value: '11px', places: 3 }], left: 1, state: 'ask', runs: 'npm run build and npm run dev' })
+  assert.ok(!JSON.stringify(now(id).changes).includes('text-2xs'))
+  assert.throws(() => decideProposal(repo, id, 'apply'), /hasn’t been checked in your app yet/)
+  assert.match(reportOf(repo, now(id))!, /I can give 2 of them a name: a color and a text size\. The one you repeat most is/)
+  decideProposal(repo, id, 'reject')
+})
+
+test('another agent’s draft names the colors alone: it has no conversation in Declar to ask in', () => {
+  const { id } = draft(['make_cleanup'])
+  assert.equal(valuesOf(id), undefined)
+  decideProposal(repo, id, 'reject')
+})
+
+test('the proof is for the changes it was made with: an edit after it ends it, and one during it stops it being written', { skip: process.platform !== 'darwin' }, () => {
+  const { id } = draft(), item = now(id), origin = item.origin as Extract<typeof item.origin, { kind: 'color-roles' }>
+  const done = { ...origin, values: { ...origin.values!, state: 'done' as const, proof: { pages: 1, same: 1 } } }, was = { title: item.title, rationale: item.rationale, changes: item.changes }
+  assert.throws(() => reviseProposal(repo, id, was, done, item.changes.slice(1)), /edited meanwhile/)
+  assert.equal(valuesOf(id)!.state, 'ask')
+  reviseProposal(repo, id, was, done, item.changes)
+  assert.equal(valuesOf(id)!.state, 'done')
+  updateProposal(repo, id, p => ({ ...p, title: 'Clean up' }))
+  assert.equal(valuesOf(id)!.state, 'done', 'its title isn’t what was checked')
+  updateProposal(repo, id, p => ({ ...p, changes: p.changes.map(c => c.kind === 'token' && c.value ? { ...c, value: { ...c.value, description: 'Edited' } } : c) }))
+  assert.equal(valuesOf(id)!.state, 'edited')
+  assert.equal(valuesOf(id)!.proof, undefined)
+  // A proof nobody made from the changes is worth nothing
+  updateProposal(repo, id, p => ({ ...p, origin: done }))
+  assert.equal(valuesOf(id)!.state, 'edited')
+})
+
+test('an app whose stylesheet only starts Tailwind gets its names there; with two that start it, none', { skip: process.platform !== 'darwin' }, async () => {
+  const { valuesFor } = await import('../server/value-turn.ts')
+  const app = (name: string, files: Record<string, string>) => {
+    const path = join(dir, name)
+    for (const [file, text] of Object.entries({ 'package.json': JSON.stringify({ name, scripts: { dev: 'vite' }, dependencies: { tailwindcss: '^3.4.0' } }), 'node_modules/.keep': '', '.gitignore': 'node_modules\n',
+      'tailwind.config.js': 'export default {\n  content: [\'./src/**/*.tsx\'],\n  theme: {\n    extend: {},\n  },\n}\n', 'src/app.tsx': 'export const App = () => <div>' + '<p className="text-[11px]">a</p>'.repeat(3) + '</div>\n', ...files })) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
+    execFileSync('git', ['init', '-q'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path })
+    const repo = getRepo(path); initSystem(repo, { mode: 'blank' })
+    return valuesFor(repo, [])?.names.map(n => n.name)
+  }
+  const start = '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n'
+  assert.deepEqual(app('bolt', { 'src/index.css': start, 'src/main.tsx': "import './index.css'\n" }), ['text-2xs'])
+  assert.equal(app('two', { 'src/index.css': start, 'src/main.tsx': "import './index.css'\nimport './admin.css'\n", 'src/admin.css': start }), undefined)
+})

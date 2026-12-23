@@ -8,9 +8,9 @@ import { notColor, utility, type Source, type Swap } from '../shared/color-roles
 import { kindOf } from '../shared/standard.ts'
 
 type Node = { type: string; start: number; end: number; [key: string]: unknown }
-type Span = { start: number; end: number; /** Joined to something else on this side, so its first or last class may be half a class */ openStart?: boolean; openEnd?: boolean; /** The branches it is in: two sides of one condition never show together */ sides: string[] }
+export type Span = { start: number; end: number; /** Joined to something else on this side, so its first or last class may be half a class */ openStart?: boolean; openEnd?: boolean; /** The branches it is in: two sides of one condition never show together */ sides: string[] }
 /** The classes one element or one helper call can give. open: others can join them that aren't written here */
-type Group = { spans: Span[]; open: boolean }
+export type Group = { spans: Span[]; open: boolean }
 const helpers = new Set(['cn', 'cx', 'clsx', 'cva', 'tv', 'twMerge', 'twJoin', 'classNames', 'classnames'])
 const classAttribute = /^(class|className|classNames|\w+Class(Name|Names)?)$/
 // An email or a share image is drawn without the app's stylesheet, where the new name lives; a native app has no stylesheet at all
@@ -51,7 +51,7 @@ function classesIn(node: unknown, out: Group, at: { start?: boolean; end?: boole
   }
 }
 const blank = (m: string) => m.replace(/[^\n]/g, ' ')
-function groupsOf({ path, text }: Source, app: App): Group[] {
+export function groupsOf({ path, text }: Source, app: App): Group[] {
   const out: Group[] = []
   if (apart.test(text) || apart.test(path)) return out
   if (/\.(tsx|jsx)$/.test(path)) {
@@ -112,8 +112,8 @@ export function order(a: string, z: string) {
 }
 /** Tailwind 3's: the plain order of their characters, so gray-100 comes before gray-50 (23 Dec, built with 3.3.6 and 3.4.17) */
 export const order3 = (a: string, z: string) => a < z ? -1 : a > z ? 1 : 0
-type App = { /** cn and twMerge, when they are tailwind-merge */ merges: Set<string>; has: (component: string) => boolean; /** A component from a package, or one whose file merges the classes it is given */ takes: (component: string) => boolean; /** Every color class the app writes, by group */ all: Map<string, Set<string>> }
-function appOf(sources: Source[]): App {
+export type App = { /** cn and twMerge, when they are tailwind-merge */ merges: Set<string>; has: (component: string) => boolean; /** A component from a package, or one whose file merges the classes it is given */ takes: (component: string) => boolean; /** Every color class the app writes, by group */ all: Map<string, Set<string>> }
+export function appOf(sources: Source[]): App {
   const code = sources.filter(f => /\.(tsx|jsx|ts|js|mjs|vue|svelte|astro)$/.test(f.path)), merges = new Set<string>()
   if (code.some(f => /from\s*["']tailwind-merge["']/.test(f.text))) {
     merges.add('twMerge')
