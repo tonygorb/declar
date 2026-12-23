@@ -21,6 +21,7 @@ export type CodeValue = {
   files: string[]
   /** How the uses read, for a color's role: fill, text, line, placeholder, hover fill … */
   kinds?: Record<string, number>
+  /** Of its uses, the ones only Dark shows (dark:text-gray-400) */ dark?: number
   /** Where it sits on its scale; groups sort by it (rows sort by scale order, never by count), except colors */
   order: number
   /** Extra words a row shows after the value: a size's line height, a weight's number */
@@ -68,10 +69,11 @@ function classesOf(sources: Source[]) {
 
 const rem = (value: string) => { const m = /^(-?[\d.]+)rem$/.exec(value); return m ? Number(m[1]) * 16 : undefined }
 const px = (n: number) => (Math.round(n * 100) / 100) + 'px'
-function add(map: Map<string, CodeValue>, key: string, file: string, fill: Omit<CodeValue, 'key' | 'uses' | 'files'>, kind?: string) {
+function add(map: Map<string, CodeValue>, key: string, file: string, fill: Omit<CodeValue, 'key' | 'uses' | 'files'>, kind?: string, dark = false) {
   const v = map.get(key) ?? { key, uses: 0, files: [], ...fill }
   v.uses++
   if (!v.files.includes(file)) v.files.push(file)
+  if (dark) v.dark = (v.dark ?? 0) + 1
   if (kind) v.kinds = { ...v.kinds, [kind]: (v.kinds?.[kind] ?? 0) + 1 }
   map.set(key, v)
 }
@@ -109,7 +111,7 @@ export function readStandard(sources: Source[], themeCss: string, appCss: string
     if ((m = colorUtility.exec(c))) {
       const [name, alpha] = m[2].split('/')
       const value = theme.get('--color-' + name)
-      if (value && !has('--color-' + name)) add(color, name, file, { value, css: value, order: 0 }, kindOf(m[1], variants))
+      if (value && !has('--color-' + name)) add(color, name, file, { value, css: value, order: 0 }, kindOf(m[1], variants), variants.includes('dark'))
       if (alpha && /^\d+$/.test(alpha) && (value || has('--color-' + name))) add(alphas, '/' + alpha, file, { value: String(Number(alpha) / 100) + ' on a color', order: Number(alpha) })
       if (value || has('--color-' + name)) continue
     }

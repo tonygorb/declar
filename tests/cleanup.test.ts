@@ -169,15 +169,13 @@ test('a cleanup drafted before it kept to colors can’t be applied, even when i
   }
   assert.equal(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), page)
 })
-test('a cleanup that only points classes at tokens the system has still waits for its questions, and for the system it was drafted on', () => {
+test('a cleanup that only points classes at tokens the system has asks no questions, and still waits for the system it was drafted on', () => {
   const lime = { type: 'color' as const, value: { colorSpace: 'srgb', components: [155 / 255, 223 / 255, 38 / 255], hex: '#9bdf26' } }
   const repo = app('reuse', { 'app/globals.css': css.replace('--bg: #fff;', '--bg: #fff;\n  --lime: #9bdf26;').replace('--color-bg: var(--bg);', '--color-bg: var(--bg);\n  --color-lime: var(--lime);'), 'app/page.tsx': page })
   const set = (value: unknown) => store.decideProposal(repo, store.draftProposal(repo, { title: 't', rationale: 'r', changes: [{ kind: 'token', id: 'lime', value }] } as never, 'Declar').id, 'apply')
   set(lime)
   const input = { typed: [{ ...typed, name: 'lime' }] }
-  const asks = systemTool(repo, 'make_cleanup', { ...input, questions: [{ value: '#9BDF26', text: 'Is it the brand?' }] }, own) as { id: string }
-  assert.ok(store.workspace(repo).proposals.find(p => p.id === asks.id)!.changes.every(c => c.kind === 'code'))
-  assert.throws(() => store.decideProposal(repo, asks.id, 'apply'), /Answer the questions first/)
+  assert.throws(() => systemTool(repo, 'make_cleanup', { ...input, questions: [{ value: '#9BDF26', text: 'Is it the brand?' }] }, own), /questions/)
   const plain = systemTool(repo, 'make_cleanup', input, own) as { id: string }
   set({ ...lime, value: { colorSpace: 'srgb', components: [1, 0, 0], hex: '#ff0000' } })
   assert.throws(() => store.decideProposal(repo, plain.id, 'apply'), /The system changed since/)

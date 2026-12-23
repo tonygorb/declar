@@ -82,6 +82,11 @@ test('with no colors to name the change waits for the check, and Not now says no
   assert.equal(valuesOf(id)!.state, 'ask'); assert.throws(() => decideProposal(repo, id, 'apply'), /hasn’t been checked/)
   assert.throws(() => makeColorTokens(repo, { clean: true, names: [], questions: [] }, 'Declar', ['make_cleanup']), /Name at least one color/)
   decideProposal(repo, id, 'reject')
+  // One whose only color does different jobs: the color is counted, and the text sizes still wait for the check
+  const left = makeColorTokens(repo, { clean: true, names: [], questions: [], leave: ['orange-500'] }, 'Declar'), o = left.origin as Extract<NonNullable<typeof left.origin>, { kind: 'color-roles' }>
+  assert.equal(o.jobs, 1); assert.equal(o.values!.state, 'ask'); assert.match(reportOf(repo, now(left.id))!, /\n\n1 color does different jobs in different places, so it was left as it is\.\n\nIt’s one change/)
+  assert.throws(() => makeColorTokens(repo, { clean: true, names: [], questions: [], leave: ['orange-500'] }, 'Declar', ['make_cleanup']), /does different jobs/)
+  decideProposal(repo, left.id, 'reject')
 })
 
 test('undoing the last edit of a checked cleanup brings its check back; an edit before it stays', { skip: process.platform !== 'darwin' }, async () => {

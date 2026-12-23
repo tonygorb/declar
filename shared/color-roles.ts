@@ -20,6 +20,7 @@ export type ColorRole = { name: string; value: string; uses: string; classes: nu
 export type ColorQuestion = { value: string; text: string; css?: string }
 export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRole[]; /** Classes that read a token of another shade, as the person asked: these places change on screen */ merged?: { value: string; into: string; classes: number; /** Both colors, before and after (none on a change drafted before 22 Dec) */ css?: string; intoCss?: string }[]; /** The stylesheet's blocks this change adds lines to */ blocks?: string[]; /** The Tailwind 3 config this change adds the names to */ config?: string; questions: ColorQuestion[]; stay: string[]; kept?: string[]
   /** D124 Clean up, colors only (23 Dec) */ clean?: true; /** Colors typed out elsewhere in the code, left as they are */ left?: number; /** Classes that still type out a color this change names, by file and line */ still?: { value: string; places: string[] }[]
+  /** Colors asked for that couldn't get a name, and why */ out?: { value: string; why: string }[]; /** How many do different jobs, left as they are */ jobs?: number
   /** The other kinds of typed values a cleanup names. They join the change only once the app was built and opened with them */ values?: TypedValues
   /** An outside agent's draft (D119, sc-agent-draft): who, and the calls it made before proposing */ agent?: string; calls?: string[] }
 export type TypedKind = 'text' | 'leading' | 'space' | 'corner' | 'shadow' | 'line'
@@ -40,6 +41,8 @@ export const colorsWhy = 'Some of your colors are written by hand, so each new s
 /** Said when a cleanup was edited after its check, or while it ran (sc-clean-change-edited) */
 export const editedLine = (who: string) => 'This cleanup was edited, so ' + (who === 'I' ? 'I need' : who + ' needs') + ' to check it again before you apply it.'
 export const valuesWhy = 'Some of your values are typed by hand, so each new screen makes them up again. This gives them names, and the values stay the same.'
+/** 23 Dec: a color that does different jobs is left, not asked about (D124) */
+export const jobsLine = (n: number) => n === 1 ? '1 color does different jobs in different places, so it was left as it is.' : n.toLocaleString('en-US') + ' colors do different jobs in different places, so they were left as they are.'
 export type Source = { path: string; text: string }
 
 export const utility = '(?:bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|outline|fill|stroke|from|via|to|divide|placeholder|decoration|accent|caret|shadow|inset-shadow|inset-ring)'
@@ -105,6 +108,7 @@ export const linesIn = (spot: Spot, lines: string[]): Insert[] => {
 export type CodeEdit = { path: string; line: number; before: string; after: string }
 export type CleanupInput = {
   clean?: true
+  /** Colors that do different jobs, left as they are and counted */ leave?: string[]
   /** Colors typed out in classes (bg-[#9BDF26]), each with its role, its uses in words, and files left as they are */
   typed?: { value: string; name: string; uses: string; keep?: string[] }[]
   /** Shadows typed out in classes, each with a name for what it is for */
@@ -144,14 +148,17 @@ export function hoverLost(before: string, after: string) {
   const was = pairs(before), now = pairs(after)
   return now.length > was.length ? now.find(name => !was.includes(name)) : undefined
 }
-export function colorRolesDraft(swapClasses: Swap, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; title?: string; why?: string } & CleanupInput, colors: CodeValue[], sources: Source[], stylesheet: Source | undefined, modes: string[], taken: (name: string) => boolean, colorOf: (name: string, mode?: string) => string | undefined = () => undefined, config?: ConfigHome): { draft: Draft; origin: ColorRoles } {
+export function colorRolesDraft(swapClasses: Swap, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; title?: string; why?: string } & CleanupInput, colors: CodeValue[], sources: Source[], stylesheet: Source | undefined, modes: string[], taken: (name: string) => boolean, colorOf: (name: string, mode?: string) => string | undefined = () => undefined, config?: ConfigHome, /** The system has this color under this name, the same in every mode */ holds: (name: string, css: string) => boolean = () => false): { draft: Draft; origin: ColorRoles } {
   const byKey = new Map(colors.map(c => [c.key, c]))
   const hexOf = (value: string) => { const v = value.trim().toLowerCase(); if (!/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(v)) throw new Error(value + ' isn’t a color typed out as hex, such as #9BDF26.'); return v }
   // `key` is how a class writes the color: [#9bdf26], or blue-600. On Tailwind 3 one of Tailwind's own gets its name the same way a
   // typed one does, in the config or as a variable
+  const has = (n: { value: string; name: string }) => !config && byKey.has(n.value) && holds(n.name, byKey.get(n.value)!.value)
   const typedIn: { value: string; name: string; uses: string; keep?: string[]; key: string; css: string; own?: true }[] = [
     ...(input.typed ?? []).map(t => ({ ...t, key: '[' + hexOf(t.value) + ']', css: hexOf(t.value) })),
-    ...(config ? input.names : []).map(n => ({ ...n, uses: '', key: n.value, css: byKey.has(n.value) ? hexOf(byKey.get(n.value)!.value) : '', own: true as const }))]
+    ...(config ? input.names : []).map(n => ({ ...n, uses: '', key: n.value, css: byKey.has(n.value) ? hexOf(byKey.get(n.value)!.value) : '', own: true as const })),
+    // Tailwind 4: a color the app has a name for already only gets that name in its classes
+    ...input.names.filter(has).map(n => ({ ...n, uses: '', key: n.value, css: byKey.get(n.value)!.value, own: true as const }))]
   const seen = new Set<string>(), reused = new Set<string>()
   const classOf = (id: string) => config ? config.classOf(id) : cssName(id).slice(2)
   const named = (name: string) => {
@@ -166,11 +173,11 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   }
   for (const { value, name } of input.names) {
     const color = byKey.get(value)
-    if (!color) throw new Error(value + ' isn’t a color your classes use outside the system. Name only the colors in the code only.')
+    if (!color) throw new Error(value + ' isn’t one of Tailwind’s own colors in this app’s classes.')
     // Asked for by the person (a title says so), a color used once can have a name too: "no orange left" stopped at two classes
     // (test round 9, Priya)
     if (color.uses < 3 && !input.title) throw new Error(value + ' is used ' + color.uses + (color.uses === 1 ? ' time' : ' times') + ': a color used once or twice stays a class.')
-    if (!config) named(name)
+    if (!config && !has({ value, name })) named(name)
     if (input.names.filter(n => n.value === value).length > 1) throw new Error(value + ' has two names. Give it one, or ask the person.')
   }
   // Two shades made one, or a last stray class pointed at the brand, when the person asks for it (test round 9: Dana's grays, Theo's
@@ -190,7 +197,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     if (!inClasses(t.key, own.filter(f => !t.keep?.includes(f.path)))) throw new Error(t.value + ' isn’t written in a color class' + (t.keep?.length ? ' outside the files you keep' : '') + '. Leave it out: a color ' + (t.own ? 'used' : 'typed out') + ' anywhere else stays as it is.')
     // The system has this color already: its classes read that name, and nothing is added
     if (colorOf(t.name) !== undefined) {
-      const same = [undefined, ...modes].every(mode => { const has = readValue(colorOf(t.name, mode) ?? ''), own = readValue(hex); return has && own && !('issue' in has) && !('issue' in own) && sameColor(has.value, own.value) })
+      const same = t.own && !config || [undefined, ...modes].every(mode => { const has = readValue(colorOf(t.name, mode) ?? ''), own = readValue(hex); return has && own && !('issue' in has) && !('issue' in own) && sameColor(has.value, own.value) })
       if (!same) throw new Error(t.name + ' isn’t ' + t.value + ' in every mode, so the color would change. Give it a name of its own.')
       if (config ? !config.classOf(t.name) : !new RegExp('(?:^|[\\s;{])--color-' + cssName(t.name).slice(2) + '\\s*:').test(stylesheet!.text)) throw new Error('No class can read ' + t.name + ' yet. Give the color a name of its own.')
       if (seen.has(t.name)) throw new Error(t.name + ' is given twice.')
@@ -203,7 +210,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     throw new Error(q.value + ' isn’t a color in the code only.')
   }
   if (!input.names.length && !mergeIn.length && !typedIn.length && !input.clean) throw new Error('Name at least one color.')
-  const roles: ColorRole[] = (config ? [] : input.names).map(({ value, name }) => ({ name, value, uses: usesText(byKey.get(value)!.kinds), classes: byKey.get(value)!.uses, css: byKey.get(value)!.value }))
+  const roles: ColorRole[] = (config ? [] : input.names.filter(n => !has(n))).map(({ value, name }) => ({ name, value, uses: usesText(byKey.get(value)!.kinds), classes: byKey.get(value)!.uses, css: byKey.get(value)!.value }))
   const asked = new Set(input.questions.map(q => q.value)), namedValues = new Set(input.names.map(n => n.value))
   // Only a color used once or twice stays a class by the rule; one this change doesn't name is just left for later
   const stay = colors.filter(c => !asked.has(c.key) && !namedValues.has(c.key) && !mergeIn.some(m => m.value === c.key) && c.uses < 3).map(c => c.key)
@@ -232,7 +239,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     for (const c of swaps) if (c.kind === 'code' && c.id === f.path && c.value) for (const e of c.value.edits) lines[e.line - 1] = e.after
     return lines.flatMap((line, i) => has.test(line) ? [f.path + ':' + (i + 1)] : [])
   })
-  const stillTyped = typedIn.flatMap(t => { const places = typedAt(t.key).filter(place => !t.keep?.some(file => place.startsWith(file + ':'))); return places.length ? [{ value: t.value, key: t.key, places }] : [] })
+  const stillTyped = [...typedIn, ...input.names.filter(n => !typedIn.some(t => t.key === n.value)).map(n => ({ ...n, key: n.value }))].flatMap(t => { const places = typedAt(t.key).filter(place => !t.keep?.some(file => place.startsWith(file + ':'))); return places.length ? [{ value: t.value, key: t.key, places }] : [] })
   const unread = [...names.keys(), ...typedIn.map(t => t.key)].filter(value => !counted.has(value))
   if (unread.length) throw new Error(unread.join(', ') + (unread.length === 1 ? ' is' : ' are') + ' used only where a new name could change what shows: in code outside a page’s classes, or beside another color on the same element. ' + (stillTyped.some(t => unread.includes(t.key)) ? 'The classes: ' + stillTyped.filter(t => unread.includes(t.key)).map(t => t.value + ' at ' + t.places.join(', ')).join('; ') + '. ' : '') + 'Leave ' + (unread.length === 1 ? 'it' : 'them') + ' out, or for the second, try a name that sorts next to the color it replaces.')
   for (const value of counted.keys()) for (const cls of new Set(own.flatMap(f => f.text.match(new RegExp(utility + '-' + value.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'gi')) ?? [])))
@@ -311,7 +318,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   const left = input.clean ? new Set(own.filter(f => !/\.(css|scss)$/.test(f.path)).flatMap(f => { const lines = f.text.split(/\r?\n/); for (const e of after.get(f.path) ?? []) lines[e.line - 1] = e.after; return literalsIn(lines.join('\n')) }).map(v => v.toLowerCase())).size : 0
   const questions = input.questions.map(q => ({ ...q, ...(byKey.get(q.value) ? { css: byKey.get(q.value)!.value } : /^#/.test(q.value) ? { css: hexOf(q.value) } : {}) }))
   return { draft: { title: input.title?.trim() || 'Colors as tokens', rationale: input.why?.trim() || rationale, changes },
-    origin: { kind: 'color-roles', roles: [...roles, ...typedRoles], ...(mergeIn.length ? { merged: mergeIn.map(m => ({ ...m, classes: counted.get(m.value)!.classes, css: byKey.get(m.value)!.value, intoCss: byKey.get(input.names.find(n => n.name === m.into)?.value ?? '')?.value ?? colorOf(m.into) })) } : {}), ...(blocks.size ? { blocks: [...blocks] } : {}), ...(config && tokened.length ? { config: config.path } : {}), questions, stay, ...(input.clean ? { clean: true as const, ...(left ? { left } : {}), ...(stillTyped.length ? { still: stillTyped.map(({ value, places }) => ({ value, places })) } : {}) } : {}) } }
+    origin: { kind: 'color-roles', roles: [...roles, ...typedRoles], ...(mergeIn.length ? { merged: mergeIn.map(m => ({ ...m, classes: counted.get(m.value)!.classes, css: byKey.get(m.value)!.value, intoCss: byKey.get(input.names.find(n => n.name === m.into)?.value ?? '')?.value ?? colorOf(m.into) })) } : {}), ...(blocks.size ? { blocks: [...blocks] } : {}), ...(config && tokened.length ? { config: config.path } : {}), questions, stay, ...(input.clean ? { clean: true as const, ...(left ? { left } : {}) } : {}), ...(stillTyped.length ? { still: stillTyped.map(({ value, places }) => ({ value, places })) } : {}) } }
 }
 
 /** The stylesheet's blocks a colors change adds lines to. One drafted before they were kept is read from its edits: the Tailwind

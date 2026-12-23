@@ -36,7 +36,19 @@ const keyOf = (property: Node) => {
 }
 const properties = (object: Node) => object.properties as Node[]
 const prop = (object: Node | undefined, name: string) => object?.type === 'ObjectExpression' ? properties(object).findLast(item => item.type === 'ObjectProperty' && keyOf(item) === name) : undefined
-const objectAt = (object: Node | undefined, name: string) => { const value = dig(prop(object, name)?.value); return value?.type === 'ObjectExpression' ? value : undefined }
+/** Every name written in a piece of code */
+const wordsIn = (node: unknown): string[] => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(wordsIn)
+  : [...((node as Node).type === 'Identifier' ? [(node as Node).name as string] : []), ...((node as Node).type === 'ThisExpression' ? ['this'] : []), ...Object.entries(node).filter(([key]) => !/^(loc|leadingComments|trailingComments|innerComments|extra)$/.test(key)).flatMap(([, value]) => wordsIn(value))]
+/** colors: () => ({ … }) is the object it returns, as long as nothing in it comes from what Tailwind hands the function (Horizon UI, 23 Dec) */
+const returned = (node: Node | undefined): Node | undefined => {
+  if (node?.type !== 'ArrowFunctionExpression' && node?.type !== 'FunctionExpression' || node.async || node.generator) return node
+  const body = dig(node.body), steps = body?.type === 'BlockStatement' ? body.body as Node[] : undefined
+  const object = steps ? steps.length === 1 && steps[0].type === 'ReturnStatement' ? dig(steps[0].argument) : undefined : body
+  if (object?.type !== 'ObjectExpression') return node
+  const given = new Set([...wordsIn(node.params), 'this', 'arguments'])
+  return wordsIn(object).some(name => given.has(name)) ? node : object
+}
+const objectAt = (object: Node | undefined, name: string) => { const inner = dig(prop(object, name)?.value), value = name === 'colors' ? returned(inner) : inner; return value?.type === 'ObjectExpression' ? value : undefined }
 
 /** The config object: the outermost one with a theme or a content list, whatever wraps it (module.exports, defineConfig, withUt) */
 function configObject(text: string): { root: Node; body: Node[] } | undefined {
@@ -249,7 +261,7 @@ export function writeConfig(text: string, next: { color: ConfigColor; value: str
     const into = (object: Node, tree: Tree) => {
       const items = properties(object), last = items.at(-1), fresh: Tree = new Map()
       for (const [key, value] of tree) {
-        const has = prop(object, key), inner = dig(has?.value)
+        const has = prop(object, key), inner = key === 'colors' ? returned(dig(has?.value)) : dig(has?.value)
         if (typeof value !== 'string' && inner?.type === 'ObjectExpression') into(inner, value)
         // gray: colors.zinc keeps zinc's other steps under the one that changes
         else if (typeof value !== 'string' && inner?.type === 'MemberExpression' && [...value.values()].every(item => typeof item === 'string')) puts.push({ from: inner.start, to: inner.end, text: '{ ...' + text.slice(inner.start, inner.end) + ', ' + lines(value, '').join(', ') + ' }' })
@@ -379,7 +391,7 @@ export function configBlocked(configs: { path: string; text: string }[]): { why:
   }
   if (read && prefixed(configObject(text)?.root)) return { why: 'Declar can’t safely add color names to ' + path + ', because it puts a prefix on every class. Nothing was changed.' }
   // colors: () => ({ … }) types them out in this file, inside a function
-  const made = [prop(configObject(text)?.root, 'theme'), prop(theme, 'colors'), prop(theme, 'extend'), prop(objectAt(theme, 'extend'), 'colors')].some(item => /Function|^Call/.test(dig(item?.value)?.type ?? ''))
+  const made = [prop(configObject(text)?.root, 'theme'), prop(theme, 'colors'), prop(theme, 'extend'), prop(objectAt(theme, 'extend'), 'colors')].some(item => /Function|^Call/.test(returned(dig(item?.value))?.type ?? ''))
   if (!read || made) return { why: 'Declar can’t add color names to ' + path + ', because code that Declar doesn’t run puts the file together. Nothing was changed.',
     ...ask('In ' + path + ', code works out some of the settings. Write those settings out as plain values in the same file, so the config is one plain object.') }
   if (read.unknown === 'file') return { why: 'Declar can’t safely add color names to ' + path + ', because it brings in settings from another file. Nothing was changed.',

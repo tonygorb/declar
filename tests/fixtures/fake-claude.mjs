@@ -330,7 +330,7 @@ async function cleanUp() {
   }
   const read = (await call('read_hand_written', {})).data
   const literal = read.literals.find(l => l.classes >= 3)
-  const input = literal ? { typed: [{ value: literal.value, name: 'brand', uses: 'logo and pill' }] } : {}
+  const input = literal ? { typed: [{ value: literal.value, name: 'brand', uses: 'logo and pill' }], leave: ['white'] } : {}
   const made = await call('make_cleanup', input)
   await client.close()
   const said = made.error ? 'FAKE ERROR ' + made.error : 'Read the app. Its brand color is written by hand, so each new screen makes it up again.\n\n'

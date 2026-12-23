@@ -77,6 +77,7 @@ try {
     const replies = thread?.messages.filter(m => m.role === 'assistant') ?? []
     const report = replies.at(-1)
     expect(/I drafted one change to clean it up: the same colors, now with names\. I didn’t build your app or compare its screens\./.test(report?.text ?? ''), at('sc-clean-report: the report ends the import’s conversation: ' + JSON.stringify(report?.text?.slice(0, 160))))
+    expect(/\n\n1 color does different jobs in different places, so it was left as it is\.\n\nI drafted/.test(report?.text ?? ''), at('the report counts the color that does different jobs, in Declar’s own words: ' + report?.text))
     expect(!replies.some(m => /Applied, as version 1\./.test(m.text)), at('sc-clean-report: the report takes the Applied reply’s place'))
     expect(JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup', 'See findings', 'Use it in Claude Code']) || JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup', 'Use it in Claude Code']), at('sc-clean-report: Review the cleanup is the reply’s button: ' + JSON.stringify(report?.next?.map(n => n.label))))
     const ws = await get(url, '/api/workspace/' + id)
@@ -175,7 +176,7 @@ try {
     kept.forEach((file, i) => expect(read(file) === before[i], at('reverted, ' + file + ' is as it was')))
     // sc-clean-fix: a config code puts together. The reply is the reason and a request to copy for the person's own agent; once it's
     // plain, Check again drafts the change
-    writeFileSync(join(path, 'tailwind.config.js'), config.replace('extend: {}', 'extend: { colors: () => ({}) }'))
+    writeFileSync(join(path, 'tailwind.config.js'), config.replace('extend: {}', 'extend: { colors: ({ theme }) => ({ ink: theme(\'ink\') }) }'))
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.goto(url + '/#/p/' + id); await page.waitForTimeout(1500)
     if (width === 390) await page.getByRole('tab', { name: 'Conversation' }).first().click()
