@@ -294,20 +294,22 @@ function boundIn(file: Node): Set<string> {
   return out
 }
 function receiver(element: Node, above: Node[], source: Source, imports: Map<string, string>, around: Around): string | undefined {
-  let child: Node = element
+  let child: Node = element, inside = false
+  // Under an element of its own the markup may still end up in a component that reads everything it is given, by a way that can't be followed
+  const lost = (why: string) => !inside ? why : readersIn(source, above[0], imports, around) ? 'a component in its file may change it' : undefined
   for (let i = above.length - 1; i >= 0; i--) {
     const n = above[i]
     switch (n.type) {
       case 'JSXExpressionContainer': case 'LogicalExpression': case 'ParenthesizedExpression': case 'TSAsExpression': case 'ArrayExpression': break
       case 'ConditionalExpression': if (n.test === child) return 'the code reads it'; break
-      case 'JSXFragment': return undefined
-      case 'JSXElement': return givenTo(n, source, imports, around)
-      case 'JSXAttribute': return givenTo(above[i - 2], source, imports, around)
+      case 'JSXFragment': inside = true; break
+      case 'JSXElement': { const why = givenTo(n, 'children', source, imports, around, inside); if (why) return why; inside = true; break }
+      case 'JSXAttribute': { const why = givenTo(above[i - 2], attrName(n), source, imports, around, inside); if (why) return why; inside = true; i -= 2; child = above[i]; continue }
       case 'JSXOpeningElement': break
       case 'ReturnStatement': case 'BlockStatement': case 'IfStatement': case 'SwitchStatement': case 'SwitchCase': case 'TryStatement': break
       case 'ArrowFunctionExpression': case 'FunctionExpression': case 'FunctionDeclaration': case 'ClassMethod': {
         const up = above[i - 1]
-        if (n.type === 'ClassMethod') return n.key.name === 'render' ? undefined : 'a function hands it on'
+        if (n.type === 'ClassMethod') return n.key.name === 'render' ? undefined : lost('a function hands it on')
         const name = n.id?.name ?? (up?.type === 'VariableDeclarator' ? up.id.name : undefined)
         if (name ? /^[A-Z]/.test(name) : up?.type === 'ExportDefaultDeclaration') return undefined
         if (up?.type === 'CallExpression') {
@@ -315,62 +317,181 @@ function receiver(element: Node, above: Node[], source: Source, imports: Map<str
           if (callee.type === 'MemberExpression' && (/^(map|flatMap)$/.test(callee.property.name) || callee.property.name === 'from' && callee.object.name === 'Array')) { child = up; i--; continue }
           if (/^(memo|forwardRef)$/.test(callee.name ?? callee.property?.name ?? '')) return undefined
         }
-        return 'a function hands it on'
+        return lost('a function hands it on')
       }
-      default: return 'the code keeps it for later'
+      default: return lost('the code keeps it for later')
     }
     child = n
   }
-  return 'the code keeps it for later'
+  return lost('the code keeps it for later')
 }
-function givenTo(parent: Node | undefined, source: Source, imports: Map<string, string>, around: Around): string | undefined {
+/** Whether a parent may read or change the element it is given in this prop */
+function givenTo(parent: Node | undefined, prop: string, source: Source, imports: Map<string, string>, around: Around, deep: boolean): string | undefined {
   if (!parent || parent.type !== 'JSXElement') return 'the code keeps it for later'
-  const tag = tagOf(parent.openingElement.name), base = tag.split('.')[0], attrs = parent.openingElement.attributes as Node[]
-  if (/^[a-z]/.test(tag) && !tag.includes('.')) return undefined
-  if (attrs.some(a => a.type === 'JSXAttribute' && /^(asChild|as|legacyBehavior)$/.test(attrName(a)))) return '<' + tag + '> puts its own props on it'
-  const at = imports.get(base)
-  if (tag === 'Fragment' || tag === 'React.Fragment') return undefined
-  const [module, name] = at ? at.split(' ') : [source.path, base]
-  // Radix's Slot is its child; AnimatePresence measures and keeps the ones it is given
-  if (/^(Slot|Slottable|AnimatePresence)$/.test(name) || /^(Slot|Slottable)\b/.test(tag) || /react-slot$/.test(module)) return '<' + tag + '> puts its own props on it'
-  return handsOn(module, name === 'default' ? undefined : name, around, new Set()) ? '<' + tag + '> may change it' : undefined
+  if (!deep && (parent.openingElement.attributes as Node[]).some(a => a.type === 'JSXAttribute' && becomes.test(attrName(a)))) return '<' + tagOf(parent.openingElement.name) + '> puts its own props on it'
+  return tagHands(parent, prop, source.path, imports, around, { done: new Map(), deep }) ? '<' + tagOf(parent.openingElement.name) + '> may change it' : undefined
 }
-/** Whether a component may read or change the elements it is given. One of the app's own is read; a package is one Declar knows, or
- *  it may */
-function handsOn(module: string, name: string | undefined, around: Around, seen: Set<string>): boolean {
+const readers = new WeakMap<Node, boolean>()
+/** Whether a file uses a component that may read its children */
+function readersIn(source: Source, file: Node, imports: Map<string, string>, around: Around): boolean {
+  let had = readers.get(file)
+  if (had === undefined) { had = false; walk(file, n => { if (!had && n.type === 'JSXElement' && tagHands(n, 'children', source.path, imports, around, { done: new Map(), deep: true })) had = true }); readers.set(file, had) }
+  return had
+}
+const becomes = /^(asChild|as|legacyBehavior)$/
+/** `deep`: the element is under another one by now. A package, Radix's Slot too, touches only the very element it is given; a
+ *  component of the app may walk through all of it */
+type Seen = { done: Map<string, boolean>; deep: boolean }
+/** Whether the component a tag names may read or change what it is given in a prop */
+function tagHands(el: Node, prop: string, path: string, imports: Map<string, string>, around: Around, seen: Seen, locals?: Map<string, Node>): boolean {
+  const tag = tagOf(el.openingElement.name), [base, ...rest] = tag.split('.')
+  if (/^[a-z]/.test(tag) && !rest.length) return false
+  // The tag becomes what is inside it, or another one: its props land on the child
+  if (!seen.deep && (el.openingElement.attributes as Node[]).some(a => a.type === 'JSXAttribute' && becomes.test(attrName(a)))) return true
+  if (tag === 'Fragment' || tag === 'React.Fragment') return false
+  const local = locals?.get(base)
+  if (local) return rest.length > 0 || valueHands(local, prop, path, imports, around, seen, locals)
+  const at = imports.get(base)
+  if (!at) return componentHands(path, base, rest, prop, around, seen)
+  const [module, name] = at.split(' ')
+  return name === '*' ? componentHands(module, rest[0], rest.slice(1), prop, around, seen) : componentHands(module, name, rest, prop, around, seen)
+}
+/** The same for a value a component is made from: a tag's name, another component, or a choice Radix's asChild makes, which is
+ *  looked at where it is used */
+function valueHands(value: Node, prop: string, path: string, imports: Map<string, string>, around: Around, seen: Seen, locals?: Map<string, Node>): boolean {
+  switch (value.type) {
+    case 'StringLiteral': return false
+    case 'TSAsExpression': case 'ParenthesizedExpression': return valueHands(value.expression, prop, path, imports, around, seen, locals)
+    case 'ConditionalExpression': return value.test.type !== 'Identifier' || value.test.name !== 'asChild' || valueHands(value.alternate, prop, path, imports, around, seen, locals)
+    case 'Identifier': { const at = imports.get(value.name)?.split(' '); return at ? componentHands(at[0], at[1], [], prop, around, seen) : locals?.has(value.name) ? true : componentHands(path, value.name, [], prop, around, seen) }
+    // DialogPrimitive.Trigger: a package's own
+    case 'MemberExpression': { const at = value.object.type === 'Identifier' ? imports.get(value.object.name)?.split(' ') : undefined; return !at || around.source(at[0]) !== undefined || componentHands(at[0], value.property.name, [], prop, around, seen) }
+    case 'CallExpression': {
+      const callee = value.callee as Node, name = callee.name ?? callee.property?.name ?? '', given = value.arguments[0] as Node | undefined
+      if (name === 'createContext') return false
+      return !/^(memo|forwardRef|observer)$/.test(name) || !given || valueHands(given, prop, path, imports, around, seen, locals)
+    }
+    case 'ArrowFunctionExpression': case 'FunctionExpression': case 'FunctionDeclaration': return bodyHands(value, value.params[0], prop, path, imports, around, seen)
+    case 'ClassDeclaration': case 'ClassExpression': return bodyHands(value, undefined, prop, path, imports, around, seen)
+    default: return true
+  }
+}
+/** One of the app's own is read; a package is one Declar knows, or it may */
+function componentHands(module: string, name: string | undefined, rest: string[], prop: string, around: Around, seen: Seen): boolean {
   const text = around.source(module)
-  if (text === undefined) return !known.test(module) || module === 'next/link' && (around.next ?? 13) < 13
-  const key = module + ' ' + (name ?? '')
-  if (seen.has(key)) return false
-  seen.add(key)
-  const ast = parseCode(module, text)
-  if (!ast) return true
-  const imports = importsOf(ast, module, around.resolve)
-  // The component's own code, or the whole file when it can't be told apart
-  const own = name ? (ast.program.body as Node[]).map(n => /^ExportNamed|^ExportDefault/.test(n.type) && n.declaration ? n.declaration as Node : n).find(n => n.id?.name === name || n.type === 'VariableDeclaration' && (n.declarations as Node[]).some(v => v.id.name === name)) : undefined
-  // A re-export: the file it comes from
-  if (name && !own) for (const n of ast.program.body as Node[]) if (/^Export(Named|All)Declaration$/.test(n.type) && n.source && (n.type === 'ExportAllDeclaration' || (n.specifiers as Node[]).some(s => s.exported.name === name))) return handsOn(around.resolve(module, n.source.value), name, around, seen)
-  const code = own ? text.slice(own.start, own.end) : text
-  // A helper beside it may do the reading, so the whole file counts
-  if (/\b(cloneElement|isValidElement|createElement)\b|\bChildren\s*\.|(?<!\bthis)(\?\.|\.)\s*props\b|\.type\s*[!=]==?\s*(['"](a|button|input|div|span|li|option|img|svg|label)['"]|[A-Z])/.test(text)) return true
-  // Reading its children, or giving them to a function
-  if (/\bchildren\s*(\?\.|\.|\[)/.test(code)) return true
-  // Slot takes the place of the tag only when the use says asChild, which is looked at there
-  if (/\bSlot(table)?\b/.test(code) && !/\basChild\s*\?/.test(code)) return true
+  // An element in a package's other props (Base UI's render) is one it puts its own props on
+  if (text === undefined) return !seen.deep && (prop !== 'children' || !known.test(module) || module === 'next/link' && (around.next ?? 13) < 13
+    // Radix's Slot is its child; AnimatePresence measures and keeps the ones it is given
+    || /react-slot$/.test(module) || [name, ...rest].some(n => /^(Slot|Slottable|AnimatePresence)$/.test(n ?? '')))
+  // Context.Provider hands its children on as they are; any other part of an object can't be followed
+  if (rest.length && !(rest.length === 1 && rest[0] === 'Provider') || !name) return true
+  const key = module + ' ' + name + ' ' + prop + ' ' + seen.deep, had = seen.done.get(key)
+  if (had !== undefined) return had
+  seen.done.set(key, false)
+  const out = (() => {
+    const ast = parseCode(module, text)
+    if (!ast) return true
+    const imports = importsOf(ast, module, around.resolve), body = ast.program.body as Node[]
+    let local = name
+    for (const n of body) {
+      if (n.type === 'ExportDefaultDeclaration' && name === 'default') { if (n.declaration.type !== 'Identifier') return valueHands(n.declaration, prop, module, imports, around, seen); local = n.declaration.name }
+      if (n.type === 'ExportNamedDeclaration') for (const s of (n.specifiers ?? []) as Node[]) if (s.type === 'ExportSpecifier' && (s.exported.name ?? s.exported.value) === name) { if (n.source) return componentHands(around.resolve(module, n.source.value), s.local.name, rest, prop, around, seen); local = s.local.name }
+    }
+    const from = imports.get(local)?.split(' ')
+    if (from) return componentHands(from[0], from[1], rest, prop, around, seen)
+    for (const n of body) {
+      const own = /^Export(Named|Default)/.test(n.type) && n.declaration ? n.declaration as Node : n
+      if (/^(Function|Class)Declaration$/.test(own.type) && own.id?.name === local) return rest.length > 0 || valueHands(own, prop, module, imports, around, seen)
+      if (own.type === 'VariableDeclaration') for (const v of own.declarations as Node[]) if (v.id.name === local) {
+        if (own.kind !== 'const' || !v.init) return true
+        return rest.length ? !(v.init.type === 'CallExpression' && (v.init.callee.name ?? v.init.callee.property?.name) === 'createContext') : valueHands(v.init, prop, module, imports, around, seen)
+      }
+    }
+    // export * from: every file it could be in
+    const all = body.filter(n => n.type === 'ExportAllDeclaration')
+    return !all.length || all.some(n => { const to = around.resolve(module, n.source.value); return around.source(to) === undefined || new RegExp('\\b' + name + '\\b').test(around.source(to)!) && componentHands(to, name, rest, prop, around, seen) })
+  })()
+  seen.done.set(key, out)
+  return out
+}
+/** A component's own code. What it is given may only be put in its markup as it is, asked whether it is there, or spread on with
+ *  the rest: anything else may read it. */
+function bodyHands(fn: Node, param: Node | undefined, prop: string, path: string, imports: Map<string, string>, around: Around, seen: Seen): boolean {
+  const given = new Set<string>(), whole = new Set<string>(), locals = new Map<string, Node>()
   let hands = false
-  walk(own ?? ast, n => {
-    if (n.type === 'JSXAttribute' && attrName(n) === 'asChild' || n.type === 'CallExpression' && (n.arguments as Node[]).some(a => a.type === 'Identifier' && a.name === 'children' || a.type === 'MemberExpression' && a.property.name === 'children')) hands = true
-    if (hands || n.type !== 'JSXElement' && !(n.type === 'VariableDeclarator' && n.init?.type === 'MemberExpression')) return
-    if (n.type === 'VariableDeclarator') { const from = imports.get(tagRoot(n.init)); if (from && around.source(from.split(' ')[0]) === undefined && !known.test(from.split(' ')[0])) hands = true; return }
-    const base = tagOf(n.openingElement.name).split('.')[0], from = imports.get(base)
-    // Only the ones that are handed the children on
-    if (!from || !/\{\s*children\s*\}|\{\s*\.\.\./.test(text.slice(n.start, n.end))) return
-    const [m, as] = from.split(' ')
-    if (handsOn(m, as === 'default' || as === '*' ? undefined : as, around, seen)) hands = true
+  const take = (pattern: Node) => {
+    if (pattern.type === 'AssignmentPattern') return take(pattern.left)
+    if (pattern.type === 'Identifier') { whole.add(pattern.name); return }
+    if (pattern.type !== 'ObjectPattern') { hands = true; return }
+    let named = false
+    for (const p of pattern.properties as Node[]) {
+      if (p.type === 'RestElement') { if (!named) whole.add(p.argument.name); continue }
+      const key = p.computed ? undefined : p.key.name ?? p.key.value, to = p.value.type === 'AssignmentPattern' ? p.value.left as Node : p.value as Node
+      if (key === undefined) hands = true
+      if (key === prop) { named = true; if (to.type === 'Identifier') given.add(to.name); else hands = true }
+      // as: Tag = 'div'. The use would say as, and is refused there
+      else if (key === 'as' && to.type === 'Identifier') locals.set(to.name, p.value.type === 'AssignmentPattern' ? p.value.right : p.value)
+    }
+  }
+  if (param) take(param)
+  const isWhole = (n: Node) => n.type === 'Identifier' && whole.has(n.name) || n.type === 'MemberExpression' && !n.computed && n.object.type === 'ThisExpression' && n.property.name === 'props'
+  walk(fn.body, (n, above) => {
+    if (n.type !== 'VariableDeclarator' || !n.init) return
+    if (isWhole(n.init)) { if (n.id.type === 'ObjectPattern') take(n.id); else hands = true }
+    else if (n.id.type === 'Identifier' && /^[A-Z]/.test(n.id.name) && above.at(-1)?.kind === 'const') locals.set(n.id.name, n.init)
+  })
+  walk(fn.body, (n, above) => {
+    if (hands) return
+    const up = above.at(-1)
+    if (n.type === 'Identifier' && n.name === 'arguments') { hands = true; return }
+    // A name's own key, or another object's part of that name, isn't it
+    if (n.type === 'Identifier' && up && (up.type === 'MemberExpression' && up.property === n && !up.computed || /^(ObjectProperty|ObjectMethod|ClassMethod|ClassProperty)$/.test(up.type) && up.key === n && !up.computed && !up.shorthand)) return
+    if (n.type === 'Identifier' && above.some(a => /^TS(?!As|NonNull|Satisfies)/.test(a.type))) return
+    if (isWhole(n)) {
+      if (up?.type === 'VariableDeclarator' && up.init === n && up.id.type === 'ObjectPattern') return
+      if (up?.type === 'MemberExpression' && up.object === n && !up.computed) { if (up.property.name === prop && !placed(up, above.slice(0, -1))) hands = true; return }
+      if (up?.type === 'JSXSpreadAttribute') { if (tagHands(above.at(-3)!, prop, path, imports, around, seen, locals) || !climbs(above.slice(0, -3), true)) hands = true; return }
+      if (up?.type === 'CallExpression' && up.callee.type === 'Super') return
+      hands = true
+    } else if (n.type === 'Identifier' && given.has(n.name)) {
+      if (above.some(a => a.type === 'VariableDeclarator' && a.id.type === 'ObjectPattern' && isWhole(a.init ?? a.id))) return
+      if (!placed(n, above)) hands = true
+    }
   })
   return hands
+
+  /** Put in the markup as it is, or only asked whether it is there */
+  function placed(n: Node, above: Node[]): boolean {
+    let child = n
+    for (let i = above.length - 1; i >= 0; i--) {
+      const up = above[i]
+      if (up.type === 'UnaryExpression') return up.operator === '!' || up.operator === 'typeof'
+      if (up.type === 'BinaryExpression') { const other = up.left === child ? up.right : up.left; return /^[!=]==?$/.test(up.operator) && (other.type === 'NullLiteral' || other.name === 'undefined') }
+      if (up.type === 'IfStatement') return up.test === child
+      if (up.type === 'ConditionalExpression' && up.test === child) return true
+      if (/^(LogicalExpression|ConditionalExpression|ParenthesizedExpression|TSAsExpression|TSNonNullExpression|JSXExpressionContainer)$/.test(up.type)) { child = up; continue }
+      if (up.type === 'JSXElement' || up.type === 'JSXFragment') return climbs(above.slice(0, i + 1))
+      if (up.type === 'JSXAttribute') { const el = above[i - 2]; return !tagHands(el, attrName(up), path, imports, around, seen, locals) && climbs(above.slice(0, i - 2), true) }
+      if (up.type === 'ReturnStatement') return true
+      return false
+    }
+    // () => children
+    return true
+  }
+  /** Every component above it in the same markup gets it too */
+  function climbs(above: Node[], under = seen.deep): boolean {
+    for (let i = above.length - 1; i >= 0; i--) {
+      const up = above[i]
+      if (up.type === 'JSXElement') { if (tagHands(up, 'children', path, imports, around, { ...seen, deep: under }, locals)) return false; under = true }
+      else if (up.type === 'JSXAttribute') { if (tagHands(above[i - 2], attrName(up), path, imports, around, { ...seen, deep: under }, locals)) return false; under = true; i -= 2 }
+      else if (/^(JSXFragment|JSXExpressionContainer|LogicalExpression|ConditionalExpression|ParenthesizedExpression)$/.test(up.type)) continue
+      else if (up.type === 'ReturnStatement') return true
+      // const body = <div>{children}</div>, or a list of them: where it goes is another reading, so only what is drawn right here counts
+      else return false
+    }
+    return true
+  }
 }
-const tagRoot = (n: Node): string => n.type === 'MemberExpression' ? tagRoot(n.object) : n.name ?? ''
 
 /** The elements an expression can draw at its place in the tree: through conditions, lists, fragments and map() */
 function drawn(n: Node | null | undefined): Node[] {

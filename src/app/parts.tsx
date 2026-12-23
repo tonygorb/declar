@@ -93,6 +93,7 @@ function PartPage({ actions, ...page }: { actions: PartActions } & Omit<Componen
     before: proposal.status === 'pending' && !asks ? placesLine(part) : undefined,
     after: asks ? '1 question' : applied && !proposal.published ? 'not published yet' : undefined,
     acts: asks ? <><button className="d-btn" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'same')}>{partAnswers.same}</button><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'separate')}>{partAnswers.separate}</button></>
+      : unchecked ? <><button className="d-btn quiet" disabled={actions.busy} onClick={() => void page.onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'check')}>{partAnswers.check}</button></>
       : undone && !proposal.published ? null : undefined,
     noApply: unchecked }} />
 }

@@ -102,3 +102,55 @@ test('the variant prop doesn’t meet one the tag has', () => refusedOr(make({ '
   files => assert.ok(!/variant\?:/.test(partOf(files)[1]) || /Omit</.test(partOf(files)[1]), partOf(files)[1])))
 test('a default import nothing reads any more goes, its neighbours stay', () => refusedOr(make({ 'components/button.tsx': 'export const size = 1\nexport default function Button(p: any) { return <button {...p} /> }', 'components/a.tsx': page(three(`<Button className="${L}">{size}</Button>`), `import Button, { size } from './button'\n`) }),
   files => assert.doesNotMatch(files['components/a.tsx'], /import Button,/)))
+
+// ---------- Found in a real browser by the testing round (23 Dec)
+const under = (w: string, use = `<W>${B}</W>`, extra: Files = {}) => ({ 'components/w.tsx': w, 'components/a.tsx': page(three(use), `import { W } from './w'\n`), ...extra })
+test('a parent has to put its children in the markup and nothing else', () => {
+  for (const w of [
+    `export function W({ children }: any) { return <div>{children.map((k: any) => k.type === 'button' ? <b>{k}</b> : k)}</div> }`,
+    `export function W({ children }: any) { return <div>{[].concat(children)}</div> }`,
+    `export function W({ children: kids }: any) { return <div>{kids.map((k: any) => k)}</div> }`,
+    `export function W(props: any) { const { children: kids } = props; return <div>{kids[0]}</div> }`,
+    `export function W(props: any) { return <div>{read(props)}</div> }\nconst read = (p: any) => p.children.type`,
+    `import { read } from './read'\nexport function W({ children }: any) { return <div>{read(children)}</div> }`,
+    `import { V } from './v'\nexport const W = ({ children }: any) => <V><p>{children}</p></V>`
+  ]) refused(under(w, undefined, { 'components/read.ts': 'export const read = (c: any) => c.type', 'components/v.tsx': 'export function V({ children }: any) { return <i>{children.props.children.type}</i> }' }))
+})
+test('a parent that only places its children is no reason to leave a part', () => {
+  for (const w of [
+    `export function W({ children, className, ...rest }: any) { return <div className={className} {...rest}>{children}</div> }`,
+    `export const W = (props: any) => <section {...props} />`,
+    `import { forwardRef } from 'react'\nexport const W = forwardRef((props: any, ref) => <div ref={ref}>{props.title && <b>{props.title}</b>}{props.children}</div>)`,
+    `import * as D from '@radix-ui/react-dialog'\nfunction W({ children, ...p }: any) { return <D.Portal><D.Content {...p}>{children}<D.Close>x</D.Close></D.Content></D.Portal> }\nexport { W }`,
+    `import { createContext } from 'react'\nconst C = createContext(0)\nexport default function X() { return null }\nexport function W({ children }: any) { if (!children) return null; return <C.Provider value={1}>{children}</C.Provider> }`
+  ]) assert.ok(make(under(w)), w)
+})
+test('one that walks through a plain element to it is seen', () => refused(under(`export function W({ children }: any) { return <div>{children.props.children.type}</div> }`, `<W><div>${B}</div></W>`)))
+test('an element given in another prop follows the same rule', () => {
+  refused(under(`export function W({ action }: any) { return <div>{action.type === 'button' ? 'yes' : 'no'}</div> }`, `<W action={${B}} />`))
+  assert.ok(make(under(`export function W({ action }: any) { return <div>{action && <p>{action}</p>}</div> }`, `<W action={${B}} />`)))
+})
+test('typed text is kept when two branches share their parents, however deep', () => {
+  const x = (c: string) => `<form><p><label className="${c}">Name<input /></label></p></form>`
+  refused({ 'components/a.tsx': page(`{edit ? ${x(L)} : ${x(M)}}${three(`<label className="${L}">x</label>`, 2)}`) })
+})
+test('files a tool writes, and code shown as text, are left alone', () => {
+  refused({ 'src/generated/a.tsx': page(three(B)) })
+  refused({ 'src/a.tsx': page(three(B), '// This file is auto-generated. Do not edit.\n') })
+  refused({ 'src/samples/a.tsx': page(three(B)), 'src/b.tsx': `import code from './samples/a.tsx?raw'\nexport const Code = () => <pre>{code}</pre>` })
+  refused({ 'src/samples/a.tsx': page(three(B)), 'src/b.tsx': `import { readFileSync } from 'node:fs'\nexport const Code = () => <pre>{readFileSync('src/samples/a.tsx', 'utf8')}</pre>` })
+})
+test('classes are written letter for letter, or not at all', () => {
+  for (const cls of [`before:content-['\\201C']`, `[&>b]:text-red-500`]) { const out = make({ 'components/a.tsx': page(three(`<p className="${cls} text-lg font-bold">Go</p>`)) }); assert.ok(out && partOf(out)[1].includes(`className="${cls} text-lg font-bold"`), cls) }
+  assert.ok(partOf(make({ 'components/a.tsx': page(three(`<p className='before:content-["x"] text-lg font-bold'>Go</p>`)) })!)[1].includes(`className='before:content-["x"] text-lg font-bold'`))
+  refused({ 'components/a.tsx': page(three('<p className="[&amp;&gt;b]:text-red-500 text-lg font-bold">Go</p>')) })
+  refused({ 'components/a.tsx': page(three(`<p className={"before:content-['\\\\201C'] text-lg font-bold"}>Go</p>`)) })
+  const order = (a: string, b: string) => make({ 'components/a.tsx': page(three(`<p className="${a}">Go</p>`, 2) + `<p className="${b}">Go</p>`) })
+  assert.equal(order('tag-a big blue', 'big tag-a blue'), undefined)
+})
+test('purposes the code itself tells apart are never one component', () => {
+  const b = (says: string, on: string) => `<button className="${L}" onClick={${on}}>${says}</button>`
+  refused({ 'components/a.tsx': page(b('Delete', 'a') + b('Sale', 'a') + b('Cancel', 'a')) })
+  refused({ 'components/a.tsx': page(three(`<div className="${L}">Price</div>`, 2) + `<div role="alert" className="${L}">Failed</div>`) })
+  assert.ok(make({ 'components/a.tsx': page(b('Delete', 'a') + b('Remove', 'a') + b('Delete', 'edit')) }))
+})

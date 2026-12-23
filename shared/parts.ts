@@ -110,6 +110,8 @@ export function repeatedLooks(sources: Source[], blockedOf: (element: Node, abov
       const cls = attrs.has('className') ? fixed(attrs.get('className')) : '', style = attrs.has('style') ? fixed(attrs.get('style')) : undefined
       if (typeof cls !== 'string' || attrs.has('style') && (style === undefined || typeof style !== 'object')) return
       const className = classList(cls)
+      // Tailwind reads the letters in the file, not what they stand for: a class written with an escape stays where it is
+      if (className && className !== classList(source.text.slice(attrs.get('className')!.start, attrs.get('className')!.end).replace(/^\{\s*|\s*\}$/g, '').slice(1, -1))) return
       if (!className && !style) return
       const key = JSON.stringify([tag, /^[a-z][^.]*$/.test(tag) ? '' : originOf(tag.split('.')[0], source, ast), className, style ?? null])
       const src = (v: Node | null | undefined) => v ? source.text.slice(v.start, v.end) : ''

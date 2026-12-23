@@ -23,8 +23,10 @@ export const applySpans = (text: string, spans: Span[]) => [...spans].sort((a, b
 const code = (value: unknown, q: string): string => typeof value === 'string' ? (value.includes(q) || /[\n\\]/.test(value) ? JSON.stringify(value) : q + value + q)
   : Array.isArray(value) ? '[' + value.map(v => code(v, q)).join(', ') + ']'
   : value && typeof value === 'object' ? '{ ' + Object.entries(value).map(([k, v]) => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : code(k, q)) + ': ' + code(v, q)).join(', ') + ' }' : String(value)
+/** Classes, letter for letter: Tailwind reads the file as text, so nothing in them may be escaped */
+const letters = (value: string, quotes = ['"', "'"]) => { const q = quotes.find(q => !value.includes(q)); if (!q || /\n|&[#\w]+;/.test(value)) throw new Error('A class here can’t be written the same way in another file. Leave these as they are.'); return q + value + q }
 /** One attribute, written the short way when it can be */
-const attr = (name: string, value: unknown) => value === true ? name : typeof value === 'string' && !/["\n]|&[#\w]+;/.test(value) ? name + '="' + value + '"' : name + '={' + code(value, "'") + '}'
+const attr = (name: string, value: unknown) => value === true ? name : name === 'className' && typeof value === 'string' ? 'className=' + letters(value) : typeof value === 'string' && !/["\n]|&[#\w]+;/.test(value) ? name + '="' + value + '"' : name + '={' + code(value, "'") + '}'
 
 export type Written = { file?: { path: string; text: string }; edits: Map<string, Span[]>; prop?: string }
 
@@ -132,7 +134,7 @@ export function writePart(plan: PartPlan, sources: Source[]): Written {
   }
   if (out.length) out.push('')
   const styled = plan.variants[0].style, fixedAttrs = [...shared].map(([n, v]) => attr(n, v))
-  if (many) out.push('const looks = {', ...plan.variants.map((v, i) => '  ' + code(v.name!, quote).replace(/^(["'])([A-Za-z_$][\w$]*)\1$/, '$2') + ': ' + code(asWritten(v), quote) + (i < plan.variants.length - 1 ? ',' : '')), '}' + end, '')
+  if (many) out.push('const looks = {', ...plan.variants.map((v, i) => '  ' + code(v.name!, quote).replace(/^(["'])([A-Za-z_$][\w$]*)\1$/, '$2') + ': ' + letters(asWritten(v), quote === '"' ? undefined : ["'", '"']) + (i < plan.variants.length - 1 ? ',' : '')), '}' + end, '')
   if (plan.purpose) out.push('/** ' + plan.purpose.replace(/[*/]+/g, ' ').replace(/\s+/g, ' ').trim() + ' */')
   const cls = many ? ['className={looks[' + prop + ']}'] : asWritten(plan.variants[0]) ? [attr('className', asWritten(plan.variants[0]))] : []
   const args = many ? '{ ' + prop + ' = ' + code(plan.variants[0].name!, quote) + ', ...props }' : 'props'

@@ -22,7 +22,7 @@ export const enough = 3
 export type Place = Copy & { n: number }
 export type Group = Look & { places: Place[]; files: number }
 /** One package of the repo, read: its files, and where each name comes from */
-type App = { root: string; files: Source[]; text: Map<string, string>; around: Around; imports: (s: Source, ast: Node) => Map<string, string>; uses: string; /** JSX becomes React.createElement */ classic: boolean }
+type App = { root: string; files: Source[]; text: Map<string, string>; around: Around; imports: (s: Source, ast: Node) => Map<string, string>; uses: string; /** Files no one edits by hand, or whose text the app itself shows */ foreign: Set<string>; /** JSX becomes React.createElement */ classic: boolean }
 
 /** A tsconfig: JSON that may hold comments and trailing commas */
 function configOf(repo: Repo, file: string): { compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]>; jsx?: string; jsxImportSource?: string } } | undefined {
@@ -54,11 +54,27 @@ function apps(repo: Repo): App[] {
       return memo.get(key)!
     }
     const seen = new Map<string, Map<string, string>>()
-    return { root, files: sources, text, uses: other ? '' : uses({ ...own.peerDependencies, ...own.devDependencies, ...own.dependencies }) || uses(deps),
+    return { root, files: sources, text, foreign: foreignIn(sources, resolve), uses: other ? '' : uses({ ...own.peerDependencies, ...own.devDependencies, ...own.dependencies }) || uses(deps),
       classic: jsx?.jsx ? jsx.jsx === 'react' : list.filter(f => f.endsWith('.jsx')).length > 0 && list.filter(f => f.endsWith('.jsx')).every(f => /import\s+(\*\s+as\s+)?React\b/.test(text.get(f)!)),
       around: { resolve, source: (path: string) => text.get(path), react: major('react') || 18, next: major('next') || undefined },
       imports: (s: Source, ast: Node) => { let own = seen.get(s.path); if (!own) seen.set(s.path, own = importsOf(ast, s.path, resolve)); return own } }
   })
+}
+
+/** Files a tool writes, and code samples: a file the app reads as text shows on the page as it is written */
+function foreignIn(sources: Source[], resolve: (from: string, name: string) => string): Set<string> {
+  const out = new Set<string>(), names = new Set<string>(), folders = new Set<string>()
+  for (const { path, text } of sources) {
+    if (/(^|\/)(__generated__|\.?generated|gen)\//.test(path) || /\.(gen|generated)\.\w+$/.test(path) || /@generated|auto-?\s?generated|do not (edit|modify)/i.test(text.split('\n', 8).join('\n'))) out.add(path)
+    for (const m of text.matchAll(/['"`](?:!*raw-loader!)?([^'"`\n]+?)\?(?:raw|source)['"`]|['"`]!*raw-loader!([^'"`\n]+)['"`]/g)) out.add(resolve(path, m[1] ?? m[2]))
+    if (/(^|\/)(scripts|tools|bin)\//.test(path) || !/\breadFile(Sync)?\b|\breaddir(Sync)?\b|import\.meta\.glob/.test(text)) continue
+    const said = [...text.matchAll(/['"`]([^'"`\n]+)['"`]/g)].map(m => m[1].replace(/^(\.{0,2}\/)+/, '').replace(/\/$/, ''))
+    for (const word of said) if (/\.[jt]sx$/.test(word)) names.add(word.replace(/.*[*}]/, ''))
+      // A folder it reads, when it reads code at all
+      else if (/[jt]sx\b/.test(text) && /^[\w@.-]+(\/[\w@.-]+)*$/.test(word) && !/^(src|app|utf-?8|\w+\.\w+)$/i.test(word)) folders.add(word)
+  }
+  for (const { path } of sources) if ([...names].some(n => n.startsWith('.') ? false : path === n || path.endsWith('/' + n)) || [...folders].some(f => ('/' + path).includes('/' + f + '/'))) out.add(path)
+  return out
 }
 
 // ---------- What is worth making a component
@@ -79,7 +95,7 @@ type Kept = { /** Groups the person said are not one thing */ separate: string[]
 export const keptParts = (repo: Repo): Kept => readData<Kept>(repo, 'parts.json', { separate: [], left: [] })
 export const keepParts = (repo: Repo, revise: (kept: Kept) => Kept) => writeData(repo, 'parts.json', revise(keptParts(repo)))
 
-export type PartsRead = { groups: (Group & { root: string; alike: string[] })[]; /** Written out twice only, or held where they are */ few: number; held: number; unread: string[]; /** Why nothing here can be read */ unsupported?: string; names: string[] }
+export type PartsRead = { groups: (Group & { root: string; alike: string[]; /** Pages with an address of their own that draw some of them: what the check can open */ pages: string[] })[]; /** Written out twice only, or held where they are */ few: number; held: number; unread: string[]; /** Why nothing here can be read */ unsupported?: string; names: string[] }
 export function readParts(repo: Repo, all = false): PartsRead {
   const out: PartsRead = { groups: [], few: 0, held: 0, unread: [], names: [] }
   const read = apps(repo).filter(app => app.uses === 'react')
@@ -91,7 +107,7 @@ export function readParts(repo: Repo, all = false): PartsRead {
     const { looks, unread } = repeatedLooks(app.files, (el, above, s, ast) => {
       const others = swapsWith(el, above)
       if (others.length) swaps.set(s.path + ':' + el.start, others.map(o => s.path + ':' + o.start))
-      return whyNot(el, above, s, app.imports(s, ast), app.around)
+      return app.foreign.has(s.path) ? 'its file is made or read by a tool' : whyNot(el, above, s, app.imports(s, ast), app.around)
     }, (name, s, ast) => app.imports(s, ast).get(name) ?? s.path)
     out.unread.push(...unread)
     out.names.push(...app.files.flatMap(f => [...f.text.matchAll(/export\s+(?:default\s+)?(?:async\s+)?(?:function|const|class)\s+([A-Z]\w*)/g)].map(m => m[1])))
@@ -109,7 +125,7 @@ export function readParts(repo: Repo, all = false): PartsRead {
       const from = /^[a-z][^.]*$/.test(look.tag) ? '' : app.imports(first, parseCode(first.path, first.text)!).get(base) ?? ''
       const id = idOf(app.root, look, from)
       if (skip.has(id)) continue
-      mine.push({ ...look, id, root: app.root, alike: [], files: new Set(free.map(c => c.file)).size, places: free.map((c, i) => ({ ...c, n: i + 1 })) })
+      mine.push({ ...look, id, root: app.root, alike: [], pages: pagesWith(app, new Set(free.map(c => c.file))), files: new Set(free.map(c => c.file)).size, places: free.map((c, i) => ({ ...c, n: i + 1 })) })
     }
     // The same tag with most of the same classes: maybe one part in two looks. Only listed; the agent judges what they are for
     const set = new Map(mine.map(g => [g.id, new Set(g.className.split(' '))]))
@@ -174,6 +190,12 @@ export function makePart(repo: Repo, ask: PartAsk, marked?: string): MadePart {
   for (const v of variants) if (v.places.length < v.all.length && v.places.length < enough) throw new Error('Fewer than ' + enough + ' places aren’t worth a component. Leave these as they are.')
   const places = variants.flatMap(v => v.places)
   const touched = new Set(places.map(p => p.file))
+  // What they are for is the agent's to say, except where the code says they differ: what ends something is never one thing with
+  // what doesn't, and neither are two roles
+  const acts = places.filter(p => p.does || /^(button|a)$|Button|Link/.test(groups[0].tag)), gone = acts.filter(destructive)
+  if (gone.length && gone.length < acts.length) throw new Error('Some of these delete or end something and others don’t (' + gone.slice(0, 3).map(p => p.says || p.does).join(', ') + '). They stay separate: make them in two components, or leave them.')
+  const roles = new Set(places.map(p => /\brole=\S+/.exec(p.does)?.[0] ?? ''))
+  if (roles.size > 1) throw new Error('They don’t have the same role in the page (' + [...roles].map(r => r || 'none').join(', ') + '). Make them separately, or leave them.')
   if (variants.some(v => v.places.length < v.all.length)) {
     const here = new Set(places.map(p => p.file + ':' + p.at))
     for (const f of app.files) if (touched.has(f.path)) walk(parseCode(f.path, f.text)!, (n, above) => { if (n.type === 'JSXElement' && here.has(f.path + ':' + n.start) && swapsWith(n, above).some(o => !here.has(f.path + ':' + o.start))) throw new Error('Two of these take each other’s place on the screen, so both have to go or neither.') })
@@ -232,11 +254,13 @@ function proven(written: Written, files: Source[], app: App, plan: PartPlan): Pi
   return { changes, files: out }
 }
 
+const usersOf = new WeakMap<App, Map<string, Set<string>>>()
 /** The addresses of the pages that draw these files, read from the app's own routes: a Next.js page file, or a router's path. One
  *  with a value in its address (/orders/[id]) has no page of its own to open */
 function pagesWith(app: App, files: Set<string>): string[] {
-  const users = new Map<string, Set<string>>()
-  for (const f of app.files) for (const m of f.text.matchAll(/\b(?:from|import|import\()\s*['"]([^'"]+)['"]/g)) { const at = app.around.resolve(f.path, m[1]); if (app.text.has(at)) users.set(at, (users.get(at) ?? new Set()).add(f.path)) }
+  let users = usersOf.get(app)
+  if (!users) usersOf.set(app, users = new Map())
+  if (!users.size) for (const f of app.files) for (const m of f.text.matchAll(/\b(?:from|import|import\()\s*['"]([^'"]+)['"]/g)) { const at = app.around.resolve(f.path, m[1]); if (app.text.has(at)) users.set(at, (users.get(at) ?? new Set()).add(f.path)) }
   const seen = new Set(files), queue = [...files]
   while (queue.length) for (const next of users.get(queue.shift()!) ?? []) if (!seen.has(next)) { seen.add(next); queue.push(next) }
   const out = new Set<string>(), inApp = (path: string) => app.root ? path.slice(app.root.length + 1) : path

@@ -26,7 +26,7 @@ export function partsForAgent(repo: Repo) {
   if (!read.groups.length) return { groups: [], say: keptParts(repo).separate.length || keptParts(repo).left.length ? 'There is nothing more I can safely make a component here.' : 'I looked for parts written out more than once and found none.' }
   const shown = read.groups.slice(0, 25)
   return {
-    groups: shown.map(g => ({ id: g.id, tag: g.tag, classes: g.className, places: g.places.length, files: g.files, ...(g.alike.length ? { alike: g.alike.filter(id => shown.some(o => o.id === id)) } : {}),
+    groups: shown.map(g => ({ id: g.id, tag: g.tag, classes: g.className, places: g.places.length, files: g.files, pages: g.pages.length, ...(g.alike.length ? { alike: g.alike.filter(id => shown.some(o => o.id === id)) } : {}),
       where: g.places.slice(0, 30).map(p => ({ n: p.n, file: p.file, line: p.line, says: p.says.slice(0, 80), does: p.does.slice(0, 80) })) })),
     more: read.groups.length - shown.length, names: read.names.slice(0, 300)
   }
@@ -39,9 +39,6 @@ export function draftPart(repo: Repo, input: PartInput, author: string): Proposa
   const open = new Set(openParts(repo).groups.map(g => g.id))
   if (ask.looks.some(l => !open.has(l.id))) throw new Error('A group is gone, waits for review already, or was left as it is. Call read_repeated_parts again.')
   const made = makePart(repo, ask)
-  // Purpose decides, never the look: an action that can't be taken back is never one thing with others, whatever the agent thinks
-  const acts = made.places.filter(p => p.does || /^(button|a)$|Button|Link/.test(made.plan.tag)), gone = acts.filter(destructive)
-  if (gone.length && gone.length < made.places.length) throw new Error('Some of these delete or end something (' + gone.slice(0, 3).map(p => p.file + ':' + p.line).join(', ') + ') and the others don’t, so they stay separate. Give the places of one kind only, or choose another group.')
   if (!sure) {
     if (!kinds || kinds.length < 2) throw new Error('When you aren’t sure, give kinds: each thing these may be, what it does, and its places.')
     const all = kinds.flatMap(k => k.places)
@@ -56,7 +53,7 @@ export function draftPart(repo: Repo, input: PartInput, author: string): Proposa
 
 /** Before the first run: the person knows Declar opens their app, and where (D031) */
 const tell = 'To check this, I’ll build and open your app in a temporary copy. Your own files don’t change.'
-const check = (id: string, label: string): Next => [{ icon: 'play', label, action: 'part-check:' + id }]
+const check = (id: string, label: string): Next => [{ icon: 'check', label, action: 'part-check:' + id }]
 const about = (o: PartOrigin) => 'your ' + o.title.charAt(0).toLowerCase() + o.title.slice(1) + ': ' + count(o.places.length, 'copy').replace(/copy$/, 'copies') + ' in ' + count(new Set(o.places.map(p => p.file)).size, 'file') + '.'
 type Said = { text: string; next?: Next }
 
@@ -65,14 +62,14 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
   const origin = partOf(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
   if (!origin) return { text: 'This change is gone. Ask for the next part to go on.', next: [nextPart] }
   const groups = openParts(repo).groups.length + 1
-  const intro = !first ? '' : (groups > 1 ? count(groups, 'group') + ' of parts are written out more than once in your code. We’ll take them one at a time.\n\nFirst, ' : 'One group is written out more than once in your code: ') + about(origin) + ' '
+  const intro = !first ? '' : (groups > 1 ? count(groups, 'group') + ' of parts are written out more than once in your code. We’ll take them one at a time.\n\nFirst, ' : 'One group is written out more than once in your code: ') + about(origin)
   if (origin.question) {
     const kinds = origin.question.kinds
-    return { text: intro + kinds.map(k => count(k.places, 'place') + ': ' + k.what + ', ' + k.does.charAt(0).toLowerCase() + k.does.slice(1).replace(/\.$/, '')).join('. ') + '.\n\nAre these the same thing?',
+    return { text: (intro ? intro + ' ' : '') + kinds.map(k => count(k.places, 'place') + ': ' + k.what + ', ' + k.does.charAt(0).toLowerCase() + k.does.slice(1).replace(/\.$/, '')).join('. ') + '.\n\nAre these the same thing?',
       next: [{ icon: 'copy', label: 'Keep separate', action: 'part-separate:' + id }, { icon: 'check', label: 'Same thing', action: 'part-same:' + id }] }
   }
   if (origin.proof) return { text: 'It’s checked and waits for your review.', next: [{ icon: 'eye', label: 'Review change', action: 'review:' + id }] }
-  if (!keptParts(repo).told) return { text: intro + '\n\n' + tell, next: check(id, 'Check it in a copy') }
+  if (!keptParts(repo).told) return { text: (intro ? intro + '\n\n' : '') + tell, next: check(id, 'Check it in a copy') }
   try {
     const { made, proof } = await proveInApp(repo, origin.ask, signal, step)
     updateProposal(repo, id, item => {
@@ -80,7 +77,7 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
       if (!o || o.question) throw new Error('This change was answered meanwhile.')
       return { ...item, changes: made.changes, origin: { ...o, proof } }
     })
-    return { text: intro.trim() + (intro ? '\n\n' : '') + 'Drafted it: one component, in a change for you to review. ' + (proof.seen.length < proof.places ? (proof.seen.length ? count(proof.places - proof.seen.length, 'place') + ' of the ' + proof.places : 'The ' + proof.places + ' places') + ' didn’t show on a page I could open, so I haven’t compared how ' + (proof.places - proof.seen.length === 1 ? 'it looks' : 'they look') + '; the change names them. '.replace('them', proof.places - proof.seen.length === 1 ? 'it' : 'them') : '') + 'Nothing changes until you apply it.', next: [{ icon: 'eye', label: 'Review change', action: 'review:' + id }] }
+    return { text: intro + (intro ? '\n\n' : '') + 'Drafted it: one component, in a change for you to review. ' + (proof.seen.length < proof.places ? (proof.seen.length ? count(proof.places - proof.seen.length, 'place') + ' of the ' + proof.places : 'The ' + proof.places + ' places') + ' didn’t show on a page I could open, so I haven’t compared how ' + (proof.places - proof.seen.length === 1 ? 'it looks' : 'they look') + '; the change names them. '.replace('them', proof.places - proof.seen.length === 1 ? 'it' : 'them') : '') + 'Nothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) return { text: 'Stopped before the check was done. Nothing was changed.', next: check(id, 'Check it again') }
     dropProposal(repo, id)
@@ -88,7 +85,7 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
     // When the app doesn't open, no part of it can be checked; any other reason is about this part, which isn't offered again
     if (!app && error instanceof Unproven) keepParts(repo, kept => ({ ...kept, left: [...new Set([...kept.left, ...origin.ask.looks.map(l => l.id)])] }))
     const reason = error instanceof Unproven ? why : 'the check didn’t finish: ' + why.replace(/\.$/, '')
-    return { text: intro.trim() + (intro ? '\n\n' : '') + 'I left these as they are, because ' + reason + '. Nothing was changed.' + (app ? ' The copy has none of your keys or sign-ins, and some apps don’t open without them.' : ''), ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
+    return { text: intro + (intro ? '\n\n' : '') + 'I left these as they are, because ' + reason + '. Nothing was changed.' + (app ? ' The copy has none of your keys or sign-ins, and some apps don’t open without them.' : ''), ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
   }
 }
 /** The person's answer, or their OK to open the app */
