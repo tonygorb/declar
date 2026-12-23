@@ -62,9 +62,10 @@ export async function box(profile: string, dirs: string[], hidden: string[], por
   writeFileSync(profile, ['(version 1)', '(allow default)', '(deny network-outbound)', ...lines,
     '(allow network-outbound ' + dirs.map(path).join(' ') + ')',
     '(deny file-write*)', '(allow file-write* ' + dirs.map(path).join(' ') + ' (regex #"^/dev/"))',
-    '(deny file-read-data ' + [home, ...hidden].map(path).join(' ') + ')', '(allow file-read-data ' + [...dirs, ...programs(home)].map(path).join(' ') + ')',
-    // Nor ask another program to do it: the keychain, scripts, opening an app
-    '(deny appleevent-send)', '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.pasteboard.1") (global-name "com.apple.coreservices.launchservicesd"))',
-    '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/security") (literal "/bin/launchctl"))', ''].join('\n'), { flag: 'wx', mode: 0o600 })
+    '(deny file-read-data ' + ['/Users', '/Volumes', home, ...hidden].map(path).join(' ') + ')', '(allow file-read-data ' + [...dirs, ...programs(home)].map(path).join(' ') + ')',
+    // Nor link one in, nor ask another program: no other app, no settings, no keychain; only looking up users and certificates
+    '(deny file-link file-clone ' + [home, ...hidden].map(path).join(' ') + ')', '(allow file-link file-clone ' + dirs.map(path).join(' ') + ')',
+    '(deny appleevent-send lsopen job-creation user-preference-read user-preference-write)',
+    '(deny mach-lookup)', '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.system.opendirectoryd.membership") (global-name "com.apple.system.logger") (global-name "com.apple.system.notification_center") (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent") (global-name "com.apple.FSEvents"))', ''].join('\n'), { flag: 'wx', mode: 0o600 })
   return { wrap: start => ({ file: tool, args: ['-f', profile, start.file, ...start.args] }) }
 }

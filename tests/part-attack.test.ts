@@ -154,3 +154,15 @@ test('purposes the code itself tells apart are never one component', () => {
   refused({ 'components/a.tsx': page(three(`<div className="${L}">Price</div>`, 2) + `<div role="alert" className="${L}">Failed</div>`) })
   assert.ok(make({ 'components/a.tsx': page(b('Delete', 'a') + b('Remove', 'a') + b('Delete', 'edit')) }))
 })
+
+test('a translated app’s pages have an address; pages with a value in theirs don’t', () => {
+  const next = { dependencies: { next: '16.0.0', react: '19.0.0' } }, at = (folder: string) => ({ [`src/app/${folder}/page.tsx`]: page(three(B)) })
+  assert.ok(make(at('[locale]/(site)/login'), { pkg: next }))
+  assert.ok(make(at('(app)/[lang]'), { pkg: next }))
+  refused(at('orders/[id]'), { pkg: next })
+})
+test('a part never takes a name code already uses', () => { for (const name of ['Object', 'React', 'Page', 'Fragment']) refused({ 'components/a.tsx': page(three(B)) }, { name }) })
+test('where a link leads, and what a button does, stay at the place', () => {
+  const out = make({ 'components/a.tsx': page(three(`<a href="/buy" title="Buy" className="${L}">Go</a>`)) })!
+  assert.doesNotMatch(partOf(out)[1], /\/buy|title=/); assert.equal(out['components/a.tsx'].match(/href="\/buy" title="Buy"/g)?.length, 3)
+})

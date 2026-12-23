@@ -186,6 +186,7 @@ export function makePart(repo: Repo, ask: PartAsk, marked?: string): MadePart {
   if (picked.length > 1 && new Set(picked.map(l => l.variant)).size !== picked.length || picked.length > 1 && picked.some(l => !l.variant)) throw new Error('Give each look its own variant name.')
   const app = apps(repo).find(a => a.root === root)!
   if (!/^[A-Z][A-Za-z0-9]{1,40}$/.test(ask.name)) throw new Error('A component’s name is in PascalCase, like StatusBadge.')
+  if (ask.name in globalThis || /^(React|Fragment|Page|Layout|Component|Suspense|StrictMode|Link|Image)$/.test(ask.name)) throw new Error(ask.name + ' already means something else in code. Name it for what it is for, like StatusBadge.')
   // Words that go into the code or beside it are words only: letters, numbers and plain punctuation
   if (ask.purpose && !/^[\p{L}\p{N} ,.;:'’"()&%+-]{1,160}$/u.test(ask.purpose)) throw new Error('purpose is one plain sentence, 160 characters at most.')
   if (picked.some(l => l.variant !== undefined && !/^[a-z][A-Za-z0-9]{0,30}$/.test(l.variant))) throw new Error('A variant’s name is one word, like muted or strong.')
@@ -267,7 +268,9 @@ function pagesWith(app: App, files: Set<string>): string[] {
   if (!users.size) for (const f of app.files) for (const m of f.text.matchAll(/\b(?:from|import|import\()\s*['"]([^'"]+)['"]/g)) { const at = app.around.resolve(f.path, m[1]); if (app.text.has(at)) users.set(at, (users.get(at) ?? new Set()).add(f.path)) }
   const seen = new Set(files), queue = [...files]
   while (queue.length) for (const next of users.get(queue.shift()!) ?? []) if (!seen.has(next)) { seen.add(next); queue.push(next) }
-  const out = new Set<string>(), inApp = (path: string) => app.root ? path.slice(app.root.length + 1) : path
+  const out = new Set<string>(), inApp = (path: string) => (app.root ? path.slice(app.root.length + 1) : path)
+    // A translated app keeps its pages under the language: /signin sends on to /en/signin
+    .replace(/^((?:src\/)?app\/(?:\([^)]*\)\/)*)\[(?:locale|lang|lng|language)\]\//, '$1')
   const clean = (path: string) => '/' + path.split('/').filter(part => part && !/^\(.*\)$/.test(part) && part !== 'index').join('/')
   for (const path of seen) {
     const page = /^(?:src\/)?app\/(.*?)\/?(page|layout|template)\.[jt]sx$/.exec(inApp(path)), old = /^(?:src\/)?pages\/(.+)\.[jt]sx$/.exec(inApp(path))

@@ -64,6 +64,15 @@ test('a component is applied as a new file, undone, and published', async () => 
 })
 const readdir = (path: string) => { const found = git(path, 'status', '--porcelain', '-uall', 'src').split('\n').map(l => l.slice(2).trim()).find(f => /error-?message\.tsx$/i.test(f)); assert.ok(found, file); return found }
 
+test('Undo stays away while a newer file uses the component, and says which', () => {
+  const { repo, path } = app(), draft = errors(repo); prove(repo, draft.id); store.decideProposal(repo, draft.id, 'apply')
+  const from = './' + readdir(path).replace(/^src\//, '').replace(/\.tsx$/, '')
+  writeFileSync(join(path, 'src/new.tsx'), `import { ErrorMessage } from '${from}'\nexport const New = () => <ErrorMessage>New</ErrorMessage>\n`)
+  assert.throws(() => store.draftRevert(repo, draft.id, 'Declar'), /new\.tsx uses ErrorMessage in a new place/)
+  assert.equal(store.proposalsOf(repo).some(p => p.revertOf === draft.id), false, 'and nothing waits half drafted')
+  rmSync(join(path, 'src/new.tsx')); store.draftRevert(repo, draft.id, 'Declar')
+})
+
 test('nothing is written over a file that came meanwhile, through a link, or after the code changed', () => {
   const blocked = (change: (path: string) => void) => {
     const { repo, path } = app(), draft = errors(repo); prove(repo, draft.id)
