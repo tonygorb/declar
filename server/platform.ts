@@ -53,7 +53,10 @@ export function endsWithDeclar(child: ChildProcess) {
     watching = true
     process.on('exit', end)
     // Leaving outright: the browser Declar opens an app in hears these too, and on two of them it closes only itself
-    for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) process.on(signal, () => process.exit(code))
+    for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) {
+      // nohup is asked to outlive its terminal, and never writes to one
+      if (signal !== 'SIGHUP' || process.stdout.isTTY) process.on(signal, () => process.exit(code))
+    }
   }
   trees.add(child)
   child.once('exit', () => trees.delete(child))
