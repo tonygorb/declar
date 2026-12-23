@@ -752,6 +752,8 @@ function App() {
         // Check's Try again: re-runs only the areas that couldn't be checked, and Declar answers in the same conversation
         else if (action === 'check-retry') void checker.start(false, true).then(() => conversation.reload())
         else if (action.startsWith('ask:')) void conversation.send(action.slice(4), [])
+        // sc-clean-fix, Check again: the person's agent has changed the config
+        else if (action === 'clean-colors') void conversation.send('Clean up my colors.', [])
         else if (action.startsWith('url:')) open(action.slice(4), '_blank', 'noopener')
         // D097: a JavaScript tokens package that wasn't installed when screens were skipped
         else if (action === 'install-js') void importApi.answer(workspace.repo.id, { choice: 'install' }).then(() => conversation.reload(), e => toast((e as Error).message))

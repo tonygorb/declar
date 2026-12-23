@@ -13,6 +13,7 @@ const store = await import('../server/store.ts')
 const { codeSystem } = await import('../server/adopt.ts')
 const { systemTool } = await import('../server/tools.ts')
 const { namesBlocked, writesByHand } = await import('../server/standard.ts')
+const { configBlocked } = await import('../server/tailwind-colors.ts')
 const { sameColor } = await import('../shared/color-roles.ts')
 const { classSwapper, order3 } = await import('../server/class-colors.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -246,6 +247,25 @@ test('a color used beside another keeps its name there and the place is told; on
   store.decideProposal(themed, names(themed, [{ value: 'blue-600', name: 'brand' }]).id, 'apply')
   assert.ok(tokens(themed)['color.blue-600'])
 })
+test('each reason an agent can fix comes with a request that names the real files; a prefix has none', () => {
+  const ask = (...configs: [string, string][]) => configBlocked(configs.map(([path, text]) => ({ path, text })))?.request
+  assert.match(ask()!, /^This app uses Tailwind 3 but has no Tailwind config file\. Find where/)
+  assert.match(ask(['tailwind.config.js', plain], ['old/tailwind.config.js', plain])!, /: tailwind\.config\.js and old\/tailwind\.config\.js\. Find out which one the app builds with\. If nothing uses the other one, delete it\. If both are used, change nothing/)
+  assert.match(ask(['a.ts', plain.replace('extend: {}', 'extend: { colors: () => ({}) }')])!, /^In a\.ts, code works out some of the settings/)
+  assert.match(ask(['a.ts', plain.replace('  plugins', "  presets: [require('./p')],\n  plugins")])!, /^a\.ts brings in settings from another file/)
+  assert.match(ask(['a.ts', plain.replace('extend: {}', "textColor: { ink: '#111' }")])!, /^In a\.ts, move textColor from theme to theme\.extend, so text classes/)
+  const prefix = configBlocked([{ path: 'a.ts', text: plain.replace('  theme', "  prefix: 'tw-',\n  theme") }])!
+  assert.match(prefix.why, /puts a prefix on every class/); assert.equal(prefix.request, undefined)
+  assert.equal(configBlocked([{ path: 'a.ts', text: plain }]), undefined)
+})
+test('white and black never start the offer', () => {
+  assert.equal(writesByHand(app('offer-white', plain, start, blues(5).replaceAll('blue-600', 'white')).repo), false)
+})
 test('one of Tailwind’s own colors starts the cleanup offer from 10 uses, on Tailwind 3', () => {
   assert.deepEqual([3, 4].map(n => writesByHand(app('offer-' + n, plain, start, blues(n)).repo)), [false, true])
+})
+test('shadcn’s [class*=\'size-\'] beside a color doesn’t keep it typed; a selector that asks for the color does', () => {
+  const text = page.replace('p-2', "p-2 [&_svg:not([class*='size-'])]:size-4")
+  assert.ok(clean(app('looks', plain, start, text).repo))
+  assert.throws(() => clean(app('looked', plain, start, text, { 'src/find.ts': 'export const all = \'[class*="bg-[#9BDF26]"]\'\n' }).repo), /looks for the class/)
 })

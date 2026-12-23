@@ -1,6 +1,7 @@
 // The Library (design flow "Start from the Library", build step 9): a gallery of open systems, a system opened read-only on the same pages
 // a project has, Duplicate (asks for a repo), and the duplicate as one change with one question. Markup follows tools/library.py and
 // tools/screens.py (lcard, library); values come from the shipped systems (library/, built by scripts/library/build.ts).
+import { Copy } from './code-block.tsx'
 import { shortPath } from '../../shared/platform.ts'
 import type { TurnShown } from './conversation.tsx'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -148,7 +149,7 @@ export function turnExtras({ workspace, onAnswer, onNext, publish }: {
     return <>
       {question && <QuestionCard workspace={workspace} question={question} onAnswer={onAnswer} asked={message.asked} />}
       {message.still && <QuestionCard workspace={workspace} question={message.still} onAnswer={onAnswer} still />}
-      {!!next?.length && <div className="d-next">{next.map(item => <button key={item.action} className={cx('d-btn', item.action === lead ? 'primary' : 'on-window')} onClick={() => onNext(item.action, message)}>{!partStep(item.action) && <Icon name={item.icon} size={14} />}{item.label}</button>)}</div>}
+      {!!next?.length && <div className="d-next">{next.map(item => item.action.startsWith('copy:') ? <Copy key={item.action} text={item.action.slice(5)} className={cx('d-btn', item.action === lead ? 'primary' : 'on-window')}>{item.label}</Copy> : <button key={item.action} className={cx('d-btn', item.action === lead ? 'primary' : 'on-window')} onClick={() => onNext(item.action, message)}>{!partStep(item.action) && <Icon name={item.icon} size={14} />}{item.label}</button>)}</div>}
     </>
   }
 }

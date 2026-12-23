@@ -7,7 +7,7 @@ import { declaredOf, fontsOf, readStandard, type CodeValue, type Standard } from
 import { sources, styles } from './adopt.ts'
 import { resolveIn } from './loaded.ts'
 import { tailwind3, tailwindConfigs } from './tailwind.ts'
-import { configClosed, configColors, configHome, configTheme, usedNames } from './tailwind-colors.ts'
+import { configBlocked, configColors, configHome, configTheme, usedNames } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { colorRolesDraft, type ColorQuestion, type ColorRoles, type CleanupInput } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
@@ -201,7 +201,8 @@ export function handWrittenOf(repo: Repo) {
 export function writesByHand(repo: Repo) {
   if (namesBlocked(repo)) return false
   if (handWrittenOf(repo).literals.some(l => l.classes >= 3)) return true
-  const often = paletteOf(repo).filter(color => color.uses >= 10).map(color => color.key)
+  // White and black do many jobs in any app, so they never start it
+  const often = paletteOf(repo).filter(color => color.uses >= 10 && !/^(white|black)$/.test(color.key)).map(color => color.key)
   return often.length > 0 && [...classCounts(sources(repo), often).values()].some(classes => classes >= 3)
 }
 /** Tailwind's own colors in the app's classes, on either version */
@@ -223,12 +224,14 @@ export const twoStarts = 'This app starts Tailwind in more than one stylesheet, 
 /** Why a class in this app couldn't read a name Declar adds, or undefined. A class can only read a name Tailwind knows: Tailwind 4
  *  reads them in the stylesheet, and Tailwind 3 in its config, never in @theme (22 Dec, built with 3.4.19: ten classes, no rule for
  *  any of them). With two stylesheets that start Tailwind 4, a page may load the one without the names */
-export function namesBlocked(repo: Repo) {
+export function namesBlocked(repo: Repo) { return namesStuck(repo)?.why }
+/** The same, with the request the person's own agent can take to fix it (sc-clean-fix), where there is one */
+export function namesStuck(repo: Repo): { why: string; request?: string; three?: true } | undefined {
   const three = tailwind3(repo, styles(repo))
   // Only stylesheets the app loads: a template kept in the repo starts nothing
   const loaded = new Set(styles(repo)), starts = sources(repo).filter(f => loaded.has(f.path) && startsTailwind(f)).length
-  if (three) return starts ? configClosed(tailwindConfigs(repo)) : noStart.replace('Tailwind 4', 'Tailwind 3')
-  return starts > 1 ? twoStarts : starts ? undefined : noStart
+  if (three) { const stuck = starts ? configBlocked(tailwindConfigs(repo)) : undefined; return stuck ? { ...stuck, three: true } : starts ? undefined : { why: noStart.replace('Tailwind 4', 'Tailwind 3') } }
+  return starts > 1 ? { why: twoStarts } : starts ? undefined : { why: noStart }
 }
 /** Tailwind 3's own colors in the app's classes (blue-600, white), with their uses. An import brings each in as a token under that same
  *  name (server/tailwind-colors.ts), which says nothing about its role, so a cleanup can still name it */
