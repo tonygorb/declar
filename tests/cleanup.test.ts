@@ -1,7 +1,7 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { colorRolesDraft, type Swap } from '../shared/color-roles.ts'
@@ -210,4 +210,17 @@ test('new lines go inside :root however it is written, and every other rule stay
 
 test('a name the code already uses as a variable is refused', () => {
   assert.throws(() => clean(':root { --a: 1px; }\nbody { color: var(--brand); }\n'), /The code already uses --brand/)
+})
+
+test('a change is written whole or not at all: a file that can\u2019t be written puts the others back', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'declar-whole-')), a = join(dir, 'a.css'), b = join(dir, 'b.css'), fresh = join(dir, 'new.css')
+  writeFileSync(a, 'a'); writeFileSync(b, 'b'); chmodSync(b, 0o444)
+  assert.throws(() => store.putCode(new Map([[fresh, 'n'], [a, 'A'], [b, 'B']])), /couldn’t write b\.css: it’s read-only\. Nothing was changed\./)
+  assert.equal(readFileSync(a, 'utf8') + readFileSync(b, 'utf8') + existsSync(fresh), 'abfalse')
+  chmodSync(b, 0o644)
+  assert.throws(() => store.putCode(new Map([[a, 'A'], [fresh, 'n']]), () => { throw new Error('no system file') }), /no system file/)
+  assert.equal(readFileSync(a, 'utf8') + existsSync(fresh), 'afalse')
+  store.putCode(new Map<string, string | null>([[fresh, 'n'], [a, 'A'], [b, null]]))
+  assert.equal(readFileSync(a, 'utf8') + readFileSync(fresh, 'utf8') + existsSync(b), 'Anfalse')
+  rmSync(dir, { recursive: true, force: true })
 })

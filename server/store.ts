@@ -516,9 +516,26 @@ export function codeContext(repo: Repo, id: string) {
     return change.value.edits.map(edit => found.get(edit) ?? {})
   })
 }
-function writeCode(repo: Repo, changes: Change[]) {
-  for (const [path, text] of codeEdits(repo, changes)) writeFileSync(path, text)
+/** Writes a change's files, all of them or none: when one can't be written, the ones before it go back as they were (23 Dec: a
+ *  read-only file left an app half changed). null takes a file away; one that wasn't there is made, never over whatever took its place. `then` is what must hold with them, the system file: when it fails, they go back too */
+export function putCode(files: Map<string, string | null>, then?: () => void) {
+  const done: [string, Buffer | undefined][] = []
+  try {
+    for (const [path, text] of files) {
+      const was = existsSync(path) ? readFileSync(path) : undefined
+      if (text === null) { rmSync(path); done.push([path, was]); continue }
+      if (!was) mkdirSync(dirname(path), { recursive: true })
+      // Listed first: a write that stops halfway, as on a full disk, is put back too
+      if (was) { done.push([path, was]); writeFileSync(path, text) } else { writeFileSync(path, text, { flag: 'wx' }); done.push([path, undefined]) }
+    }
+    then?.()
+  } catch (error) {
+    for (const [path, was] of done.reverse()) try { if (was) { if (!existsSync(path) || !readFileSync(path).equals(was)) writeFileSync(path, was) } else rmSync(path, { force: true }) } catch { /* the reason below says what stopped it */ }
+    const { code, path } = error as NodeJS.ErrnoException
+    throw code && path ? new Error('Declar couldn’t write ' + basename(path) + (code === 'EACCES' || code === 'EPERM' ? ': it’s read-only' : code === 'ENOSPC' ? ': the disk is full' : '') + '. Nothing was changed.') : error
+  }
 }
+function writeCode(repo: Repo, changes: Change[]) { putCode(codeEdits(repo, changes)) }
 /** Changes a pending proposal in place (its origin, its changes), for the one question a Library duplicate asks. */
 export function updateProposal(repo: Repo, id: string, revise: (item: Proposal) => Proposal) {
   return withLock(area(repo, 'system.lock'), () => {
@@ -589,9 +606,8 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       write(area(repo, 'proposals.json'), source.proposals)
       if (readSystem(repo).revision !== item.base) throw new Error('The system changed while Declar was applying this. None of your files were changed.')
       const edits = codeEdits(repo, item.changes)
-      writeText(join(repo.path, systemFile), text)
+      putCode(edits, () => writeText(join(repo.path, systemFile), text))
       noteApproved(repo, text)
-      for (const [path, lines] of edits) writeFileSync(path, lines)
       item.status = 'applied'
     }
     write(area(repo, 'proposals.json'), source.proposals)
@@ -663,11 +679,10 @@ export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
     }
     const writeBackRows = [...files.values()].filter(file => file.rows.length)
     const next: Proposal | undefined = version.changes.some(change => change.kind !== 'code') ? { ...(joins ? latest : item), ...titled, ...version, id, status: 'applied', own: true, decided: new Date().toISOString(), appliedRevision: digest(text), ...(writeBackRows.length ? { writeBack: writeBackRows } : { writeBack: undefined }) } : undefined
+    putCode(code, () => writeText(join(repo.path, systemFile), text))
     write(area(repo, 'proposals.json'), next ? [next, ...rest] : rest)
-    writeText(join(repo.path, systemFile), text)
     // Declar wrote it: the approved file from now on (fa14cb5's outside-edit check)
     noteApproved(repo, text)
-    for (const [path, lines] of code) writeFileSync(path, lines)
     if (next) saveVersion(repo)
     return { version: next?.id, undo }
   })
