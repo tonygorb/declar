@@ -9,6 +9,12 @@
 
 It's for apps built with Claude Code, Codex or another agent. It runs on your computer, needs no account, and is free and open source. It's in beta.
 
+## Works in Claude Code and Codex
+
+Keep building where you build now. Ask Claude Code or Codex for a new screen, and it looks up your colors and components in Declar instead of making up new ones. Ask it to change a color or add one, and it prepares the change and gives you a link. You check the lines, click **Apply change**, and your app updates.
+
+To set it up, open **Settings › Outside agents** in Declar, click **Connect** next to your agent, and start a new chat. It can suggest changes to the system. Only you can apply or publish them. OpenCode and Grok Build connect too, but we've tried those less.
+
 ## Why
 
 Apps built with AI often look fine. Underneath, the same gray is typed in five slightly different ways, and the same button has been built three times. So a small change turns into a search through the whole app, and the next screen your agent makes adds one more gray.
@@ -28,16 +34,16 @@ Declar opens in your browser and asks a few short questions. To look around firs
 
 ### Bring it in
 
-Start from your code, and Declar reads what's already there. You can also bring a Figma file (`.fig`), a design tokens file (a list of named colors and sizes, often exported from a design tool), or links and pictures of things you like. With nothing yet, start from Primer (GitHub's own design system), Tailwind CSS, or blank.
+Start from your code, and Declar reads what's already there: CSS variables, Tailwind colors and design tokens, in React and Vue apps. It can't read Sass variables or styles written inside scripts yet. You can also bring a Figma file (`.fig`), a design tokens file (a list of named colors and sizes, often exported from a design tool), or links and pictures of things you like. With nothing yet, start from Primer (GitHub's own design system), Tailwind CSS, or blank.
 
 ### See it as it is
 
-Your colors, type, spacing, corners, shadows and components, with the values your app uses today. Colors typed straight into a screen show up too, marked as not in the system yet. Those are the strays: they won't follow a change until you move them in, and Declar can do that for you.
+Your colors, type, spacing, corners, shadows and components, with the values your app uses today. Colors typed straight into a screen show up too, marked as not in the system yet. Those are the strays: they won't follow a change until you move them in, and in some apps Declar can do that for you (see [Fix it](#fix-it)).
 
 **Check** looks for problems and can draft fixes for most of them:
 
 - text without enough contrast to read easily
-- values typed by hand where the system already has one
+- values typed by hand in your stylesheets where the system already has one
 - values that repeat, or that nothing uses
 
 ### Fix it
@@ -50,19 +56,22 @@ Ask in your own words:
 
 > Put the colors I typed by hand into the system.
 
+> Clean up my components.
+
 Your agent drafts the change, and Declar shows it to you first, down to the line of code. Nothing changes in your files until you click **Apply**, and **Revert** takes it back.
 
 You can also skip the agent and edit a value yourself. Your own edits save right away, and you can revert those too.
 
+The last two examples change your app's own code, so they only work in some apps for now:
+
+- **Colors typed by hand:** React apps on Tailwind 4, for colors typed in Tailwind classes. Your stylesheet needs a `:root` block.
+- **Components:** Next.js and Vite apps written in React (`.jsx` or `.tsx` files), on a Mac. Declar finds parts written out three or more times, such as the same button, and turns them into one component. It tries each change in a temporary copy of your app first and compares the pages.
+
+In other apps, Declar leaves that code as it is.
+
 ### Ship it
 
 **Publish** puts your changes on a new branch and opens a draft pull request on GitHub. Your main branch stays as it is until you merge.
-
-## Your agent uses it too
-
-Keep building where you build now. In **Settings › Outside agents**, click **Connect** next to Claude Code or Codex. The next time you ask for a screen, your agent can look up your colors and components instead of making up new ones.
-
-It can suggest changes to the system. Only you can apply or publish them. OpenCode and Grok Build connect too, but we've tried those less.
 
 ## What stays yours
 
