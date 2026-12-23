@@ -25,7 +25,9 @@ export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRol
 /** One value typed in classes and the name it gets: 11px, text-2xs. places: how many classes type it */
 export type TypedName = { kind: 'text'; name: string; value: string; places: number }
 /** ask: Declar would like to check them in the app first. later, failed: only the colors are in the change. done: all of it is */
-export type TypedValues = { names: TypedName[]; /** Values of these kinds that stay typed */ left: number; state: 'ask' | 'later' | 'failed' | 'done'; /** What the check runs: "npm run build and npm run dev" */ runs: string; /** The question is open in the conversation */ asked?: true; proof?: { built?: true; /** Pages opened, and those that look the same */ pages: number; same: number } }
+export type TypedValues = { names: TypedName[]; /** Values of these kinds that stay typed */ left: number; state: 'ask' | 'later' | 'failed' | 'done' | /** Checked, then the change itself was edited: what was checked is no longer what it holds */ 'edited'; /** What the check runs: "npm run build and npm run dev" */ runs: string; /** The question is open in the conversation */ asked?: true; proof?: { built?: true; /** Pages opened, and those that look the same */ pages: number; same: number; /** The changes it was made with, as a digest (store.ts) */ of?: string } }
+/** Its names are in the change itself, not only listed */
+export const namesIn = (values: TypedValues) => values.state === 'done' || values.state === 'edited'
 /** Why a cleanup names what it names: its colors alone, or every kind of value */
 export const colorsWhy = 'Some of your colors are written by hand, so each new screen makes them up again. This gives them names and one home, at the same values.'
 export const valuesWhy = 'Some of your values are typed by hand, so each new screen makes them up again. This gives them names, and the values stay the same.'

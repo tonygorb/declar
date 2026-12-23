@@ -293,7 +293,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const held = useMemo(() => { try { return workspace && systemAt(workspace.system, workspace.proposals, proposal, true) } catch { return workspace?.system } }, [workspace, proposal])
   const colors = held ? Object.values(held.tokens).filter(t => t.type === 'color').length + (applied ? 0 : o.roles.length) : undefined
   // D124 Clean up (sc-clean-change), colors only
-  const clean = !!o.clean, values = o.values, asks = valuesAsk(proposal), named = values && (values.state === 'done' || values.state === 'ask') ? values.names : [], inside = values?.state === 'done' ? values.names.length : 0, fresh = o.roles.filter(r => !r.had).length + inside
+  const clean = !!o.clean, values = o.values, asks = valuesAsk(proposal), named = values && (values.state === 'done' || values.state === 'edited' || values.state === 'ask') ? values.names : [], inside = values?.state === 'done' || values?.state === 'edited' ? values.names.length : 0, fresh = o.roles.filter(r => !r.had).length + inside
   const others = files
   const sysLine = clean ? [version ? 'version ' + version : '', fresh ? plural(fresh, inside ? 'value' : 'color') + ' added' : ''].filter(Boolean).join(' · ') : [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
   const shown = clean ? others[0] : undefined

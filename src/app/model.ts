@@ -278,7 +278,7 @@ export function wroteNote(proposal: { status: string; origin?: Proposal['origin'
   // A cleanup that asks to be checked in the app says what became of that (sc-clean-change-run, -change, -later, -colors)
   const checked = proposal.origin?.kind === 'color-roles' ? proposal.origin.values?.state : undefined
   if (proposal.status === 'pending' && checked === 'ask') return 'Nothing changes until you apply it.'
-  if (proposal.status === 'pending' && code && checked) return 'Apply edits ' + plural(code, 'file') + ' in your app.' + (checked === 'done' ? '' : ' Declar ' + (checked === 'later' ? 'hasn’t checked' : 'couldn’t check') + ' it, so look at it before you publish.')
+  if (proposal.status === 'pending' && code && checked) return 'Apply edits ' + plural(code, 'file') + ' in your app.' + (checked === 'done' ? '' : ' Declar ' + (checked === 'failed' ? 'couldn’t check' : 'hasn’t checked') + ' it, so look at it before you publish.')
   if (proposal.status === 'pending' && code) return 'Apply edits ' + plural(code, 'file') + ' in your app. Declar doesn’t build it or compare its screens, so look at it before you publish.'
   if (proposal.status !== 'applied' || proposal.published) return undefined
   const files = [...new Set([...proposal.changes.filter(c => c.kind === 'code').map(c => c.id), ...(proposal.writeBack ?? []).map(f => f.path)])]

@@ -58,6 +58,7 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
   const origin = cleanup(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
   if (!origin) throw new Error('This change was already reviewed or removed.')
   if (origin.questions.length) throw new Error('Answer the questions first.')
+  if (origin.values.state === 'edited') return { text: 'This changed after it was checked, so look at it before you publish.', next: [{ icon: 'eye', label: 'Review change', action: 'review:' + id }] }
   if (origin.values.state === 'done') return { text: 'It’s checked and waits for your review.', next: [{ icon: 'eye', label: 'Review change', action: 'review:' + id }] }
   if (answer === 'later') { revise(repo, id, { state: 'later' }, colorsWhy); return { text: 'Only the colors are named. The rest needs a check in your app first.', next: again(id, 'Check my app') } }
   const n = origin.roles.length + origin.values.names.length, intro = count(n, 'value') + (n === 1 ? ' gets a name.' : ' get names.')
@@ -73,8 +74,10 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
     const { draft } = make(), item = proposalsOf(repo).find(p => p.id === id && p.status === 'pending'), now = cleanup(item)
     if (!item || !now) return { text: 'This change was reviewed or removed meanwhile. Nothing was added to it.' }
     const { asked: _, ...values } = now.values
+    if (JSON.stringify(item.changes) !== JSON.stringify(colors)) { revise(repo, id, { state: 'ask' }); return { text: 'This change was edited while I checked it, so that check doesn’t count.', next: again(id, 'Check again') } }
+    // Written only onto the colors that were checked, asked again under the lock
     reviseProposal(repo, id, { title: item.title, rationale: item.rationale, changes: draft.changes }, { ...now, blocks: [...new Set([...(now.blocks ?? []), draft.block])], ...(draft.config ? { config: draft.config } : {}),
-      values: { ...values, names: draft.names, left: draft.left, state: 'done', proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length } } })
+      values: { ...values, names: draft.names, left: draft.left, state: 'done', proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length } } }, colors)
     return { text: (answer === 'review' ? intro + ' ' : '') + (proof.built ? 'I built a copy of your app and' : 'I opened a copy of your app and') + ' compared ' + count(proof.pages.length, 'page') + ' before and after. ' + (proof.pages.length === 1 ? 'It looks' : 'They look') + ' the same.\n\nNothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) { revise(repo, id, { state: 'ask' }); return { text: 'Stopped before the check was done. Nothing was changed.', next: again(id, 'Check again') } }

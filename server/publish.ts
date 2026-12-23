@@ -2,6 +2,7 @@
 // applied changes edit, on a new branch from the latest main. When Declar's pull request is still open, Publish adds to it
 // ("Update #N") instead of opening a second one. When main has moved, Publish brings it in first (one tap); a conflict stops it.
 // Everything runs through git and the person's own gh sign-in; Declar holds no token.
+import { namesIn } from '../shared/color-roles.ts'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -103,7 +104,7 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
       const modes = system.modes?.length ? system.modes : []
       what.set(systemFile, [...(what.get(systemFile) ?? []), 'version ' + versionOf(proposalsOf(repo)) + ': ' + plural(tokens, 'color') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '')])
       // A cleanup checked in the app names other kinds of values too
-      const values = item.origin.values?.state === 'done' ? item.origin.values.names : [], roles = item.origin.roles.length + values.length, what1 = values.length ? 'value' : 'role', into = [...new Set((item.origin.merged ?? []).map(m => m.into))]
+      const values = item.origin.values && namesIn(item.origin.values) ? item.origin.values.names : [], roles = item.origin.roles.length + values.length, what1 = values.length ? 'value' : 'role', into = [...new Set((item.origin.merged ?? []).map(m => m.into))]
       const names = new Set([...item.origin.roles.map(role => role.name), ...into.map(name => cssName(name).slice(2)), ...values.map(v => v.name.slice(v.name.indexOf('-') + 1))])
       for (const change of item.changes) {
         if (change.kind !== 'code') continue
@@ -603,7 +604,7 @@ export async function pullRequestState(repo: Repo) {
     // A colors change merged with nothing new on main (sc-std-published): say what main has now, and capture the app again
     // so the same message says whether anything moved (sc-std-preview-merged)
     const all = proposalsOf(repo), shipped = all.filter(item => item.published?.number === pending.number)
-    const roles = shipped.flatMap(item => item.origin?.kind === 'color-roles' ? [...item.origin.roles.map(role => role.name), ...(item.origin.values?.state === 'done' ? item.origin.values.names.map(v => v.name) : [])] : [])
+    const roles = shipped.flatMap(item => item.origin?.kind === 'color-roles' ? [...item.origin.roles.map(role => role.name), ...(item.origin.values && namesIn(item.origin.values) ? item.origin.values.names.map(v => v.name) : [])] : [])
     if (!behind && roles.length) {
       const named = roles.length > 2 ? roles.slice(0, 2).join(', ') + ' and the other ' + plural(roles.length - 2, 'role') : roles.join(' and ')
       const said = text + ' ' + (pending.base ?? 'main') + ' has version ' + versionOf(all) + ', and your app reads ' + named + '.'
