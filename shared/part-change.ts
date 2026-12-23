@@ -21,5 +21,5 @@ export type PartProof = {
   /** The app's own build ran with the change in */ built?: true; /** Its types were checked, with nothing new wrong */ typed?: true
   /** The pages opened before and after, and the looks they were opened in: Light, Dark */ pages: string[]; modes: string[]
   /** The places that showed on those pages, by number */ seen: number[]
-  /** Each look before and after, as files in the captures folder (/capture?file=) */ pictures: { look: string; before: string; after: string }[]
+  /** Each look before and after, as files in the captures folder (/capture?file=) */ pictures: { look: string; before: string; after: string; /** What comes after, in the app's Dark, when it has one */ dark?: string }[]
 }

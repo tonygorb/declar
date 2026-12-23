@@ -172,6 +172,8 @@ const lovable = ['data-lov-id', 'data-lov-name', 'data-component-path', 'data-co
  *  the next time. Never a size, a stroke or a color */
 const drawn = ['d', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'dx', 'dy', 'transform'], longNumber = /\d*\.?\d+e-\d+|\d*\.\d{7,}/g
 const shortNumber = (text: string) => text.replace(longNumber, n => String(Number(Number(n).toFixed(6))))
+/** Puts a page in Light or Dark, in the page itself, with nothing fading on the way */
+const setMode = (dark: boolean) => { const root = document.documentElement, still = new CSSStyleSheet(), own = [...document.adoptedStyleSheets]; still.replaceSync('*, ::before, ::after { transition: none !important }'); document.adoptedStyleSheets = [...own, still]; if (dark) { root.classList.add('dark'); root.dataset.theme = 'dark' } else { root.classList.remove('dark'); if (root.dataset.theme === 'dark') root.dataset.theme = 'light' }; void root.offsetWidth; for (const el of document.querySelectorAll('*')) void getComputedStyle(el).color; document.adoptedStyleSheets = own; void root.offsetWidth }
 /** The tallest window a page is pictured in: Chromium draws no more than 16384 in one piece */
 const tallest = 16000
 export async function look(context: any, base: string, path: string, mode: string, size: { width: number; height: number }, file: string, attr: string, /** Read for what each value became: then no class is in the markup, since values are what they hold */ values = false): Promise<Shot | undefined> {
@@ -185,7 +187,7 @@ export async function look(context: any, base: string, path: string, mode: strin
     // On a busy Mac an app can still be starting: its root was there and empty (bolt-practices, 23 Dec). One that stays empty is looked at as it is
     const drew = await page.waitForFunction(() => [...document.body?.querySelectorAll('*:not(script, style, link, noscript, template)') ?? []].some(el => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0 && (!!el.textContent?.trim() || /^(img|svg|canvas|video|input|button|iframe)$/i.test(el.tagName)) }), undefined, { timeout: 20000 }).then(() => true, () => false)
     // Without transitions while the theme is switched: a sidebar that fades from one to the other was pictured on its way (bolt-practices)
-    await page.evaluate((dark: boolean) => { const root = document.documentElement, still = new CSSStyleSheet(), own = [...document.adoptedStyleSheets]; still.replaceSync('*, ::before, ::after { transition: none !important }'); document.adoptedStyleSheets = [...own, still]; if (dark) { root.classList.add('dark'); root.dataset.theme = 'dark' } else { root.classList.remove('dark'); if (root.dataset.theme === 'dark') root.dataset.theme = 'light' }; void root.offsetWidth; for (const el of document.querySelectorAll('*')) void getComputedStyle(el).color; document.adoptedStyleSheets = own; void root.offsetWidth }, mode === 'Dark')
+    await page.evaluate(setMode, mode === 'Dark')
     // Next.js's own badge isn't the app's; its error dialog means the page didn't open
     const broken = await page.evaluate(() => {
       let error = !!document.querySelector('vite-error-overlay')
@@ -432,16 +434,23 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
         for (const [i, variant] of made.plan.variants.entries()) {
           const look = variant.name ?? '', numbers = made.places.flatMap((p, at) => p.look === look ? [at + 1] : []), page = pages.find(p => p.marks.some(m => numbers.includes(m)))
           if (!page) continue
-          const tab = await context.newPage(), file = 'part-' + id + '-' + i + '-' + side + '.png'
-          try {
-            await tab.setViewportSize(widths[0]); await tab.goto(new URL(page.path, app.url).href, { waitUntil: 'load' }); await tab.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
-            const at = '[' + attr + '="' + page.marks.find(m => numbers.includes(m)) + '"]'
-            // A part as wide as the page is taken at a phone's width, where its words can still be read
-            if (((await tab.locator(at).first().boundingBox())?.width ?? 0) > 480) { await tab.setViewportSize(widths[1]); await tab.waitForTimeout(300) }
-            await tab.locator(at).first().screenshot({ path: join(shots, file), animations: 'disabled', style: 'nextjs-portal { display: none !important }' })
-            const held = proof.pictures.find(p => p.look === look)
-            if (held) held[side] = file; else proof.pictures.push({ look, before: '', after: '', [side]: file })
-          } catch { /* it has no size of its own there: no picture of it */ } finally { await tab.close() }
+          // The component's own card is seen in Light and in Dark, so what comes after is taken in both. An app with one mode is taken as it opens
+          for (const mode of modes.length < 2 ? [undefined] : side === 'after' ? modes : modes.slice(0, 1)) {
+            const dark = mode === 'Dark', tab = await context.newPage(), file = 'part-' + id + '-' + i + '-' + side + (dark ? '-dark' : '') + '.png'
+            try {
+              await tab.setViewportSize(widths[0]); if (mode) await tab.emulateMedia({ colorScheme: dark ? 'dark' : 'light' })
+              // A part the app doesn't draw in Dark isn't waited for long: the card has its other picture
+              if (dark) tab.setDefaultTimeout(10000)
+              await tab.goto(new URL(page.path, app.url).href, { waitUntil: 'load' }); await tab.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
+              if (mode) { await tab.evaluate(setMode, dark); await tab.waitForTimeout(300) }
+              const at = '[' + attr + '="' + page.marks.find(m => numbers.includes(m)) + '"]'
+              // A part as wide as the page is taken at a phone's width, where its words can still be read
+              if (((await tab.locator(at).first().boundingBox())?.width ?? 0) > 480) { await tab.setViewportSize(widths[1]); await tab.waitForTimeout(300) }
+              await tab.locator(at).first().screenshot({ path: join(shots, file), animations: 'disabled', style: 'nextjs-portal { display: none !important }' })
+              const held = proof.pictures.find(p => p.look === look)
+              if (dark) { if (held) held.dark = file } else if (held) held[side] = file; else proof.pictures.push({ look, before: '', after: '', [side]: file })
+            } catch { /* it has no size of its own there: no picture of it */ } finally { await tab.close() }
+          }
         }
       } finally { await context.close() }
     }

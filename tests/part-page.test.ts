@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { PartOrigin, PartProof } from '../shared/part-change.ts'
 import type { Proposal } from '../shared/system.ts'
-import { kindTiles, linesLine, partAsks, partExplains, partFiles, partFilesRow, partIntro, partLine, partRows, partStep, partUnchecked, partWhereRow, placesLine, shortNames, undoneLine, unseenPlaces } from '../src/app/part-words.ts'
+import { cardPicture, kindTiles, linesLine, partAsks, partExplains, partFiles, partFilesRow, partIntro, partLine, partRows, partStep, partUnchecked, partWhereRow, placesLine, shortNames, undoneLine, unseenPlaces } from '../src/app/part-words.ts'
 
 // D146 (sc-clean-group-ask, -change, -applied, -undone): the words and counts of a component cleanup's page
 const place = (file: string, line: number, more: Partial<PartOrigin['places'][number]> = {}) => ({ file, line, look: '', says: 'Try again', does: '', ...more })
@@ -86,4 +86,11 @@ test('the question is open only while the change waits for it', () => {
 
 test('a file reads by its name, with its folder when the name says nothing or two share it', () => {
   assert.deepEqual([...shortNames(['src/a/Card.tsx', 'src/b/Card.tsx', 'src/b/List.tsx', 'app/orders/page.tsx', 'x.tsx']).values()], ['a/Card.tsx', 'b/Card.tsx', 'List.tsx', 'orders/page.tsx', 'x.tsx'])
+})
+
+test('the new component’s card shows the app’s own Dark in Dark, or the one picture there is', () => {
+  const one = { look: '', before: 'b.png', after: 'a.png' }, both = { ...one, dark: 'a-dark.png' }
+  assert.deepEqual([cardPicture(both, false), cardPicture(both, true)], ['a.png', 'a-dark.png'])
+  assert.deepEqual([cardPicture(one, false), cardPicture(one, true)], ['a.png', 'a.png'], 'checked before, or its Dark couldn’t be taken')
+  assert.equal(cardPicture({ ...one, after: '' }, true), 'b.png')
 })

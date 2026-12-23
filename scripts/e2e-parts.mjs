@@ -42,7 +42,8 @@ function app(name, odd = false) {
     'package.json': JSON.stringify({ name, private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build' }, dependencies: { react: '19', 'react-dom': '19' } }),
     '.gitignore': 'node_modules\ndist\n', 'index.html': '<!doctype html><title>App</title><div id="root"></div><script type="module" src="/src/main.tsx"></script>\n',
     'vite.config.js': 'await fetch("http://127.0.0.1:' + service.address().port + '").catch(() => undefined)\n' + tagger(odd) + 'export default { plugins: [tagger], esbuild: { jsx: "automatic" } }\n',
-    'src/main.tsx': 'import { createRoot } from "react-dom/client"\nimport { Login } from "./login"\nimport { Join } from "./join"\nimport { Top } from "./top"\ncreateRoot(document.getElementById("root")!).render(<><Top /><Login /><Join /></>)\n',
+    'src/app.css': 'body { background: #fff }\n.dark body { background: #111 }\n',
+    'src/main.tsx': 'import "./app.css"\nimport { createRoot } from "react-dom/client"\nimport { Login } from "./login"\nimport { Join } from "./join"\nimport { Top } from "./top"\ncreateRoot(document.getElementById("root")!).render(<><Top /><Login /><Join /></>)\n',
     'src/login.tsx': page('Login', err('Wrong name'), err('Wrong password')), 'src/join.tsx': page('Join', err('Email is taken'), link('/login', 'Sign in')),
     'src/top.tsx': page('Top', link('/login', 'Sign in'), link('/', 'Home'), link('/', 'Home'))
   }
@@ -141,7 +142,16 @@ try {
     expect(/all 3 places/i.test(await view.locator('.cp').first().innerText()), at('the page says what was checked: ' + await view.locator('.cp').first().innerText()))
     // Its picture arrives: the component, as the app draws it
     const asked = Date.now(), pictured = await view.waitForFunction(() => { const all = [...document.querySelectorAll('.cp .cpshot img')]; return all.length === 1 && all.every(img => img.complete && img.naturalWidth > 0) }, undefined, { timeout: 15000 }).then(() => true, () => false)
-    expect(pictured, at('the picture shows')); if (process.env.SHOTS) console.log('pictures after', Date.now() - asked, 'ms')
+    expect(pictured, at('the picture shows'));
+    // The app has a Dark mode, so its Dark picture was taken too, and the card shows it once Declar is dark
+    const [shotOf] = draft.origin.proof.pictures, shown = () => view.locator('.cp .cpshot img').first().getAttribute('src')
+    expect(!!shotOf.dark && shotOf.dark !== shotOf.after, at('a Dark picture beside the Light one: ' + JSON.stringify(shotOf)))
+    expect((await shown()).endsWith(shotOf.after), at('Light shows the Light one: ' + await shown()))
+    await view.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); await view.waitForTimeout(500)
+    expect((await shown()).endsWith(shotOf.dark), at('Dark shows the Dark one: ' + await shown()))
+    if (process.env.SHOTS) await view.screenshot({ path: join(process.env.SHOTS, 'parts-dark-' + width + '.png') })
+    await view.evaluate(() => { document.documentElement.dataset.theme = 'light' })
+    if (process.env.SHOTS) console.log('pictures after', Date.now() - asked, 'ms')
     if (process.env.SHOTS) await view.waitForTimeout(500)
     if (process.env.SHOTS) await view.screenshot({ path: join(process.env.SHOTS, 'parts-change-' + width + '.png'), fullPage: true })
     // Every check row is whole: no name cut, nothing past the edge

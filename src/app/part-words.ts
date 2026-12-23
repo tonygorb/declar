@@ -94,6 +94,8 @@ export function shortNames(paths: string[]) {
 }
 
 type Picture = NonNullable<PartOrigin['proof']>['pictures'][number]
+/** The picture on the new component's card: in Dark the app's own Dark, or the one there is */
+export const cardPicture = (shot: Picture, dark: boolean) => dark && shot.dark || shot.after || shot.before
 /** One tile per kind: its look's picture when there is one, else the words one of its copies shows */
 export function kindTiles(part: PartOrigin): { what: string; places: number; does: string; picture?: Picture; says: string; example?: string }[] {
   const kinds = part.question?.kinds ?? [], pictures = part.proof?.pictures ?? []

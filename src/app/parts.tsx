@@ -16,7 +16,8 @@ import { Icon } from './icons.tsx'
 import { OpenRows, stylesTip } from './open-rows.tsx'
 import { holdsExact, placesNamed } from '../../shared/color-roles.ts'
 import { plural } from './model.ts'
-import { kindTiles, looksOf, partAnswers, partAsks, partExplains, partFiles, partFilesRow, partIntro, partLine, partOf, partQuestion, partRows, partRuns, partUnchecked, partWhereRow, runsLine, placesLine, undoneLine, valuesAsk, valuesEdited, valuesOf, valuesStuck, type PartAnswer } from './part-words.ts'
+import { cardPicture, kindTiles, looksOf, partAnswers, partAsks, partExplains, partFiles, partFilesRow, partIntro, partLine, partOf, partQuestion, partRows, partRuns, partUnchecked, partWhereRow, runsLine, placesLine, undoneLine, valuesAsk, valuesEdited, valuesOf, valuesStuck, type PartAnswer } from './part-words.ts'
+import { useAppearance } from './preview.tsx'
 import { cx, toast, useCompact } from './shell.tsx'
 
 /** What a part's page and its turn ask of the app: the answer, sent as the person's message, and Undo right after Apply */
@@ -45,8 +46,8 @@ function Says({ system, children }: { system: Workspace['system']; children: str
 /** The one component, by each of its looks: the two sides of the change are the same by design, so there is no Now and After */
 function PartCards({ repo, part, files, undone }: { repo: string; part: PartOrigin; files: number; undone: boolean }) {
   const shots = part.proof?.pictures ?? [], names = looksOf(part), sub = (undone ? 'Was used in ' : 'Used in ') + plural(files, 'file')
-  const src = (shot: { before: string; after: string }) => picture(repo, shot.after || shot.before)
-  return <div className="blk"><h2 className="s">{undone ? 'Component' : 'New component'}</h2><div className="ovg2">{shots.length ? shots.map(shot => <Tile key={shot.look} shows={<Shot src={src(shot)} alt={part.name} />} name={part.name} sub={(names.length && shot.look ? shot.look + ' · ' : '') + sub} />)
+  const dark = useAppearance() === 'dark', src = (shot: (typeof shots)[number]) => picture(repo, cardPicture(shot, dark))
+  return <div className="blk"><h2 className="s">{undone ? 'Component' : 'New component'}</h2><div className="ovg2">{shots.length ? shots.map(shot => <Tile key={shot.look} shows={<Shot key={src(shot)} src={src(shot)} alt={part.name} />} name={part.name} sub={(names.length && shot.look ? shot.look + ' · ' : '') + sub} />)
     : <Tile shows={<span className="cpnone">Not found on your screens</span>} name={part.name} sub={sub} />}</div></div>
 }
 
