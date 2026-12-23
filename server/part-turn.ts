@@ -58,10 +58,15 @@ export function partsForAgent(repo: Repo) {
   }
 }
 
-export type PartInput = PartAsk & { sure: boolean; kinds?: { what: string; does: string; places: number[] }[] }
+export type PartInput = PartAsk & { sure: boolean; kinds?: { what: string; does: string; places: number[]; example?: string }[]; about?: string }
+/** The agent's sentence on what the places share, for the question's page, when every number in it is one Declar counted: else the page says its own */
+export function aboutLine(about: string | undefined, kinds: { places: number }[]) {
+  const line = about?.replace(/\s+/g, ' ').trim(), counted = new Set([kinds.reduce((sum, k) => sum + k.places, 0), ...kinds.map(k => k.places)])
+  return line && line.length <= 240 && (line.match(/\d[\d,.]*/g) ?? []).every(m => counted.has(Number(m.replace(/[,.]/g, '')))) ? line : undefined
+}
 /** The agent's grouping, as a change that waits: for the answer when it isn't sure, then for the check */
 export function draftPart(repo: Repo, input: PartInput, author: string): Proposal {
-  const { sure, kinds, ...ask } = input
+  const { sure, kinds, about, ...ask } = input
   const stuck = wontBuild(repo)
   if (stuck) throw new Error(stuck)
   const read = openParts(repo), open = new Set(read.groups.map(g => g.id))
@@ -76,8 +81,9 @@ export function draftPart(repo: Repo, input: PartInput, author: string): Proposa
   }
   const files = new Set(made.places.map(p => p.file)).size, n = made.places.length
   const looks = made.plan.variants.map(v => v.name).filter(Boolean)
+  const asked = kinds?.map(k => { const example = k.example?.replace(/\s+/g, ' ').trim(); return { what: k.what, does: k.does, places: k.places.length, ...(example && example.length <= 60 ? { example } : {}) } }) ?? [], said = aboutLine(about, asked)
   const origin: PartOrigin = { kind: 'part', title: ask.title, name: ask.name, file: made.file, ask, places: made.places.map(({ file, line, look, says, does }) => ({ file, line, look, says, does })),
-    ...(sure ? {} : { question: { kinds: kinds!.map(k => ({ what: k.what, does: k.does, places: k.places.length })) } }) }
+    ...(sure ? {} : { question: { kinds: asked, ...(said ? { about: said } : {}) } }) }
   return draftProposal(repo, { title: ask.title, rationale: 'All ' + n + ' become one component called ' + ask.name + (looks.length ? ', with ' + looks.length + ' looks: ' + looks.join(', ') : '') + '. Each keeps its own text, clicks and links. They are written out in ' + count(files, 'file') + ' now.', changes: made.changes }, author, undefined, origin)
 }
 

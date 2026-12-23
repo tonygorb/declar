@@ -14,7 +14,7 @@ process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.FAKE_GH_DIR = join(root, 'gh')
 process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
 const store = await import('../server/store.ts')
-const { partsForAgent, draftPart, answerPart, followPart, decidedPart } = await import('../server/part-turn.ts')
+const { aboutLine, partsForAgent, draftPart, answerPart, followPart, decidedPart } = await import('../server/part-turn.ts')
 const { canBox } = await import('../server/box.ts')
 const { proveInApp, commandsFor } = await import('../server/screen-proof.ts')
 const { keepParts } = await import('../server/parts.ts')
@@ -103,6 +103,19 @@ test('nothing is written over a file that came meanwhile, through a link, or aft
   symlinkSync(join(root, 'outside.tsx'), at(path))
   assert.throws(() => store.decideProposal(repo, draft.id, 'apply'))
   assert.equal(existsSync(join(root, 'outside.tsx')), false)
+})
+test('the question keeps the agent’s sentence only when Declar counted its numbers, and made-up words for a card; without them it is as before', () => {
+  const kinds = [{ places: 5 }, { places: 3 }], line = 'In 8 places, your app cuts off a long name with “…”. 5 of them show a person and 3 show a project.'
+  assert.equal(aboutLine('  ' + line.replace('. ', '.\n '), kinds), line)
+  for (const wrong of [undefined, ' ', line.replace('8', '9'), line.replace('8', '80'), 'All 1,000 cut a name.', 'a'.repeat(241)]) assert.equal(aboutLine(wrong, kinds), undefined, wrong)
+  assert.equal(aboutLine('They all cut off a long name.', kinds), 'They all cut off a long name.')
+  const question = (more: object, example?: string) => { const { repo } = app(), p = group(repo, 'p')
+    return (draftPart(repo, { title: 'Note', name: 'Note', purpose: 'A short note', sure: false, looks: [{ id: p.id }], kinds: [{ what: 'Person', does: 'Shows a person', places: [1, 2], ...(example === undefined ? {} : { example }) }, { what: 'Project', does: 'Shows a project', places: [3] }], ...more }, 'Declar').origin as PartOrigin).question }
+  const plain = { kinds: [{ what: 'Person', does: 'Shows a person', places: 2 }, { what: 'Project', does: 'Shows a project', places: 1 }] }
+  assert.deepEqual(question({}), plain)
+  assert.deepEqual(question({ about: '7 of them differ.' }, ' '), plain, 'a wrong count and an empty example are left out')
+  assert.deepEqual(question({}, 'x'.repeat(61)), plain)
+  assert.deepEqual(question({ about: '2 show a person and 1 shows a project.' }, 'Alexandra Montgomery-Williams'), { kinds: [{ ...plain.kinds[0], example: 'Alexandra Montgomery-Williams' }, plain.kinds[1]], about: '2 show a person and 1 shows a project.' })
 })
 test('what deletes is never one thing with what doesn’t, and an unsure group asks', async () => {
   const { repo } = app(), buttons = group(repo, 'button')
