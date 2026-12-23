@@ -91,7 +91,7 @@ const starts: Record<Start, { title: string; line: string; mark: () => ReactNode
 // reload keeps the answers it can: the name and the agent are the profile's, a repo has to be picked again.
 // Step -1 is the name (design first-name), 0 the agent, 1 the repo, 2 the way in, 3 the result.
 // The app answer, kept in this tab so a reload on the way question keeps it (sessionStorage: gone with the tab)
-type KeptApp = { path?: string; picked?: string; skipped?: boolean }
+type KeptApp = { path?: string; picked?: string; skipped?: boolean | 'tools' }
 const keepApp = (kept: KeptApp) => { try { sessionStorage.setItem('declar.firstrun.app', JSON.stringify(kept)) } catch { /* private mode: a reload asks again */ } }
 const keptApp = (): KeptApp | undefined => { try { return JSON.parse(sessionStorage.getItem('declar.firstrun.app') || 'null') ?? undefined } catch { return undefined } }
 
@@ -127,7 +127,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // The app skipped (sc-first-run-skipped): Declar keeps going and offers the ways that need no app
-  const [skipped, setSkipped] = useState(false)
+  const [skipped, setSkipped] = useState<boolean | 'tools'>(false)
   // Setting up before Home or the pick (sc-first-run-setup, sc-first-run-handoff): the real steps, each listed once its work is
   // done, under your answer and Declar's line naming where it goes next
   const [pickedPath, setPickedPath] = useState<string>()
@@ -194,7 +194,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     // picked, or that you skipped it, and opens it again
     if (step >= 2 && !repo && !skipped && !busy) {
       const kept = keptApp()
-      if (kept?.skipped) { setSkipped(true); return }
+      if (kept?.skipped) { setSkipped(kept.skipped); return }
       if (!kept?.path) return back(3)
       setBusy(true); setPickedPath(kept.picked)
       void api.open(kept.path).then(async opened => { setRepo(opened); setScan(await api.scan(opened.repo.id)) }).catch(() => back(3)).finally(() => setBusy(false))
@@ -214,7 +214,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     void api.signIn(id, state === 'unavailable').then(sent => { if (!sent.opened && sent.command) setByHand(all => ({ ...all, [id]: { command: sent.command } })) }, e => setError((e as Error).message))
   }
   const skipAgent = () => { setAgent('none'); onSkipAgent(); setStep(1); setError('') }
-  const lookAround = () => { setSkipped(true); keepApp({ skipped: true }); setSetup(undefined); setError(''); setStep(2) }
+  const lookAround = (from: true | 'tools') => { setSkipped(from); keepApp({ skipped: from }); setSetup(undefined); setError(''); setStep(2) }
   // Only real steps, in order, each shown when its work finishes; the list stays 400 ms (f-motion's minimum) before Home.
   // A step that fails says so here and Home does not open (build questions 15 Dec 15:42).
   /** The picked agent is still signed in (none picked: nothing to check) */
@@ -471,13 +471,13 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     const apps = step === 1 && versions && <><Pick label={`Apps on ${here}`}>
       {(repos || []).slice(0, 3).map(r => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + (r.stack ? ' · ' + r.stack : '')} right={r.id === best ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
       <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Your app’s project folder" disabled={busy} onClick={() => void choose()} />
-    </Pick><button className="d-btn skip" disabled={busy} onClick={lookAround}>I don’t have an app yet</button></>
+    </Pick><button className="d-btn skip" disabled={busy} onClick={() => lookAround(true)}>I don’t have an app yet</button></>
     thread.push(<Say key="q2" text={tools ? (agentName ? `${agentName} it is, on your own sign-in. Next, your app` : 'Next, your app') + (onMac ? '. Declar needs Apple’s command line tools to keep versions of it.' : '. Declar needs Git to keep versions of it.') : q2}>{tools ? <Pick label={onMac ? 'Apple’s command line tools' : 'Git'}>
       <Pk mark={<Icon name="terminal-window" />} title={onMac ? 'Command line tools' : 'Git'}
         line={toolsDone ? 'Installed by Apple’s installer' : toolsInstalling ? 'Installing with Apple’s installer · this can take a few minutes' : onMac ? 'Not installed · Apple’s free installer, a few minutes' : 'Not installed · free, from git-scm.com'}
         right={toolsDone ? <Ok text="Ready" /> : toolsInstalling ? <span className="cst2"><span className="d-dots"><i /><i /><i /><i /></span></span> : <span className="d-btn on-window">Install</span>}
         onClick={toolsDone ? undefined : () => { if (onMac) { setToolsInstalling(true); void api.installTools() } else window.open('https://git-scm.com/downloads', '_blank', 'noreferrer') }} />
-    </Pick> : apps}{tools && !toolsDone && step === 1 && <button className="d-btn skip" disabled={busy} onClick={lookAround}>Skip for now, look around first</button>}</Say>)
+    </Pick> : apps}{tools && !toolsDone && step === 1 && <button className="d-btn skip" disabled={busy} onClick={() => lookAround('tools')}>Skip for now, look around first</button>}</Say>)
     if (toolsDone) thread.push(<Say key="q2b" text="Thanks. Next, your app: I keep its system in the app’s own folder, next to its code. Which app?">{apps}</Say>)
   }
   const steps = handoff && setup && <>
@@ -491,7 +491,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     <div key="as" className="d-you obyou">{sent.items ? <ShownItems items={sent.items} /> : sent.text}</div>
     {sent.line && <Say key="aa" text={sent.line}><div className="d-status-line" role="status"><span className="d-dots"><i /><i /><i /><i /></span><span className="tx">{sent.status}</span></div></Say>}</>
   if (step >= 2 && !repo && skipped) {
-    thread.push(<You key="a2" text="I don’t have an app yet" onClick={() => { setSkipped(false); back2(); setStep(1) }} />)
+    thread.push(<You key="a2" text={skipped === 'tools' ? 'Look around first' : 'I don’t have an app yet'} onClick={() => { setSkipped(false); back2(); setStep(1) }} />)
     thread.push(<Say key="q3s" text={setup || ask || sent ? 'How do you want to start?' : 'No problem, your app can come later. I can still start its design system now, in a new folder of its own, and connect it to your app when you’re ready. How do you want to start?'}>
       {!setup && !ask && !sent && <><Pick label="Pick a start">
         {(['blank', 'library', 'figma', 'references'] as const).map((way, i) => <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={way === 'blank' ? 'Describe the look you want; I draft it as one change' : starts[way].line}
