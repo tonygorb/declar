@@ -346,7 +346,6 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     elevation: shadows.length ? <ElevationTile shadow={shadows[shadows.length - 1]!} />
       // Shadows Declar keeps as written (Primer's, D072) are counted here but can't be drawn yet: say so, never "No tokens yet"
       : n.elevation ? <span className="ove"><Icon name="stack" size={22} /><em>Kept as written</em></span> : null,
-    motion: n.motion ? <span className="ove"><Icon name="wave-sine" size={22} /><em>{plural(n.motion, 'token')}</em></span> : null,
     components: n.components ? <ComponentsTile primary={primary} ink={ink} />
       // 0 components or 0 guidelines: the empty tile Elevation and Motion use, never a blank box (D086)
       : <span className="ove"><Icon name={emptyIcon.components} size={22} /><em>{none('components')}</em></span>,
@@ -410,9 +409,9 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     : !to && (stdLine(area) || inCode[area]) ? 'Not tokens yet' : checking ? 'Checking…' : coming.has(area) ? 'Not applied yet' : 'No ' + label[area] + 's'
   // Every other area with nothing to draw gets the same tile (D086: never a blank box), over its blank-system icon. "No tokens yet"
   // stands in it only while the line under it doesn't say so already (sc-std-overview: "Not tokens yet" under the icon alone);
-  // Layout, Z-index and Opacity draw no specimen (17 Dec 12:15), so with tokens they are the icon alone too
+  // Tokens with nothing to draw (an easing alone) are the icon alone too: the line under it counts them
   for (const key of ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity'] as const) {
-    const quiet = summary(key) === 'Not tokens yet' || (['layout', 'z-index', 'opacity'] as string[]).includes(key) && !!n[key]
+    const quiet = summary(key) === 'Not tokens yet' || !!n[key]
     spec[key] ??= <span className="ove"><Icon name={emptyIcon[key]} size={22} />{!quiet && <em>{none(key)}</em>}</span>
   }
   // sc-std-overview: the colors in the code only are the next step, until a change for them is drafted
