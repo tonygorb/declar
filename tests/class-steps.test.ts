@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cornerReader, lineReader, nameCorners, nameLines, nameSpaces, pixelsOf, shadowNameWrong, shadowReader, spaceReader, variablesIn } from '../server/class-steps.ts'
-import { sizeSwapper, typedSizes } from '../server/class-sizes.ts'
+import { otherReader, sizeSwapper, typedSizes } from '../server/class-sizes.ts'
 import { stepDraft, typedAgain, withSizes } from '../server/size-draft.ts'
 import { withEdits } from '../server/tailwind-colors.ts'
 import { cssValue } from '../shared/system.ts'
@@ -152,4 +152,8 @@ test('an edited cleanup typed out again: the edit stays, the names go back to wh
   assert.equal(a.after, page(el('hover:text-2xs border-b border bg-[#eee]', 3)).text)
   assert.ok(again.named.some(n => n.from === 'text-[12px]' && n.to === 'text-2xs' && n.value === '12px'))
   assert.equal(typedAgain(files, new Map(edits).set('src/a.tsx', page1.map(e => ({ ...e, after: e.after.replace('hover:text-2xs', 'mt-2 hover:text-2xs') }))), draft.named, () => undefined), undefined)
+})
+test('what gets no name is counted: letter spacing, fonts, widths and positions, each value once', () => {
+  const left = typedSizes([page(el('tracking-[0.5px] w-[200px] h-[200px] -top-[2px] font-[450] font-[var(--x)] w-[calc(100%-2rem)] h-[60vh] w-[50%] p-[7px]', 2))], otherReader)
+  assert.deepEqual([...left.keys()].sort(), ['font 450', 'size 200px', 'size 2px', 'tracking 0.5px'])
 })

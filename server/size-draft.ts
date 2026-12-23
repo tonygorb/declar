@@ -4,7 +4,7 @@
 import type { Change, Token } from '../shared/system.ts'
 import { lineEdits as cssEdits, linesIn, looksFor, spotIn, typedKinds, type Source, type TypedKind } from '../shared/color-roles.ts'
 import { readValue, themeValues, tokenKey } from '../shared/css-tokens.ts'
-import { nameSizes, sizeSwapper, tailwindText, typedSizes, type Step } from './class-sizes.ts'
+import { nameSizes, otherReader, sizeSwapper, tailwindText, typedSizes, type Step } from './class-sizes.ts'
 import { cornerReader, lineNames, lineReader, nameCorners, nameLines, nameShadows, nameSpaces, shadowReader, shadowText, spaceReader, type GivenShadow } from './class-steps.ts'
 import { addSteps, configBlocked, configSizes, lineEdits, sizeVariable as variableOf, withEdits, type StepKey } from './tailwind-colors.ts'
 import type { Named } from './value-proof.ts'
@@ -184,6 +184,7 @@ export function withSizes(files: Source[], changes: Change[], paths: { sheet?: s
   if (!out.names.length) return undefined
   const both = files.flatMap((file, i): Change[] => { const text = now[i].text, own = edits.get(file.path)
     return text === file.text ? [] : [{ kind: 'code', id: file.path, value: { edits: own && withEdits(file.text, own) === text ? own : lineEdits(file.text, text) } }] })
+  out.leftValues += typedSizes(files, otherReader).size
   // The stylesheet and the config first, as the page lists them
   const home = (c: Change) => c.id === paths.sheet || c.id === paths.config ? 0 : 1
   return { ...out, changes: [...changes.filter(c => c.kind !== 'code'), ...tokens, ...both.sort((a, b) => home(a) - home(b))] }

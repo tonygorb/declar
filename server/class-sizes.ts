@@ -80,6 +80,13 @@ export function typedSizes(sources: Source[], reader = sizeReader): Map<string, 
   }
   return new Map([...counts].sort((a, b) => b[1] - a[1]))
 }
+/** Typed values of the kinds no name is given to: letter spacing, fonts and weights, widths, heights and positions. Only counted, for
+ *  "left as they were"; a value that only the page works out (calc, a share of it, a variable) isn't one a name could stand for */
+export const otherReader: Reader = { quick: '-[', read: text => {
+  const m = /^(?:.*:)?!?(-?(?:tracking|font|w|h|size|min-w|min-h|max-w|max-h|basis|top|right|bottom|left|start|end|inset(?:-[xy])?|translate-[xy]))-\[([^\]]+)\]!?$/.exec(text)
+  const kind = m && (/^(?:tracking|font)$/.test(m[1]) ? m[1] : 'size'), value = m?.[2].replace(/^(?:length|number|family-name|weight):/, '')
+  return m && (kind === 'font' ? !/^(?:var\(|--)/.test(value!) : /^-?[\d.]+(?:px|rem|em)$/.test(value!)) ? { groups: [], start: 0, end: 0, value: kind + ' ' + value } : undefined
+} }
 /** Points each typed value at its name, where that is safe in this app; swapped counts the classes by value */
 export function sizeSwapper(sources: Source[], steps: Step[], reader = sizeReader) {
   const app = appOf(sources)
