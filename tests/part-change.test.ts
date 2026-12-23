@@ -189,6 +189,25 @@ test('a dev script that is only next runs as next dev', { skip: !canBox() }, () 
   for (const dev of ['next start', 'next build', 'next && node seed.js']) assert.equal(runs(dev), undefined, dev)
 })
 
+test('a page opens at the address its router gives it: after a # in a hash router, and under Vite’s base', async () => {
+  const { readParts } = await import('../server/parts.ts')
+  const pages = (router: string, base?: string, more: Record<string, string> = {}) => {
+    const { repo, path } = app()
+    const added: Record<string, string> = { 'src/pages/AboutPage.tsx': "import { A } from '../a'\nexport const AboutPage = () => <A />\n", 'src/pages/Home.tsx': "import { B } from '../b'\nexport default function Home() { return <B /> }\n",
+      'src/pages/Forms.tsx': 'export const Forms = () => <i />\n', 'src/App.tsx': `import { ${router}, Routes, Route } from 'react-router-dom'\nimport { lazy } from 'react'\nimport { AboutPage } from './pages/AboutPage'\nimport { Forms } from './pages/Forms'\nconst Home = lazy(() => import('./pages/Home'))\nexport const App = () => <Router><Routes>\n  <Route path="/" element={<Home />} />\n  <Route path="/about-us" element={<AboutPage />} />\n  <Route path="/forms" element={<Forms />} />\n</Routes></Router>\n`,
+      ...(base ? { 'vite.config.ts': `export default defineConfig({\n  // base: '/old/',\n  base: ${base},\n})\n` } : {}), ...more }
+    for (const [file, text] of Object.entries(added)) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
+    return readParts(repo).groups.find(g => g.tag === 'p')!.pages
+  }
+  assert.deepEqual(pages('BrowserRouter as Router'), ['/', '/about-us'])
+  assert.deepEqual(pages('BrowserRouter as Router', "'/shop/'"), ['/shop/', '/shop/about-us'])
+  assert.deepEqual(pages('HashRouter as Router'), ['/', '/#/about-us'])
+  assert.deepEqual(pages('HashRouter as Router', "'/shop/'"), ['/shop/', '/shop/#/about-us'])
+  // Vite's own default, and a base that only its code knows
+  for (const base of ["'/'", "'./'", 'process.env.BASE']) assert.deepEqual(pages('HashRouter as Router', base), ['/', '/#/about-us'], base)
+  // With both kinds of router, which one draws the page isn't known
+  assert.deepEqual(pages('HashRouter as Router', undefined, { 'src/admin.tsx': "import { BrowserRouter } from 'react-router-dom'\n" }), ['/', '/about-us'])
+})
 test('a link the app left in its copy is never written through', async () => {
   const { placeIn } = await import('../server/screen-proof.ts')
   const copy = join(root, 'linked'), outside = join(root, 'outside')

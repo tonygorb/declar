@@ -83,12 +83,19 @@ export function typedSizes(sources: Source[], reader = sizeReader): Map<string, 
 /** Points each typed value at its name, where that is safe in this app; swapped counts the classes by value */
 export function sizeSwapper(sources: Source[], steps: Step[], reader = sizeReader) {
   const app = appOf(sources)
+  // A class list that takes more classes from where it is used (className) can meet any the app has: it is safe where the whole app
+  // sets this thing to that one value and nothing else, as focus-visible:ring-[3px] in shadcn's components
+  let all: Map<string, Set<string>> | undefined
+  const alone = (word: Word, own: Set<string>) => {
+    if (!all) { all = new Map(); for (const source of sources) for (const group of groupsOf(source, app)) for (const w of wordsOf(source, group, own, reader)) for (const g of w.groups) (all.get(g) ?? all.set(g, new Set()).get(g)!).add(w.value ?? '?') }
+    return !!word.value && word.groups.every(g => all!.get(g)?.size === 1)
+  }
   return (source: Source, names: Map<string, string>): { text: string; swapped: Map<string, number> } => {
     const own = new Set([...steps.map(s => s.name), ...names.values()]), swapped = new Map<string, number>(), edits = new Map<number, Word>(), stays = new Set<number>()
     if (source.text.includes(reader.quick)) for (const group of groupsOf(source, app)) {
       const words = wordsOf(source, group, own, reader)
       for (const word of words) if (word.value && names.has(word.value)) {
-        if (group.open || words.some(other => other !== word && meet(word, other))) stays.add(word.from); else edits.set(word.from, word)
+        if (group.open && !alone(word, own) || words.some(other => other !== word && meet(word, other))) stays.add(word.from); else edits.set(word.from, word)
       }
     }
     let text = source.text

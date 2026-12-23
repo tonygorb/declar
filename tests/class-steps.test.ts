@@ -70,3 +70,8 @@ test('a rule read back: a step the app had writes its own value, only in its own
   assert.equal(ruleBack('.p-2 { padding: 0.5rem; }', lg), '.p-2 { padding: 0.5rem; }')
   assert.equal(ruleBack(':root { --radius-lg: 0.5rem; --x: 1px; }', [{ ...lg[0], variable: '--radius-lg' }]), ':root { --x: 1px; }')
 })
+test('a component that takes classes: its ring gets the name only when the app sets no other there', () => {
+  const button = page('<Switch.Root className={cn("focus-visible:ring-[3px] border", className)} />', 'src/ui.tsx'), more = (cls: string) => ({ path: 'src/b.tsx', text: 'export const B = () => <Button className="' + cls + '" />' })
+  const swap = (other: string) => sizeSwapper([button, more(other)], [], lineReader())(button, new Map([['ring 3px', '-3']])).swapped.size
+  assert.equal(swap('ring-1 p-2'), 1); assert.equal(swap('focus-visible:ring-[3px]'), 1); assert.equal(swap('focus-visible:ring-0'), 0)
+})
