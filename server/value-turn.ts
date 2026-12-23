@@ -167,14 +167,20 @@ async function checkEdited(repo: Repo, id: string, signal: AbortSignal, step: (t
 const words = { text: 'text sizes', leading: 'line heights', space: 'spacing', corner: 'corners', shadow: 'shadows', line: 'borders' }, one = { text: 'a text size', leading: 'a line height', space: 'spacing', corner: 'a corner', shadow: 'a shadow', line: 'a border' }
 /** The value it repeats most, as the report says it: 11px text, 10px corners, 3px rings */
 const said = (v: TypedName) => v.value + ' ' + (v.kind === 'text' ? 'text' : v.kind === 'space' ? 'spacing' : v.kind === 'leading' ? 'line height' : v.kind === 'shadow' ? 'shadows' : v.kind === 'corner' ? 'corners' : /^ring/.test(v.name) ? 'rings' : /^outline/.test(v.name) ? 'outlines' : 'borders')
-/** The report right after an import (sc-clean-report), when the cleanup names more than colors: counted here, said word for word */
+/** The report of a cleanup, after an import or when it is asked for in the chat: counted here, said word for word, never by the agent
+ *  (sc-clean-report; -tailwind when Tailwind's own colors are all it names). None when it isn't only names: a color the person had
+ *  moved changes on screen */
 export function reportOf(repo: Repo, item: Proposal) {
-  const o = cleanup(item)
-  if (!o || o.questions.length) return undefined
-  const { system } = readSystem(repo), colors = Object.values(system.tokens).filter(t => t.type === 'color').length, fresh = o.roles.length, n = fresh + o.values.names.length
-  const kinds = [...(fresh ? [fresh === 1 ? 'a color' : 'colors'] : []), ...typedKinds.flatMap(kind => { const k = o.values.names.filter(v => v.kind === kind).length; return !k ? [] : [k === 1 ? one[kind] : words[kind]] })]
-  const top = [...o.roles.map(r => ({ places: r.classes, say: r.value })), ...o.values.names.map(v => ({ places: v.places, say: said(v) }))].sort((a, b) => b.places - a.places)[0]
+  const o = item.origin?.kind === 'color-roles' ? item.origin : undefined
+  if (!o?.clean && !o?.values || o.questions.length || o.merged?.length) return undefined
+  const { system } = readSystem(repo), colors = Object.values(system.tokens).filter(t => t.type === 'color').length, fresh = o.roles.length, named = o.values?.names ?? [], n = fresh + named.length
+  const kinds = [...(fresh ? [fresh === 1 ? 'a color' : 'colors'] : []), ...typedKinds.flatMap(kind => { const k = named.filter(v => v.kind === kind).length; return !k ? [] : [k === 1 ? one[kind] : words[kind]] })]
+  const top = [...o.roles.map(r => ({ places: r.classes, say: r.value })), ...named.map(v => ({ places: v.places, say: said(v) }))].sort((a, b) => b.places - a.places)[0]
+  if (!top) return undefined
+  const jobs = o.jobs ? jobsLine(o.jobs) + '\n\n' : ''
+  if (!named.length && o.roles.every(r => !r.typed)) return 'Read ' + repo.name + '. ' + (colors ? 'It has names for ' + count(colors, 'color') + ', but it also' : 'It') + ' uses Tailwind’s own colors, like ' + top.say + ', again and again.\n\n'
+    + 'I can name ' + n + ' of them by what ' + (n === 1 ? 'it’s' : 'they’re') + ' for. Of these, you use ' + top.say + ' most, in ' + count(top.places, 'place') + '.\n\n' + jobs + 'It’s one change, and every color stays the same.'
   return 'Read ' + repo.name + '. ' + (colors ? 'It has names for ' + count(colors, 'color') + ', but many other' : 'Many') + ' values are typed by hand, again and again.\n\n'
     + 'I can give ' + n + ' of them a name: ' + (kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' : '') + kinds.at(-1) + '. The one you repeat most is ' + top.say + ', in ' + count(top.places, 'place') + '.\n\n'
-    + (o.jobs ? jobsLine(o.jobs) + '\n\n' : '') + 'It’s one change, and every value stays the same.'
+    + jobs + 'It’s one change, and every value stays the same.'
 }

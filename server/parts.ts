@@ -267,6 +267,11 @@ function proven(written: Written, files: Source[], app: App, plan: PartPlan): Pi
   return { changes, files: out }
 }
 
+/** The app's pages that draw these files, those with an address of their own. None when its code can't be read */
+export function pagesDrawing(repo: Repo, root: string, files: string[]) {
+  const app = apps(repo).find(a => a.root === root)
+  return app ? pagesWith(app, new Set(files.filter(f => app.text.has(f)))) : []
+}
 const usersOf = new WeakMap<App, Map<string, Set<string>>>()
 /** The addresses of the pages that draw these files, read from the app's own routes: a Next.js page file, or a router's path. One
  *  with a value in its address (/orders/[id]) has no page of its own to open */

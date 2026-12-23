@@ -1,7 +1,7 @@
 // The before-and-after check for values that got a name (server/value-proof.ts): it lets a true rename through and nothing else
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { classesBack, ruleBack, valuesDiffer, whereShown, type Look, type Named, type Rule, type Seen } from '../server/value-proof.ts'
+import { classesBack, ruleBack, valuesDiffer, whereShown, type Look, type Named, type Rule, type Seen , covering, namesOf, namesOn } from '../server/value-proof.ts'
 
 const four: Named[] = [{ from: 'text-[11px]', to: 'text-2xs', variable: '--text-2xs', value: '11px' }]
 const three: Named[] = [{ from: 'text-[11px]', to: 'text-2xs' }]
@@ -71,4 +71,17 @@ test('a name shows only where it is new and says something at that look', () => 
 test('a color shows where its class is new, whatever its opacity', () => {
   const at = (original: string, after: string) => whereShown([{ path: '/', mode: 'Light', width: 1440, original: ['p ' + original], before: ['p ' + after], after: ['p ' + after], drawn: [0] }], [], ['brand']).painted
   assert.deepEqual(at('bg-[#9BDF26]/50', 'bg-brand/50'), ['brand']); assert.deepEqual(at('bg-brand', 'bg-brand'), []); assert.deepEqual(at('x', 'bg-brand-dark'), [])
+})
+test('pages are picked so that everything shows at least once, and no more than needed', () => {
+  const pages = [{ at: '/', on: [1] }, { at: '/a', on: [1, 2, 3] }, { at: '/b', on: [3, 4] }, { at: '/c', on: [4] }, { at: '/d', on: [] }], at = (shown: number[], room = 9) => covering(pages, p => p.on, shown, room).map(p => p.at)
+  assert.deepEqual(at([]), ['/a', '/b']); assert.deepEqual(at([1, 2, 3, 4]), []); assert.deepEqual(at([], 1), ['/a']); assert.deepEqual(at([3]), ['/a', '/b'])
+  // Twenty places on twenty pages: all of them, not the first six
+  assert.equal(covering(Array.from({ length: 20 }, (_, i) => [i]), p => p, [], 24).length, 20)
+})
+test('which names a page would show is read from its classes before the change', () => {
+  const files = [{ before: '<p className="hover:text-[11px] bg-[#9BDF26]/50 p-4">\n<b className="text-[13px]">', after: '<p className="hover:text-2xs bg-brand/50 p-4">\n<b className="text-[13px]">' }]
+  const becomes = namesOf(files, [{ from: 'text-[11px]', to: 'text-2xs' }], ['brand'])
+  assert.deepEqual([...becomes], [['text-[11px]', 'text-2xs'], ['bg-[#9BDF26]/50', 'brand']])
+  const on = (cls: string, drawn = [0]) => namesOn({ path: '/', mode: 'Light', width: 1440, before: [cls], after: [], drawn }, becomes)
+  assert.deepEqual(on('p-4 text-[11px] bg-[#9BDF26]/50'), ['text-2xs', 'brand']); assert.deepEqual(on('hover:text-[11px]'), []); assert.deepEqual(on('text-[11px]', []), [])
 })

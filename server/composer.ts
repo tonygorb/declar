@@ -1006,8 +1006,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       const drafted = proposalsOf(repo).find(item => item.id === answer.proposals[answer.proposals.length - 1])
       const report = drafted?.status === 'pending' ? reportOf(repo, drafted) : undefined
       if (drafted?.origin?.kind === 'color-roles' && report) {
-        // A cleanup asked for in the chat names more than the colors its agent drafted, and those wait for the check: the same report
-        // and the same way on as after an import (Validate, 23 Dec)
+        // A cleanup asked for in the chat gets the same report and the same way on as after an import, never the agent's own words:
+        // 5 of 15 replies it wrote said something untrue (Validate, 23 Dec)
         updateProposal(repo, drafted.id, item => ({ ...item, origin: { ...item.origin as ColorRoles, thread: thread.id } }))
         answer.text = report
         answer.next = [{ icon: 'sparkle', label: 'Review the cleanup', action: 'review:' + drafted.id }]

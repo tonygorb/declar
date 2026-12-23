@@ -13,9 +13,9 @@ import { diffBox, readPng } from './compare.ts'
 import { endsWithDeclar, launch, stopTree, which } from './platform.ts'
 import { box, canBox, fontDoor, type Box } from './box.ts'
 import { repoFiles } from './adopt.ts'
-import { keepParts, makePart, readParts, type MadePart } from './parts.ts'
+import { keepParts, makePart, pagesDrawing, readParts, type MadePart } from './parts.ts'
 import { dataPath, gitSync } from './store.ts'
-import { drawnOn, readValues, valuesDiffer, whereShown, type Named, type Seen } from './value-proof.ts'
+import { covering, drawnOn, namesOf, namesOn, readValues, valuesDiffer, whereShown, type Named, type Seen } from './value-proof.ts'
 
 /** Why nothing was drafted, as the design words it (D146) */
 export class Unproven extends Error {}
@@ -127,7 +127,9 @@ const typeErrors = (output: string) => [...output.matchAll(/^(.+?)\(\d+,\d+\): e
 
 type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; /** The elements that could be seen (server/value-proof.ts) */ drawn: number[]; image: string; title: string; /** Nothing came on the page in 20 seconds */ blank?: true; /** Each element as the browser made it (server/value-proof.ts) */ values?: Seen; /** The tag and classes of everything that shows */ dressed: string[] }
 const widths = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]
-const most = 6
+/** How many pages are compared when fewer would show it all, and how many at most: each one is looked at in both modes and sizes,
+ *  three times */
+const most = 6, reach = 24
 
 /** Whether a page changes without the change: the app as it was is looked at up to four times, until one look differs from the first.
  *  Four that match mean the change is the reason, however much the page moves after it */
@@ -348,7 +350,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     let app = await start()
     // The pages they are on first, then the ones the first page links to
     const first = await (async () => { const context = await open(app.url), page = await context.newPage(); try { await page.goto(app.url, { waitUntil: 'load', timeout: 60000 }); return (await routes(page, app.url, most)).map(r => r.path) } catch { return ['/'] } finally { await context.close() } })()
-    const paths = [...new Set([...made.pages.slice(0, 12), ...first])]
+    const paths = [...new Set([...made.pages.slice(0, reach), ...first])]
     const pass = await all(paths.map(path => ({ path, mode: 'Light', size: widths[0] })), was)
     // One page can stand behind many addresses (a sign-in page): each is looked at once; those that show a place come first
     const pages: Shot[] = []
@@ -364,8 +366,17 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     keepParts(repo, kept => ({ ...kept, unseen: [...new Set([...(kept.unseen ?? []).filter(id => !showing.has(id)), ...hidden])] }))
     showed(new Set(pages.flatMap(p => p.marks)))
     pages.sort((a, b) => Number(b.marks.length > 0) - Number(a.marks.length > 0))
-    const jobs = pages.slice(0, most).flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
-    const one = await all(jobs, was), two = await all(jobs, was)
+    // Every place is compared on at least one page. One that only showed on a page that changes by itself is looked for on another
+    const same = (a: Shot, b: Shot) => a.final === b.final && a.dom === b.dom && holds(a.css, b.css) && sameImage(a.image, b.image)
+    const jobs: Job[] = [], one: (Shot | undefined)[] = [], two: (Shot | undefined)[] = [], chosen: Shot[] = []
+    while (chosen.length < reach) {
+      const still = chosen.filter(p => jobs.every((job, i) => job.path !== p.path || one[i] && two[i] && same(one[i], two[i]))), rest = pages.filter(p => !chosen.includes(p))
+      const more = covering(rest, p => p.marks, still.flatMap(p => p.marks), reach - chosen.length)
+      if (!chosen.length) more.push(...rest.filter(p => !more.includes(p)).slice(0, Math.max(0, most - more.length)))
+      if (!more.length) break
+      const fresh = more.flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
+      chosen.push(...more); jobs.push(...fresh); one.push(...await all(fresh, was)); two.push(...await all(fresh, was))
+    }
     // Each look's picture, from a page that shows it
     const pictures = async (attr: string, side: 'before' | 'after') => {
       const context = await open(app.url, 2)
@@ -390,10 +401,9 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     put(makePart(repo, ask, was).files, 'before')
     const after = makePart(repo, ask, now)
     put(after.files, 'after')
-    step('Opened ' + (n1 => n1 + (n1 === 1 ? ' page' : ' pages'))(Math.min(pages.length, most)), true)
+    step('Opened ' + (n1 => n1 + (n1 === 1 ? ' page' : ' pages'))(chosen.length), true)
     step('Comparing them')
     app = await start()
-    const same = (a: Shot, b: Shot) => a.final === b.final && a.dom === b.dom && holds(a.css, b.css) && sameImage(a.image, b.image)
     let three = await all(jobs, now)
     const seen = new Set<number>(), differ: { i: number; why: Error }[] = [], good = new Set<string>(), skipped = new Map<string, string>()
     for (const [i, job] of jobs.entries()) {
@@ -436,7 +446,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
 }
 
 export type ValueProof = { built?: true; typed?: true; /** The pages that look the same */ opened: number; pages: string[]; modes: string[]; /** New names that could be seen on those pages */ shown: string[]; /** and those that couldn't, so nothing on a screen says they are right */ unseen: string[] }
-/** The same for a change that gives typed values names: every page the app links to, up to six, has to hold the same markup, the same
+/** The same for a change that gives typed values names: the pages that draw what it changes, and the ones the app links to, have to hold the same markup, the same
  *  rules and the same computed styles once each name is read back as its value, and give the same picture. `make` drafts the change
  *  from the app's files, and is asked again at the end, since the person may have gone on working. colored: the files with the
  *  change's colors alone, when it has some. A class that reads a color by name compiles to another rule, so the colors are compared
@@ -451,14 +461,18 @@ export async function proveValues(repo: Repo, root: string, make: () => { files:
     const app = await start(), context = await open(app.url), page = await context.newPage()
     let paths = ['/']
     try { await page.goto(app.url, { waitUntil: 'load', timeout: 60000 }); paths = (await routes(page, app.url, most)).map(r => r.path) } catch { /* its first page alone */ } finally { await context.close() }
+    paths = [...new Set([...paths, ...pagesDrawing(repo, root, files.map(f => f.path)).slice(0, reach)])]
     const pages: Shot[] = []
-    for (const s of await all(paths.map(path => ({ path, mode: 'Light', size: widths[0] })), '')) if (s && !pages.some(p => p.final === s.final)) pages.push(s)
+    for (const s of await all(paths.map(path => ({ path, mode: 'Light', size: widths[0] })), '', true)) if (s && !pages.some(p => p.final === s.final)) pages.push(s)
     if (!pages.length) throw new Unproven('I couldn’t run your app')
     // A page that draws nothing can't show a name: left out here, or each look at it would wait 20 seconds more
-    const drew = pages.slice(0, most).filter(p => !p.blank)
-    if (!drew.length) throw Object.assign(new Unproven('none of them showed on a page I could open'), { detail: 'Opened, and nothing came on: ' + pages.map(p => p.path).join(', ') })
+    const lit = pages.filter(p => !p.blank)
+    if (!lit.length) throw Object.assign(new Unproven('none of them showed on a page I could open'), { detail: 'Opened, and nothing came on: ' + pages.map(p => p.path).join(', ') })
+    // The pages that show each name at least once, and up to six in all
+    const becomes = namesOf(files, named, colors), drew = covering(lit, p => namesOn({ path: p.path, mode: p.mode, width: p.width, before: p.values!.classes, after: [], drawn: p.drawn }, becomes), [], reach)
+    drew.push(...lit.filter(p => !drew.includes(p)).slice(0, Math.max(0, most - drew.length)))
     const jobs = drew.flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
-    proof.opened = Math.min(pages.length, most)
+    proof.opened = Math.min(drew.length + pages.length - lit.length, Math.max(most, drew.length))
     const shows = (a: Shot, b: Shot | undefined) => !b ? 'did not open' : a.final !== b.final || a.dom !== b.dom ? differs(a, { ...b, css: a.css }) : sameImage(a.image, b.image) ? undefined : differs({ ...a, css: [] }, { ...b, css: [] })
     const differ = (a: Shot, b: Shot | undefined, names: Named[]) => !b || a.final !== b.final || a.dom !== b.dom ? shows(a, b) : valuesDiffer(a.values!, b.values!, names) ?? shows(a, b)
     const was = colored ? await all(jobs, '', true) : undefined

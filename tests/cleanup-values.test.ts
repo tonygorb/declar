@@ -92,6 +92,15 @@ test('with no colors to name the change waits for the check, and Not now says no
   rmSync(join(path, 'src/note.tsx'))
 })
 
+test('a cleanup of colors alone is reported by Declar too, never one that moves a color', () => {
+  const role = (value: string, classes: number, typed?: true) => ({ name: 'x', value, uses: '', classes, css: '#000000', ...(typed ? { typed } : {}) }), of = (origin: object) => reportOf(repo, { origin: { kind: 'color-roles', clean: true, questions: [], stay: [], ...origin } } as never)
+  const has = of({ roles: [role('red-500', 14), role('blue-500', 3)] })!
+  assert.match(has, /uses Tailwind’s own colors, like red-500, again and again\.\n\nI can name 2 of them by what they’re for\. Of these, you use red-500 most, in 14 places\.\n\nIt’s one change, and every color stays the same\.$/)
+  assert.match(of({ roles: [role('red-500', 14), role('blue-500', 3)], jobs: 8 })!, /\n\n8 colors do different jobs in different places, so they were left as they are\.\n\nIt’s one change/)
+  assert.match(of({ roles: [role('red-500', 4), role('#9BDF26', 9, true)] })!, /values are typed by hand, again and again\.\n\nI can give 2 of them a name: colors\. The one you repeat most is #9BDF26, in 9 places\./)
+  assert.equal(of({ roles: [role('red-500', 14)], merged: [{ value: 'red-400', into: 'x', classes: 2 }] }), undefined)
+  assert.equal(of({ roles: [role('red-500', 14)], questions: [{ value: 'red-500', text: '?' }] }), undefined); assert.equal(of({ clean: undefined, roles: [role('red-500', 14)] }), undefined)
+})
 test('which names nobody saw, as the page lists them', async () => {
   const { unseenNames } = await import('../server/value-turn.ts')
   const v = (kind: string, name: string) => ({ kind, name, value: '', places: 3 }) as never, names = [v('text', 'text-2xs'), v('corner', 'rounded-1.25lg'), v('space', '1.75'), v('line', 'ring-3'), v('line', 'border')], o = { roles: [{ name: 'brand' }] } as never

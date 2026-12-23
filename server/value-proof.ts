@@ -75,7 +75,40 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
 /** One look at a page before and after, and the elements that could be seen on it (drawnOn below), counted as readValues does */
 export type Look = { path: string; mode: string; width: number; before: string[]; after: string[]; drawn: number[] }
 /** Whether a class with these variants says anything at this look: hover: and the like never do, md: does on a wide page alone */
-const applies = (variants: string, look: Look) => variants.split(/:(?![^[]*\])/).filter(Boolean).every(v => v === 'dark' ? look.mode === 'Dark' : /^(?:sm|md|lg|xl)$/.test(v) ? look.width >= 1280 : /^max-(?:sm|md|lg|xl|2xl)$/.test(v) ? look.width < 640 : false)
+const applies = (variants: string, look: Pick<Look, 'mode' | 'width'>) => variants.split(/:(?![^[]*\])/).filter(Boolean).every(v => v === 'dark' ? look.mode === 'Dark' : /^(?:sm|md|lg|xl)$/.test(v) ? look.width >= 1280 : /^max-(?:sm|md|lg|xl|2xl)$/.test(v) ? look.width < 640 : false)
+/** Which class of the app becomes which name, read from the change's own lines: bg-[#9BDF26] is brand, text-[11px] is text-2xs. Without
+ *  their variants */
+export function namesOf(files: { before?: string; after: string }[], names: Named[], colors: string[] = []) {
+  const out = new Map<string, string>(), core = (word: string) => /^(?:.*:)?!?(.+?)!?$/.exec(word)?.[1] ?? word
+  for (const { before = '', after } of files) {
+    const was = before.split('\n'), is = after.split('\n')
+    if (was.length !== is.length) continue
+    for (const [i, line] of was.entries()) {
+      if (line === is[i]) continue
+      const a = line.split(/[\s"'`]+/), b = is[i].split(/[\s"'`]+/)
+      if (a.length === b.length) for (const [j, word] of a.entries()) if (word !== b[j]) {
+        const to = core(b[j]), name = names.find(n => n.to === to && n.from === core(word))?.to ?? colors.find(c => to.replace(/\/[^/]*$/, '').endsWith('-' + c))
+        if (name) out.set(core(word), name)
+      }
+    }
+  }
+  return out
+}
+/** The names a page would show, from its classes as they are before the change */
+export function namesOn(look: Look, becomes: Map<string, string>) {
+  return [...new Set(look.drawn.flatMap(at => (look.before[at] ?? '').split(/\s+/).flatMap(cls => { const m = /^((?:.*:)?)!?(.+?)!?$/.exec(cls), name = m && becomes.get(m[2]); return name && applies(m[1], look) ? [name] : [] })))]
+}
+/** The fewest pages, more or less, that show everything still to be shown, the one that shows most first */
+export function covering<P, T>(pages: P[], shows: (page: P) => T[], shown: Iterable<T>, room: number): P[] {
+  const have = new Set(shown), left = [...pages], out: P[] = []
+  while (out.length < room) {
+    const [best] = left.map(page => ({ page, adds: new Set(shows(page).filter(x => !have.has(x))).size })).filter(p => p.adds).sort((a, b) => b.adds - a.adds)
+    if (!best) break
+    out.push(best.page); left.splice(left.indexOf(best.page), 1)
+    for (const x of shows(best.page)) have.add(x)
+  }
+  return out
+}
 /** Where the new names could be seen. A page that draws nothing, a loader, an error or a sign-in screen looks the same whatever a name
  *  does, so it was compared only if a renamed value shows on it. A name that was in the app already counts only where it is new */
 /** colors: the names the change gives colors. original: the pages without those names, when there are such */
