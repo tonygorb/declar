@@ -116,15 +116,15 @@ test('a config Declar can’t edit safely is refused with the reason, and nothin
     assert.throws(() => clean(repo), error => says.test((error as Error).message))
     same()
   }
-  refuses('two', { 'tailwind.config.js': plain, 'packages/b/tailwind.config.js': plain }, /^This app has 2 Tailwind configs/)
-  refuses('preset', plain.replace('  plugins', "  presets: [require('./preset')],\n  plugins"), /brings in settings from another file/)
-  refuses('spread', plain.replace('extend: {}', 'extend: { colors: { ...palette } }'), /brings in settings from another file/)
-  refuses('function', plain.replace('extend: {}', 'extend: { colors: palette() }'), /is built by code Declar doesn’t run/)
-  refuses('arrow', plain.replace('extend: {},', "extend: {},\n    colors: () => ({ ink: '#111111' }),"), /is built by code Declar doesn’t run/)
-  refuses('built', 'module.exports = make()\n', /is built by code Declar doesn’t run/)
-  refuses('prefix', plain.replace('  plugins', "  prefix: 'tw-',\n  plugins"), /puts a prefix on every class/)
-  refuses('prefix-code', plain.replace('  plugins', '  prefix: process.env.PREFIX,\n  plugins'), /puts a prefix on every class/)
-  refuses('own', plain.replace('extend: {}', "textColor: { ink: '#111111' },\n    extend: {}"), /gives textColor a list of its own/)
+  refuses('two', { 'tailwind.config.js': plain, 'packages/b/tailwind.config.js': plain }, /^This app has 2 Tailwind config files/)
+  refuses('preset', plain.replace('  plugins', "  presets: [require('./preset')],\n  plugins"), /because it brings in settings from another file/)
+  refuses('spread', plain.replace('extend: {}', 'extend: { colors: { ...palette } }'), /because it brings in settings from another file/)
+  refuses('function', plain.replace('extend: {}', 'extend: { colors: palette() }'), /because code that Declar doesn’t run puts the file together/)
+  refuses('arrow', plain.replace('extend: {},', "extend: {},\n    colors: () => ({ ink: '#111111' }),"), /because code that Declar doesn’t run puts the file together/)
+  refuses('built', 'module.exports = make()\n', /because code that Declar doesn’t run puts the file together/)
+  refuses('prefix', plain.replace('  plugins', "  prefix: 'tw-',\n  plugins"), /because it puts a prefix on every class/)
+  refuses('prefix-code', plain.replace('  plugins', '  prefix: process.env.PREFIX,\n  plugins'), /because it puts a prefix on every class/)
+  refuses('own', plain.replace('extend: {}', "textColor: { ink: '#111111' },\n    extend: {}"), /because it has a separate list of text colors \(textColor\), so/)
   refuses('none', {}, /has no Tailwind config file/)
 })
 test('a name the config already says, for a color or anything else, is taken', () => {
@@ -166,6 +166,16 @@ test('Tailwind 3 sorts its classes by plain characters: a name that would change
   // [ comes before every letter, so gray wins now; with brand it still does, with surface it wouldn't
   assert.equal(swap('bg-[#9bdf26] bg-gray-100', 'brand'), '<i className="bg-brand bg-gray-100" />')
   assert.equal(swap('bg-[#9bdf26] bg-gray-100', 'surface'), '<i className="bg-[#9bdf26] bg-gray-100" />')
+})
+test('a class that keeps its typed color is reported with its place, whether or not others are named', () => {
+  const text = 'export default () => <main>\n  <i className="bg-[#9BDF26] p-2" />\n  <i className="bg-[#9BDF26] bg-black" />\n  <i className="bg-[#111] bg-zinc-100" />\n</main>\n'
+  const { repo } = app('still', plain, start, text)
+  const made = systemTool(repo, 'make_cleanup', { typed: [{ ...brand, name: 'surface' }] }, own) as { classesNamed: number; stillTyped: unknown; stillTypedNote: string }
+  assert.deepEqual([made.classesNamed, made.stillTyped], [1, [{ value: '#9BDF26', places: ['src/App.tsx:3'] }]])
+  assert.match(made.stillTypedNote, /Tell the person which places stay typed/)
+  assert.throws(() => clean(repo, [{ value: '#111', name: 'zz', uses: 'x' }]), /The classes: #111 at src\/App\.tsx:4\. Leave it out/)
+  const all = systemTool(app('all-named', plain).repo, 'make_cleanup', { typed: [brand] }, own) as object
+  assert.equal('stillTyped' in all, false)
 })
 test('comments and commas in the config stay where they were', () => {
   const extend = (body: string) => plain.replace('extend: {}', 'extend: ' + body)

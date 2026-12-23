@@ -323,7 +323,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
       // Its tokens are the rows above, so the system file's row doesn't open
       { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: fresh ? '+' + plural(fresh, 'token') : '' },
       ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: listed(blocksOf(o, editsOf(sheet))), unit: '+' + plural(lines, 'line'), code: [sheet] }] : []),
-      ...(config ? [{ key: config.id, icon: 'file-code', name: config.id, what: 'theme.extend.colors', unit: '+' + plural(o.roles.filter(r => !r.had).length, 'color'), code: [config] }] : []),
+      ...(config ? [{ key: config.id, icon: 'file-code', name: config.id, what: 'theme.extend.colors', unit: '+' + plural(Math.max(1, lineCounts([config])[0] - lineCounts([config])[1]), 'line'), code: [config] }] : []),
       ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: clean ? 'classes read the tokens' : swapped, unit: clean ? '+' + lineCounts(others)[0] + ' −' + lineCounts(others)[1] : plural(classes, 'class', 'classes'), code: others }] : [])]} />
     {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCount(edits)[0]}</i> <i className="m">−{lineCount(edits)[1]}</i></span></div>
       {diffRows(edits, shown.id)}</div>}

@@ -212,10 +212,10 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       const { colors, ...input } = toolSpecs.find(tool => tool.name === 'make_cleanup')!.input.parse(data) as Parameters<typeof makeColorTokens>[1] & { colors: { value: string; name: string }[] }
       const proposal = makeColorTokens(repo, { ...input, clean: true, names: colors, title: 'Clean up ' + repo.name }, context.author || 'External agent', context.origin?.kind === 'agent' ? context.origin.calls : undefined)
       context.onProposal?.(proposal.id)
-      const o = proposal.origin as { roles: { classes: number }[]; questions: unknown[]; left?: number }
+      const o = proposal.origin as { roles: { classes: number }[]; questions: unknown[]; left?: number; still?: { value: string; places: string[] }[] }
       // How many classes the change edits. read_hand_written can count a few more: a new name that would change which color shows is left out
       const named = o.roles.reduce((n, role) => n + role.classes, 0)
-      return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, classesNamed: named, leftAlone: o.left ?? 0, questions: o.questions.length }
+      return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, classesNamed: named, leftAlone: o.left ?? 0, questions: o.questions.length, ...(o.still ? { stillTyped: o.still, stillTypedNote: 'These classes keep the typed color, because with a name another color could show there. Tell the person which places stay typed, and don\u2019t say every one was named.' } : {}) }
     }
     case 'read_repeated_parts': return partsForAgent(repo)
     case 'make_component': {
