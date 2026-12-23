@@ -62,7 +62,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
   const linesOf = (edits: { line: number; before: string; after: string }[]) => {
     const more = (edit: { before: string; after: string }) => edit.before ? Math.max(0, edit.after.split('\n').length - edit.before.split('\n').length) : linesTouched([edit])
     const n = edits.filter(edit => !more(edit)).map(edit => edit.line), added = edits.reduce((sum, edit) => sum + more(edit), 0)
-    return [n.length === 1 ? 'line ' + n[0] : n.length ? 'lines ' + n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : '', added ? added.toLocaleString('en-US') + ' added' : ''].filter(Boolean).join(', ')
+    return [n.length === 1 ? 'line ' + n[0] : n.length ? 'lines ' + n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : '', !added ? '' : n.length ? added.toLocaleString('en-US') + ' added' : plural(added, 'line') + ' added'].filter(Boolean).join(', ')
   }
   const side = (look: { text: string; swatch?: string }, name: string) => <span className="mvc">{look.swatch && <i className="mv-sw" style={{ background: look.swatch }} />}<b>{name}</b><small>{look.text}</small></span>
   const undo = proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert ? () => { setReverting(true); void onRevert().finally(() => setReverting(false)) } : undefined
