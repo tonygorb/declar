@@ -92,3 +92,11 @@ test('colors that were left say why, in one row', () => {
   assert.deepEqual(row({ leftBy: { jobs: 17, mode: 7 } }), ['24 colors stay as they are', '17 do different jobs, 7 show only in Light or only in Dark'])
   assert.deepEqual(row({ left: 304 }), ['304 colors stay typed', 'These won’t follow the names'])
 })
+
+test('a color renamed after the draft is listed by its new name, also when a Tailwind 3 config holds it', () => {
+  const listed = (name: string, id: string | undefined, now: string) => namesOf(cleanup({ roles: [{ ...role('#0a0', 4, { typed: true }), name, ...(id ? { id } : {}) }] }), [token(now)])[0].name
+  assert.equal(listed('editor-green', 'color.editor-green', 'color.editor-success'), 'editor-success')
+  assert.equal(listed('brand', 'color.brand', 'color.accent'), 'accent')
+  assert.equal(listed('editor-green', undefined, 'editor-success'), 'editor-success')
+  assert.equal(listed('editor-green', 'color.editor-green', 'color.editor-green'), 'editor-green')
+})

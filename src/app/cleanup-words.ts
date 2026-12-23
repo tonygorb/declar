@@ -22,8 +22,10 @@ export function namesOf(o: ColorRoles, changes: Change[] = []): NameItem[] {
   const ids = changes.flatMap(c => c.kind === 'token' && c.value ? [c.id] : []), drafted = new Set([...o.roles.map(r => r.id ?? r.name), ...(o.values?.names ?? []).flatMap(v => v.id ? [v.id] : [])])
   const added = ids.filter(id => !drafted.has(id)), gone = [...drafted].filter(id => !ids.includes(id))
   const now = (name: string, id: string) => { const at = gone.indexOf(id); return added.length && added.length === gone.length && at >= 0 ? id === name ? added[at] : name.slice(0, name.indexOf('-') + 1) + added[at].split(/[.-]/).slice(1).join('-') : name }
+  // A color's class is called what its token is, without the "color." a Tailwind 3 config holds it under: no part of the old name stays
+  const renamed = (name: string, id?: string) => { const next = now(name, id ?? name); return id && next !== name ? added[gone.indexOf(id)].replace(/^color[.-]/, '') : next }
   const colors = o.roles.map((r): NameItem => { const named = r.classes + sum((o.merged ?? []).filter(m => m.into === r.name).map(m => m.classes))
-    return { kind: 'color', name: now(r.name, r.id ?? r.name), value: r.value, sub: [r.value, r.uses].filter(Boolean).join(' · '), count: counted(named, named + restOf(o.rest, r.value)), places: named, css: r.css } })
+    return { kind: 'color', name: renamed(r.name, r.id), value: r.value, sub: [r.value, r.uses].filter(Boolean).join(' · '), count: counted(named, named + restOf(o.rest, r.value)), places: named, css: r.css } })
   const values = !o.values || o.values.state === 'later' || o.values.state === 'failed' ? [] : o.values.names
   return [...colors, ...values.map((v): NameItem => ({ kind: v.kind, name: v.id ? now(v.name, v.id) : v.name, value: v.value, sub: v.value + (v.kind === 'space' ? ' spacing' : '') + (v.own === 'tailwind' ? ' · Tailwind’s own name' : ''), count: counted(v.places, typedPlaces(v.places, v.stays)), places: v.places }))]
     .sort((a, b) => b.places - a.places)
