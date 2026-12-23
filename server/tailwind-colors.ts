@@ -231,7 +231,7 @@ const quoteOf = (text: string) => (text.match(/"/g)?.length ?? 0) > (text.match(
 const plain = /^[A-Za-z_$][\w$]*$|^[1-9]\d*$/
 /** The config with new values for some of its colors. One it types out is edited where it stands; one of Tailwind's own gets a line
  *  under theme.extend.colors, where it leaves the rest of Tailwind's colors as they are. */
-export function writeConfig(text: string, next: { color: ConfigColor; value: string }[]): string | undefined {
+export function writeConfig(text: string, next: { color: ConfigColor; value: string }[], /** What theme.extend names them under: colors, fontSize */ kind = 'colors'): string | undefined {
   const found = configObject(text)
   if (!found) return undefined
   const { root } = found, q = quoteOf(text), eol = text.includes('\r\n') ? '\r\n' : '\n'
@@ -276,7 +276,7 @@ export function writeConfig(text: string, next: { color: ConfigColor; value: str
       for (const key of color.path.slice(0, -1)) { if (!at.has(key)) at.set(key, new Map()); at = at.get(key) as Tree }
       at.set(color.path.at(-1)!, value)
     }
-    into(root, new Map([['theme', new Map([['extend', new Map([['colors', colors]])]])]]))
+    into(root, new Map([['theme', new Map([['extend', new Map([[kind, colors]])]])]]))
     if (stuck) return undefined
   }
   return puts.sort((a, b) => b.from - a.from).reduce((out, put) => out.slice(0, put.from) + put.text + out.slice(put.to), text)
@@ -401,3 +401,38 @@ export function configHome(file: { path: string; text: string }, sheet: string |
 }
 /** The form the config types its colors in, for one it doesn't have yet: a hex, in the case most of its own have */
 const styleOf = (text: string) => { const typed = (text.match(/#[0-9a-f]{3,8}\b/gi) ?? []).filter(hex => /[a-f]/i.test(hex)), upper = typed.filter(hex => hex === hex.toUpperCase()).length; return upper > typed.length / 2 ? '#FFFFFF' : '#ffffff' }
+
+/** The variable a text size reads. Tailwind 4 writes the dot of a name as an underscore there: text-1.5xl reads --text-1_5xl */
+export const sizeVariable = (name: string) => cssName('text.' + name.replace('.', '_'))
+/** An app's Tailwind 3 config with text sizes added under theme.extend.fontSize, as line edits. Each reads its variable. Throws, in
+ *  words for the person, where that can't be done without touching anything else */
+export function addFontSizes(file: { path: string; text: string }, names: string[]): LineEdit[] {
+  const cannot = (why: string) => new Error(file.path + why + ' Nothing was changed.')
+  const root = configObject(file.text)?.root, theme = objectAt(root, 'theme'), extend = objectAt(theme, 'extend')
+  // The app's own list stands in for Tailwind's sizes, so what stands between which isn't known here
+  if (prop(theme, 'fontSize')) throw cannot(' gives text sizes a list of its own, so Declar can’t tell which names fit.')
+  const own = prop(extend, 'fontSize'), sizes = objectAt(extend, 'fontSize')
+  if (own && (!sizes || properties(sizes).some(item => item.type !== 'ObjectProperty' || keyOf(item) === undefined))) throw cannot(' brings its text sizes in from somewhere else, so Declar can’t add names there safely.')
+  const now = writeConfig(file.text, names.map(name => ({ color: { name, path: [name], value: '' }, value: 'var(' + sizeVariable(name) + ')' })), 'fontSize')
+  // Read back before it is offered: with the new names taken out again, it is the config it was
+  const plain = (node: unknown, trail: string): unknown => {
+    if (Array.isArray(node)) return node.map(item => plain(item, trail))
+    if (!node || typeof node !== 'object') return node
+    const at = node as Node, key = at.type === 'ObjectProperty' ? keyOf(at) : undefined, here = key === undefined ? trail : trail + '/' + key
+    const out = Object.fromEntries(Object.entries(at).filter(([name]) => !['start', 'end', 'loc', 'extra', 'leadingComments', 'trailingComments', 'innerComments'].includes(name)).map(([name, value]) => [name, plain(value, here)]))
+    if (at.type !== 'ObjectExpression') return out
+    const gone = (item: Node) => trail === '/theme/extend/fontSize' ? names.includes(keyOf(item) ?? '')
+      : (trail === '/theme/extend' && keyOf(item) === 'fontSize' && !own || trail === '/theme' && keyOf(item) === 'extend' && !prop(theme, 'extend') || trail === '' && keyOf(item) === 'theme' && !theme) && !left(dig(item.value), trail + '/' + keyOf(item))
+    return { ...out, properties: properties(at).flatMap(item => gone(item) ? [] : [plain(item, trail)]) }
+  }
+  /** Whether an object the names brought along holds anything else */
+  const left = (object: Node | undefined, trail: string): boolean => object?.type !== 'ObjectExpression' || properties(object).some(item => trail === '/theme/extend/fontSize' ? !names.includes(keyOf(item) ?? '') : left(dig(item.value), trail + '/' + keyOf(item)))
+  const after = now === undefined ? undefined : configObject(now)?.root, added = objectAt(objectAt(objectAt(after, 'theme'), 'extend'), 'fontSize')
+  if (now === undefined || !root || !after || JSON.stringify(plain(after, '')) !== JSON.stringify(plain(root, '')) || names.some(name => (dig(prop(added, name)?.value) as { value?: unknown } | undefined)?.value !== 'var(' + sizeVariable(name) + ')')) throw cannot(' is built in a way Declar can’t add names to safely.')
+  return lineEdits(file.text, now)
+}
+/** The text sizes the config adds, by name, with the value where it is typed as one */
+export function configSizes(text: string): { name: string; value: string }[] {
+  const sizes = objectAt(objectAt(objectAt(configObject(text)?.root, 'theme'), 'extend'), 'fontSize')
+  return sizes ? properties(sizes).flatMap(item => { const name = item.type === 'ObjectProperty' ? keyOf(item) : undefined, value = dig(item.value); return name === undefined ? [] : [{ name, value: value?.type === 'StringLiteral' ? String(value.value) : '' }] }) : []
+}
