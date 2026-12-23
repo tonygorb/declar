@@ -1,6 +1,7 @@
 // The component cleanup in a conversation (D146): the agent only says which places are the same thing and what they are called.
 // Declar writes the code, checks it in a copy of the app and says how that went, in its own words, so nothing is claimed that
 // wasn't checked. One group is one change, and the next one starts only when the person asks.
+import { isDeepStrictEqual } from 'node:util'
 import type { ChatMessage, Repo } from '../shared/workspace.ts'
 import type { PartAsk, PartOrigin } from '../shared/part-change.ts'
 import type { Proposal } from '../shared/system.ts'
@@ -125,8 +126,8 @@ function assertProven(repo: Repo, item: Proposal) {
   if (origin.question) throw new Error('Answer the question first.')
   if (!origin.proof) throw new Error('This hasn’t been checked in your app yet, so it can’t be applied.')
   const stale = 'Your code changed since this was checked. Reject it, then ask for it again.'
-  let now: string
-  try { now = JSON.stringify(makePart(repo, origin.ask).changes) } catch { throw new Error(stale) }
-  if (now !== JSON.stringify(item.changes)) throw new Error(stale)
+  let now: Proposal['changes']
+  try { now = makePart(repo, origin.ask).changes } catch { throw new Error(stale) }
+  if (!isDeepStrictEqual(now, item.changes)) throw new Error(stale)
 }
 setPartGate(assertProven)
