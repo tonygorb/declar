@@ -16,6 +16,7 @@ process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + '
 const store = await import('../server/store.ts')
 const { partsForAgent, draftPart, answerPart, followPart, decidedPart } = await import('../server/part-turn.ts')
 const { canBox } = await import('../server/box.ts')
+const { proveInApp } = await import('../server/screen-proof.ts')
 const { keepParts } = await import('../server/parts.ts')
 const { systemTool, ownOnly } = await import('../server/tools.ts')
 const { previewPublish, publish } = await import('../server/publish.ts')
@@ -120,6 +121,23 @@ test('a rejected component isn’t offered again', () => {
   const item = store.decideProposal(repo, draft.id, 'reject').proposals.find(p => p.id === draft.id)!
   assert.match(decidedPart(repo, item, 'reject').text, /^Rejected\. Nothing changed\./)
   assert.equal(partsForAgent(repo).groups.some(g => g.tag === 'p'), false)
+})
+test('a kind of app the check isn’t proven on is told so before anything is drafted or built', async () => {
+  const said = 'I left these as they are, because I can only check Next.js and Vite apps for now. Nothing was changed.'
+  const set = (path: string, dev: string, packages = {}) => writeFileSync(join(path, 'package.json'), JSON.stringify({ scripts: { [dev.startsWith('react-scripts') ? 'start' : 'dev']: dev, build: 'vite build' }, dependencies: { react: '19.0.0', ...packages } }))
+  const { repo, path } = app(), id = group(repo, 'p').id, ask = { title: 'Error message', name: 'ErrorMessage', purpose: 'Says what went wrong', looks: [{ id }] }
+  const off: [string, object?][] = [['astro dev'], ['react-scripts start', { vite: '7' }], ['cross-env react-scripts start'], ['react-router dev', { vite: '7' }], ['remix vite:dev', { vite: '7' }], ['webpack serve'], ['node server.js']]
+  for (const [dev, packages] of off) {
+    set(path, dev, packages)
+    assert.deepEqual(partsForAgent(repo), { groups: [], say: said }, dev)
+    assert.throws(() => draftPart(repo, { ...ask, sure: true }, 'Declar'), new RegExp('I can only check Next\\.js and Vite apps for now'), dev)
+    assert.equal(store.proposalsOf(repo).length, 0)
+    if (canBox()) await assert.rejects(proveInApp(repo, ask, never, () => assert.fail(dev + ': nothing is built')), /I can only check Next\.js and Vite apps for now/)
+  }
+  for (const [dev, packages] of [['next dev'], ['next dev --turbopack'], ['vite'], ['vite dev --port 4000'], ['NODE_ENV=development vite'], ['node server.js', { next: '15' }]] as [string, object?][]) { set(path, dev, packages); assert.ok(group(repo, 'p'), dev) }
+  // A draft from before, in an app that now runs something else: dropped, and the part isn't marked as turned down
+  set(path, 'vite'); const draft = errors(repo); set(path, 'astro dev')
+  if (canBox()) { assert.ok((await answerPart(repo, draft.id, 'check', never, () => undefined)).text.endsWith(said)); set(path, 'vite'); assert.ok(group(repo, 'p')) }
 })
 test('once a check found parts on no page it opened, the count is of what can still be checked', () => {
   const { repo, path } = app(), title = (text: string) => `<h2 className="text-lg font-bold text-zinc-900">${text}</h2>`

@@ -6,7 +6,7 @@ import type { ChatMessage, Repo } from '../shared/workspace.ts'
 import type { PartAsk, PartOrigin } from '../shared/part-change.ts'
 import type { Proposal } from '../shared/system.ts'
 import { destructive, keepParts, keptParts, makePart, readParts } from './parts.ts'
-import { commandsFor, proveInApp, Unproven } from './screen-proof.ts'
+import { commandsFor, notProven, proveInApp, Unproven } from './screen-proof.ts'
 import { importRun } from './adopt.ts'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,10 +18,12 @@ const partOf = (item?: Proposal) => item?.origin?.kind === 'part' ? item.origin 
 const waiting = (repo: Repo) => proposalsOf(repo).filter(item => item.status === 'pending' && partOf(item))
 const nextPart: Next[number] = { icon: 'arrow-right', label: 'Next part', action: 'ask:Next part.' }
 
-/** The groups the agent may choose from: not the ones a change already waits on, nor the ones the person or a check turned down */
+/** The groups the agent may choose from: not the ones a change already waits on, nor the ones the person or a check turned down, nor
+ *  the ones in a kind of app the check isn't proven on, which `off` says */
 export function openParts(repo: Repo) {
   const read = readParts(repo), taken = new Set(waiting(repo).flatMap(item => partOf(item)!.ask.looks.map(l => l.id)))
-  return { ...read, groups: read.groups.filter(g => !taken.has(g.id)) }
+  const kinds = new Map([...new Set(read.groups.map(g => g.root))].map(root => [root, notProven(repo, root)]))
+  return { ...read, groups: read.groups.filter(g => !taken.has(g.id) && !kinds.get(g.root)), off: [...kinds.values()].find(Boolean) }
 }
 /** How many are left: "3 more parts are written out more than once." Once a check has opened the app's pages and some parts showed on
  *  none, the count is smaller, so it says what it counts: "I can still check 3 more parts." */
@@ -30,9 +32,11 @@ function leftLine(repo: Repo, n: number, hidden: number) {
   if (!n) return checked ? ' That was the last one I can check.' : ' That was the last one.'
   return checked ? ' I can still check ' + count(n, 'more part') + '.' : ' ' + count(n, 'more part') + (n === 1 ? ' is' : ' are') + ' written out more than once.'
 }
+const leftAlone = (why: string) => 'I left these as they are, because ' + why + '. Nothing was changed.'
 export function partsForAgent(repo: Repo) {
   const read = openParts(repo)
   if (read.unsupported) return { groups: [], say: read.unsupported + '. Nothing was changed.' }
+  if (!read.groups.length && read.off) return { groups: [], say: leftAlone(read.off) }
   if (!read.groups.length) return { groups: [], say: (keptParts(repo).separate.length || keptParts(repo).left.length || read.hidden ? 'There is nothing more I can safely make a component here.' : 'I looked for parts written out more than once and found none.') }
   const shown = read.groups.slice(0, 25)
   return {
@@ -46,7 +50,8 @@ export type PartInput = PartAsk & { sure: boolean; kinds?: { what: string; does:
 /** The agent's grouping, as a change that waits: for the answer when it isn't sure, then for the check */
 export function draftPart(repo: Repo, input: PartInput, author: string): Proposal {
   const { sure, kinds, ...ask } = input
-  const open = new Set(openParts(repo).groups.map(g => g.id))
+  const read = openParts(repo), open = new Set(read.groups.map(g => g.id))
+  if (!open.size && read.off) throw new Error(leftAlone(read.off))
   if (ask.looks.some(l => !open.has(l.id))) throw new Error('A group is gone, waits for review already, or was left as it is. Call read_repeated_parts again.')
   const made = makePart(repo, ask)
   if (!sure) {
@@ -100,12 +105,12 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
   } catch (error) {
     if (signal.aborted) return { text: 'Stopped before the check was done. Nothing was changed.', next: check(id, 'Check it again') }
     dropProposal(repo, id)
-    const why = (error as Error).message, app = /couldn’t run your app|with or without this change/.test(why)
+    const why = (error as Error).message, app = /couldn’t run your app|with or without this change|I can only /.test(why)
     // When the app doesn't open, no part of it can be checked; any other reason is about this part, which isn't offered again
     if (!app && error instanceof Unproven) keepParts(repo, kept => ({ ...kept, left: [...new Set([...kept.left, ...origin.ask.looks.map(l => l.id)])] }))
     keepParts(repo, kept => ({ ...kept, refused: [...(kept.refused ?? []), origin.name + ': ' + why + ' | ' + String((error as { detail?: string }).detail ?? '').slice(-1500)].slice(-10) }))
     const reason = error instanceof Unproven ? why : 'the check didn’t finish: ' + why.replace(/\.$/, '')
-    return { text: intro + (intro ? '\n\n' : '') + 'I left these as they are, because ' + reason + (/couldn’t run/.test(why) && settings(repo) ? ' without its own settings, and I don’t use those' : '') + '. Nothing was changed.', ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
+    return { text: intro + (intro ? '\n\n' : '') + leftAlone(reason + (/couldn’t run/.test(why) && settings(repo) ? ' without its own settings, and I don’t use those' : '')), ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
   }
 }
 /** The person's answer, or their OK to open the app */

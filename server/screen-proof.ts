@@ -78,10 +78,37 @@ export function clearLeft(runtime: string) {
     try { rmSync(join(runtime, name), { recursive: true, force: true }) } catch { /* the next check tries again */ }
   }
 }
+// ---------- The kinds of apps a component is made in
+/** A kind is turned on here, by its word, once two real apps of it passed the check with a real agent (23 Dec) */
+const proven: Kind[] = ['next', 'vite']
+type Kind = keyof typeof kinds
+/** Each kind by the program its script runs: what people call it, how it opens the app, and how it builds it */
+const kinds = {
+  next: { called: 'Next.js', dev: 'next\\s+dev', build: 'next\\s*build' },
+  vite: { called: 'Vite', dev: 'vite(?:\\s+dev|\\s+serve)?', build: 'vite\\s*build' },
+  astro: { called: 'Astro', dev: 'astro\\s+dev', build: 'astro\\s*build' },
+  'react-scripts': { called: 'Create React App', dev: 'react-scripts\\s+start', build: 'react-scripts\\s*build' },
+  'react-router': { called: 'React Router', dev: 'react-router\\s+dev', build: 'react-router\\s*build' },
+  remix: { called: 'Remix', dev: 'remix\\s+vite:dev', build: 'remix(?:\\s+vite:)?\\s*build' }
+}
+const anyOf = (what: 'dev' | 'build') => '(?:' + proven.map(kind => kinds[kind][what]).join('|') + ')'
 /** A build script that only builds. One that also migrates a database or deploys is never run */
-const plainBuild = /^(?:(?:NODE_ENV=production|NODE_OPTIONS=\S+|cross-env)\s+)*(?:(?:vue-)?tsc(?:\s+-b|\s+--build|\s+--noEmit|\s+-p\s+[\w./-]+)*\s*&&\s*)?(?:next|vite|astro|react-scripts|react-router|remix(?:\s+vite:)?)\s*build(?:\s+--(?:turbopack|webpack|no-lint|emptyOutDir|mode[ =]\w+|sourcemap|debug))*$/
+const plainBuild = new RegExp('^(?:(?:NODE_ENV=production|NODE_OPTIONS=\\S+|cross-env)\\s+)*(?:(?:vue-)?tsc(?:\\s+-b|\\s+--build|\\s+--noEmit|\\s+-p\\s+[\\w./-]+)*\\s*&&\\s*)?' + anyOf('build') + '(?:\\s+--(?:turbopack|webpack|no-lint|emptyOutDir|mode[ =]\\w+|sourcemap|debug))*$')
 /** The same for the script that opens the app: a dev server alone, never one that also seeds a database or starts other things */
-const plainDev = /^(?:(?:NODE_ENV=development|NODE_OPTIONS=\S+|cross-env)\s+)*(?:next\s+dev|vite(?:\s+dev|\s+serve)?|astro\s+dev|react-scripts\s+start|react-router\s+dev|remix\s+vite:dev)(?:\s+(?:--?[\w-]+(?:[ =][\w.:-]+)?))*$/
+const plainDev = new RegExp('^(?:(?:NODE_ENV=development|NODE_OPTIONS=\\S+|cross-env)\\s+)*' + anyOf('dev') + '(?:\\s+(?:--?[\\w-]+(?:[ =][\\w.:-]+)?))*$')
+const provenNames = proven.map(kind => kinds[kind].called)
+/** Why no part of this app can be checked, when it is a kind that isn't proven; undefined when it is, or when its script doesn't say.
+ *  The script decides, not the packages: react-scripts with vite installed is still Create React App. Only a script that names no kind
+ *  (node server.js) is told by the packages */
+export function notProven(repo: Repo, root: string): string | undefined {
+  const app: Repo = { ...repo, path: join(repo.path, root) }, line = devScript(app)?.line
+  if (!line) return undefined
+  const named = (Object.keys(kinds) as Kind[]).filter(kind => new RegExp('(?<![\\w-])' + kind + '(?![\\w:-])').test(line))
+  let packages: object = {}
+  try { const pkg = JSON.parse(readFileSync(join(app.path, 'package.json'), 'utf8')); packages = { ...pkg.dependencies, ...pkg.devDependencies } } catch { /* devScript read it a moment ago */ }
+  const on = named.length ? named.every(kind => proven.includes(kind)) : proven.some(kind => kind in packages)
+  return on ? undefined : 'I can only check ' + new Intl.ListFormat('en-US', { type: 'conjunction' }).format(provenNames) + ' apps for now'
+}
 const plainHook = (scripts: Record<string, string>, name: string) => !scripts['pre' + name] && !scripts['post' + name]
 /** Type errors by file and message: the lines move, and an app may have some already */
 const typeErrors = (output: string) => [...output.matchAll(/^(.+?)\(\d+,\d+\): error (TS\d+: .*)$/gm)].map(m => m[1] + ' ' + m[2]).sort()
@@ -188,6 +215,8 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
   const made = makePart(repo, ask)
   const id = process.pid + '-' + randomUUID(), dir = join(dataPath, 'runtime', 'parts-' + id), home = join(dir + '-home'), walls = dir + '-box'
   if (!canBox()) throw new Unproven('I can only run a copy of your app safely on a Mac for now')
+  const off = notProven(repo, made.root)
+  if (off) throw new Unproven(off)
   let door: Awaited<ReturnType<typeof fontDoor>> | undefined
   let app: Running | undefined, instance: Awaited<ReturnType<typeof browser>> | undefined
   const stopped = () => { if (signal.aborted) throw new Error('Stopped') }
