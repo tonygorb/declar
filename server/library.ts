@@ -9,7 +9,7 @@ import { gunzipSync } from 'node:zlib'
 import type { Change, Draft, System } from '../shared/system.ts'
 import { modesOf, validateSystem } from '../shared/system.ts'
 import { versionOf, type ChatMessage, type Provider, type Repo, type Thread } from '../shared/workspace.ts'
-import { dataPath, draftProposal, proposalsOf, readSystem, reviseProposal, updateProposal, saveThread, threads } from './store.ts'
+import { dataPath, draftProposal, nextDevRan, proposalsOf, readSystem, reviseProposal, updateProposal, saveThread, threads } from './store.ts'
 import { replaceRows, updatePlan } from '../shared/update.ts'
 
 export type LibraryEntry = {
@@ -258,6 +258,10 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
   } else {
     text = !tokens ? `Applied. ${name} has ${first}, ${where}. Publish opens a pull request.` : `Applied. ${name} has ${first}: ${plural(tokens, 'token')}${modes && modes.length > 1 ? ' in ' + (modes.length > 4 ? modes.length + ' modes' : modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1]) : ''}, ${where}. Publish opens a pull request.`
   }
+  // Next's dev server, off during Apply, starts with the styles it kept when the stylesheet and other files changed together. Saving the
+  // stylesheet as it is doesn't make it read it again; any change does (measured on 16.2.4)
+  const sheet = files.length > 1 ? files.find(file => file.endsWith('.css') && nextDevRan(join(repo.path, file))) : undefined
+  if (sheet) text += ` If something looks off when you start the app, add an empty line to ${sheet} and save it.`
   const messages: ChatMessage[] = [
     ...(say ? [{ role: 'user' as const, text: say }] : []),
     { role: 'assistant', text, next: [{ icon: 'git-pull-request', label: 'Publish version ' + versionOf(proposalsOf(repo)), action: 'publish' }, { icon: 'palette', label: 'Open Color', action: 'open:color' }] }

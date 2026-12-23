@@ -604,7 +604,7 @@ export function codeContext(repo: Repo, id: string) {
  *  missing on screen each time (an app we tested on's demo, Next 16.2.4, 23 Dec). Changed once more a moment later, it is read. So everything is written
  *  at once, the stylesheet with an empty line at its end, and that line goes 1.5 seconds later: stopped in between, the app is whole.
  *  Only where that server has run: .next/dev is its folder */
-const nextDevRan = (path: string): boolean => { const dir = dirname(path); return dir !== path && (existsSync(join(dir, '.next/dev')) || !existsSync(join(dir, '.git')) && nextDevRan(dir)) }
+export const nextDevRan = (path: string): boolean => { const dir = dirname(path); return dir !== path && (existsSync(join(dir, '.next/dev')) || !existsSync(join(dir, '.git')) && nextDevRan(dir)) }
 /** Whatever was written there since stays */
 const again = (path: string, text: string) => { setTimeout(() => { try { if (readFileSync(path, 'utf8') === text + '\n') writeFileSync(path, text) } catch { /* gone or locked: the empty line does no harm */ } }, 1500) }
 /** Writes a change's files, all of them or none: when one can't be written, the ones before it go back as they were (23 Dec: a

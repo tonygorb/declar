@@ -13,6 +13,7 @@ const root = mkdtempSync(join(tmpdir(), 'declar-cleanup-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 const store = await import('../server/store.ts')
 const { systemTool } = await import('../server/tools.ts')
+const { afterApply } = await import('../server/library.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
 // D124 (sc-clean-change), colors only since 23 Dec (the maintainer: "so we wont break their apps"): names for the colors classes write, at
@@ -168,6 +169,17 @@ test('a cleanup drafted before it kept to colors can’t be applied, even when i
     assert.throws(() => store.decideProposal(repo, draft.id, 'apply'), /drafted by an older version/)
   }
   assert.equal(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), page)
+})
+test('after Apply, an app whose Next dev server kept styles gets one sentence on what to do; another app doesn’t', () => {
+  const said = (name: string, next: boolean) => {
+    const repo = app(name, { 'app/globals.css': css, 'app/page.tsx': page }); if (next) mkdirSync(join(repo.path, '.next/dev'), { recursive: true })
+    const id = (systemTool(repo, 'make_cleanup', { typed: [typed] }, own) as { id: string }).id
+    store.updateProposal(repo, id, item => ({ ...item, origin: { ...item.origin!, thread: 'th-' + name } as never })); store.saveThread(repo, { id: 'th-' + name, messages: [] } as never)
+    store.decideProposal(repo, id, 'apply'); afterApply(repo, id)
+    return store.threads(repo).find(t => t.id === 'th-' + name)!.messages.at(-1)!.text
+  }
+  assert.match(said('styles-kept', true), /If something looks off when you start the app, add an empty line to app\/globals\.css and save it\.$/)
+  assert.doesNotMatch(said('no-next', false), /empty line/)
 })
 test('a cleanup that only points classes at tokens the system has asks no questions, and still waits for the system it was drafted on', () => {
   const lime = { type: 'color' as const, value: { colorSpace: 'srgb', components: [155 / 255, 223 / 255, 38 / 255], hex: '#9bdf26' } }
