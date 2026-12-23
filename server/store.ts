@@ -65,7 +65,7 @@ function withLock<T>(path: string, action: () => T, waitUntil = Date.now() + 300
     // Windows says EPERM while the last holder's lock is still being deleted
     if (code !== 'EEXIST' && !(windows && (code === 'EPERM' || code === 'EACCES'))) throw error
     const busy = () => {
-      if (Date.now() >= waitUntil) throw new Error('The workspace is busy. Try again.')
+      if (Date.now() >= waitUntil) throw new Error('Declar is still saving. Try again in a moment.')
       Atomics.wait(pause, 0, 0, 20 + Math.random() * 30)
       return withLock(path, action, waitUntil)
     }
@@ -73,7 +73,7 @@ function withLock<T>(path: string, action: () => T, waitUntil = Date.now() + 300
     try { pid = Number(readFileSync(path, 'utf8')) } catch { return busy() }
     if (!Number.isSafeInteger(pid) || pid <= 0) return busy()
     // This process already holds it (a nested call): waiting would never end it
-    if (pid === process.pid) throw new Error('The workspace is busy. Try again.')
+    if (pid === process.pid) throw new Error('Declar is still saving. Try again in a moment.')
     try { process.kill(pid, 0) } catch (signalError) {
       if ((signalError as NodeJS.ErrnoException).code !== 'ESRCH') throw signalError
       // A crashed writer left the lock behind. Only remove the lock we inspected.
@@ -211,9 +211,9 @@ export function setProfile(input: unknown) {
 function area(repo: Repo, file: string) { return join(dataPath, 'workspaces', repo.id, file) }
 export function resolveRepo(id: string) {
   const repo = settings().recent.find(entry => entry.id === id)
-  if (!repo) throw new Error('Open the workspace first.')
+  if (!repo) throw new Error('Open a project first.')
   const current = getRepo(repo.path)
-  if (current.id !== id) throw new Error('The workspace moved. Open its new folder.')
+  if (current.id !== id) throw new Error('This project’s folder moved. Open it from its new place.')
   return current
 }
 
@@ -442,7 +442,7 @@ export function draftProposal(repo: Repo, input: unknown, author: string, base?:
   return withLock(area(repo, 'system.lock'), () => {
     const source = readSystem(repo)
     // A repo without a system file can take a change too; applying it writes the file (Import from code, first run).
-    if (base && source.revision !== base) throw new Error('The system changed. Start a fresh proposal from the current revision.')
+    if (base && source.revision !== base) throw new Error('The system changed in the meantime. Start again from the current version.')
     const item = { ...withStylesheets(repo, makeProposal(input, source.system, source.revision, author), source.system, origin), ...(origin ? { origin } : {}) }
     write(area(repo, 'proposals.json'), [item, ...proposals(repo)])
     return item
@@ -524,7 +524,7 @@ export function updateProposal(repo: Repo, id: string, revise: (item: Proposal) 
   return withLock(area(repo, 'system.lock'), () => {
     const all = proposals(repo)
     const index = all.findIndex(item => item.id === id)
-    if (index < 0 || all[index].status !== 'pending') throw new Error('This proposal has already been reviewed or removed.')
+    if (index < 0 || all[index].status !== 'pending') throw new Error('This change has already been reviewed or removed.')
     const was = all[index]
     all[index] = revise(was)
     // A revision that redraws the changes and keeps the old record (a contrast fix, a tidy) would leave Revert one short:
@@ -540,7 +540,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
   withLock(area(repo, 'system.lock'), () => {
     const source = workspace(repo)
     const item = source.proposals.find(p => p.id === id)
-    if (!item || item.status !== 'pending') throw new Error('This proposal has already been reviewed or removed.')
+    if (!item || item.status !== 'pending') throw new Error('This change has already been reviewed or removed.')
     // D126 K2 (sc-d126-k2-second-start): a second system applies as picked; Keep sets the new one aside, rejected
     const second = item.origin?.kind === 'references' ? item.origin.second : undefined
     if (asked === 'apply' && second && !second.pick) throw new Error('Choose one first: keep yours, replace it, or merge.')
@@ -556,7 +556,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       if (item.origin.questions.length) throw new Error('Answer the questions first.')
       // A token whose value changed since would repaint the classes pointed at it
       assertNoOutsideEdit(repo)
-      if (source.revision !== item.base) throw new Error('The system changed since this proposal. Draft a new proposal from the current revision.')
+      if (source.revision !== item.base) throw new Error('The system changed since this was drafted. Reject it, then ask for it again.')
     }
     item.decided = new Date().toISOString()
     if (item.outside) {
@@ -579,7 +579,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       if (item.origin?.kind === 'library' && !item.origin.themes) throw new Error('Answer the question first.')
       if (item.origin?.kind === 'figma') { const { asks, answers } = item.origin; if (asks.some(ask => !answers[ask])) throw new Error('Answer the questions first.') }
       assertNoOutsideEdit(repo)
-      if (source.revision !== item.base) throw new Error('The system changed since this proposal. Draft a new proposal from the current revision.')
+      if (source.revision !== item.base) throw new Error('The system changed since this was drafted. Reject it, then ask for it again.')
       assertCanonicalPath(repo)
       const updated: System = applyChanges(source.system, item.changes)
       // Keep the file's own layout so the diff, and the published PR, show only the approved changes.
@@ -587,7 +587,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       item.appliedRevision = revisionOf(text)
       // Record the intended revision before writing the system so an interrupted approval can be recognized.
       write(area(repo, 'proposals.json'), source.proposals)
-      if (readSystem(repo).revision !== item.base) throw new Error('The system changed during approval.')
+      if (readSystem(repo).revision !== item.base) throw new Error('The system changed while Declar was applying this. None of your files were changed.')
       const edits = codeEdits(repo, item.changes)
       writeText(join(repo.path, systemFile), text)
       noteApproved(repo, text)

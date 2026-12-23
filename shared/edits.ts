@@ -47,7 +47,7 @@ export function parseValue(type: TokenType, input: string): unknown {
       const numbers = text.replace(/^cubic-bezier\(|\)$/g, '').split(',').map(part => Number(part.trim()))
       return numbers.length === 4 && numbers.every(Number.isFinite) ? numbers : fail('Enter four numbers, such as 0, 0, 0.2, 1.')
     }
-    default: return fail('Declar cannot edit a value of this type yet.')
+    default: return fail('Declar edits this kind of value through the conversation. Ask it for the change.')
   }
 }
 

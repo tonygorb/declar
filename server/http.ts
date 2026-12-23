@@ -465,7 +465,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
     } catch (error) {
       if (res.headersSent) return res.end()
       const message = error instanceof z.ZodError ? error.issues.map(issue => (issue.path.join('.') || 'Input') + ' — ' + issue.message).join('\n') : (error as Error).message
-      return json(res, { error: message || 'The request failed.' }, 400)
+      return json(res, { error: message || 'That didn’t work. Try again.' }, 400)
     }
   })
   if (dev) {

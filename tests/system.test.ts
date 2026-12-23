@@ -39,7 +39,7 @@ test('D072: invalid values and missing or circular references come in as written
 })
 
 test('proposed changes cannot break existing aliases or shadow another CSS variable', () => {
-  assert.throws(() => applyChanges(starterSystem, [{ kind: 'token', id: 'gray.1000', value: null }]), /Unknown token/)
+  assert.throws(() => applyChanges(starterSystem, [{ kind: 'token', id: 'gray.1000', value: null }]), /There is no token called gray\.1000\./)
   assert.throws(() => validateSystem({ ...starterSystem, tokens: { ...starterSystem.tokens, 'gray-1000': starterSystem.tokens['gray.1000'] } }), /Conflicting CSS/)
   const updated = applyChanges(starterSystem, [{ kind: 'token', id: 'gray.600', value: { type: 'color', value: hexColor('#263caf'), description: 'Updated' } } as const])
   assert.match(writeCss(updated), /--gray-600: #263caf/)

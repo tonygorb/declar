@@ -200,7 +200,7 @@ test('B3: figma/sds from code: scripts/tokens/tokens.json (the REST/plugin expor
   const found = scan(r)
   assert.equal(found.file, 'scripts/tokens/tokens.json')
   assert.deepEqual(found.modes, ['sds_light', 'sds_dark', 'brand_b_light'])
-  assert.ok(!found.issues.some(issue => /Unknown token/i.test(issue)), found.issues.join(' '))
+  assert.ok(!found.issues.some(issue => /There is no token called/i.test(issue)), found.issues.join(' '))
   const made = codeSystem(r)!.system
   assert.equal(Object.keys(made.tokens).length + Object.keys(keptWhole(made)).length, 337)
   assert.deepEqual(Object.keys(made.settings ?? {}), ['responsive'])

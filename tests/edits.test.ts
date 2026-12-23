@@ -65,7 +65,7 @@ test('a mode left the same as the first follows it, and an empty mode follows it
 test('nothing changed, no draft; a bad value says what is wrong, with the mode', () => {
   assert.equal(editTokenDraft(system, 'surface.panel', { description: '', values: { Light: '#ffffff', Dark: '#111111' } }), undefined)
   assert.throws(() => editTokenDraft(system, 'surface.panel', { description: '', values: { Light: '#ffffff', Dark: 'dark' } }), /^Error: Dark: Enter a hex color/)
-  assert.throws(() => editTokenDraft(system, 'action.focus', { description: '', values: { Light: '{nothing}', Dark: '' } }), /Unknown token nothing/)
+  assert.throws(() => editTokenDraft(system, 'action.focus', { description: '', values: { Light: '{nothing}', Dark: '' } }), /There is no token called nothing\./)
 })
 
 test('an alias can be pointed at another token; a composite token changes only its description', () => {
@@ -133,7 +133,7 @@ test('a system with one implicit mode names it when it gains a second', () => {
 })
 
 test('removing a token that another token refers to is refused', () => {
-  assert.throws(() => removeTokenDraft(system, 'action.primary'), /Unknown token action.primary/)
+  assert.throws(() => removeTokenDraft(system, 'action.primary'), /There is no token called action.primary\./)
   assert.equal(removeTokenDraft(system, 'space.2').changes[0].kind, 'token')
 })
 

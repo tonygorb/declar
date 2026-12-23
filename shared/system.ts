@@ -171,16 +171,17 @@ export function valueIn(token: Token, mode?: string): unknown {
   return mode && token.modes && Object.hasOwn(token.modes, mode) ? token.modes[mode] : token.value
 }
 
+const loops = ' points back at itself.'
 /** Follows a whole-token alias to a concrete value, in the given mode. */
 export function resolveToken(tokens: System['tokens'], key: string, mode?: string, visited = new Set<string>()): Token {
   const token = Object.hasOwn(tokens, key) ? tokens[key] : undefined
-  if (!token) throw new Error('Unknown token ' + key)
-  if (visited.has(key)) throw new Error('Circular token alias at ' + key)
+  if (!token) throw new Error('There is no token called ' + key + '.')
+  if (visited.has(key)) throw new Error(key + loops)
   const value = valueIn(token, mode)
   if (!isAlias(value)) return { type: token.type, value, description: token.description } as Token
   visited.add(key)
   const target = resolveToken(tokens, value.slice(1, -1), mode, visited)
-  if (target.type !== token.type) throw new Error('Alias type mismatch at ' + key)
+  if (target.type !== token.type) throw new Error(key + ' points at a token of another kind.')
   return target
 }
 
@@ -217,7 +218,7 @@ export function validateSystem(input: unknown): System {
     }
     for (const mode of [undefined, ...others]) {
       resolveToken(system.tokens, key, mode)
-      for (const target of referencesIn(valueIn(token, mode))) if (!Object.hasOwn(system.tokens, target)) throw new Error('Unknown token ' + target)
+      for (const target of referencesIn(valueIn(token, mode))) if (!Object.hasOwn(system.tokens, target)) throw new Error('There is no token called ' + target + '.')
     }
     const names = [cssName(key), ...(token.type === 'typography' ? typographyParts.map(([suffix]) => cssName(key) + '-' + suffix) : [])]
     for (const css of names) {
@@ -427,7 +428,7 @@ const flags = (node: { deprecated?: unknown; extensions?: unknown }) => ({
 /** `root` is the document a value's JSON pointers read from ($ref, DTCG 2025.10): the file itself, or a resolver's sources together */
 function collect(input: unknown, issues: string[], label = '', groups?: Map<string, Group>, root: unknown = input) {
   const found = new Map<string, Raw>()
-  if (!isObject(input)) { issues.push((label || 'The file') + ' is not a DTCG JSON object.'); return found }
+  if (!isObject(input)) { issues.push((label || 'The file') + ' isn’t a tokens file Declar can read.'); return found }
   function walk(node: Record<string, unknown>, path: string[], inherited: unknown) {
     const type = node.$type ?? inherited
     if (Object.hasOwn(node, '$value')) {
@@ -557,7 +558,7 @@ function check(tokens: Map<string, Token>, existing: System['tokens'], modes: st
   // Every token in a loop says so: find them all before any is kept aside
   const failing: [string, Token, string][] = []
   for (const [key, token] of tokens) for (const mode of every) {
-    try { resolveToken(live, key, mode) } catch (error) { failing.push([key, token, (error as Error).message.startsWith('Circular') ? keptReasons.loop : keptReasons.unread]); break }
+    try { resolveToken(live, key, mode) } catch (error) { failing.push([key, token, (error as Error).message.endsWith(loops) ? keptReasons.loop : keptReasons.unread]); break }
   }
   for (const [key, token, reason] of failing) drop(key, token, reason)
   const combined = { ...existing, ...Object.fromEntries(tokens) }

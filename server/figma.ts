@@ -212,7 +212,7 @@ function pills(read: Read) {
 /** What the proposal page lists: the import's groups (collections, or the file's own top groups), which are hidden, and the counts. */
 export function importDetail(repo: Repo, proposal: string) {
   const stored = readData<Stored | null>(repo, file(proposal), null)
-  if (!stored) throw new Error('This import’s files are no longer here.')
+  if (!stored) throw new Error('This import’s files are gone. Drop them again to start over.')
   // Groups and hidden variables as the change names them (D089: the system's names on Keep)
   const origin = proposalsOf(repo).find(item => item.id === proposal)?.origin
   const read: Stored = origin?.kind === 'figma' && origin.names ? { ...keepNames(stored, origin.names), name: stored.name } : stored
@@ -246,7 +246,7 @@ export function answerUpload(repo: Repo, proposalId: string, ask: Ask, value: st
   if (ask === 'modes' ? value !== 'all' && value !== 'default' : value !== 'keep' && value !== 'leave') throw new Error('That is not one of the answers.')
   const origin = proposal.origin
   const read = readData<Stored | null>(repo, file(proposalId), null)
-  if (!read) throw new Error('This import’s files are no longer here.')
+  if (!read) throw new Error('This import’s files are gone. Drop them again to start over.')
   const answers = { ...origin.answers, [ask]: value } as Answers
   const { system } = readSystem(repo)
   const draft = draftOf(read, system, answers, origin.names, written(repo))
@@ -318,7 +318,7 @@ export function pickUploadName(repo: Repo, proposalId: string, choice: { row?: s
   if (choice.group !== undefined && !rows.some(chosen)) throw new Error('That group is gone.')
   const names = rows.map(row => chosen(row) && can(row) ? { ...row, pick: choice.pick } : row)
   const read = readData<Stored | null>(repo, file(proposalId), null)
-  if (!read) throw new Error('This import’s files are no longer here.')
+  if (!read) throw new Error('This import’s files are gone. Drop them again to start over.')
   const draft = draftOf(read, system, origin.answers, names, written(repo))
   const had = (from: Record<string, unknown> | undefined, id: string) => from && Object.hasOwn(from, id) ? from[id] : null
   const before = draft.changes.map(change => change.kind === 'token' ? had(system.tokens, change.id) : change.kind === 'unread' ? had(system.unread, change.id) : change.kind === 'setting' ? had(system.settings, change.id)
