@@ -12,11 +12,11 @@ const sheet4 = (text = '@import "tailwindcss";\n\n@theme inline {\n  --color-ink
 const sheet3 = (): Source => ({ path: 'src/index.css', text: '@tailwind base;\n@tailwind utilities;\n\n@layer base {\n  :root {\n    --ink: 0 0% 0%;\n  }\n}\n' })
 const config = (theme = "extend: { colors: { ink: 'hsl(var(--ink))' } }"): Source => ({ path: 'tailwind.config.ts', text: "import type { Config } from 'tailwindcss'\n\nexport default {\n  content: ['./src/**/*.tsx'],\n  theme: { " + theme + ' },\n} satisfies Config\n' })
 const never = () => false
-const after = (draft: ReturnType<typeof sizeDraft>, file: Source) => { const c = draft!.changes.find(c => c.kind === 'code' && c.id === file.path); return c?.kind === 'code' ? withEdits(file.text, c.value!.edits)! : file.text }
+const after = (draft: { changes: Change[] } | undefined, file: Source) => { const c = draft!.changes.find(c => c.kind === 'code' && c.id === file.path); return c?.kind === 'code' ? withEdits(file.text, c.value!.edits)! : file.text }
 
 test('Tailwind 4: the size goes in the @theme block there is, as a token, and its classes read it', () => {
   const css = sheet4(), tsx = page(el('text-[11px]', 3) + el('text-[10px]')), draft = sizeDraft([tsx, css], css, undefined, never)!
-  assert.deepEqual(draft.sizes, [{ name: 'text-2xs', value: '11px', classes: 3 }])
+  assert.deepEqual(draft.sizes, [{ id: 'text.2xs', name: 'text-2xs', value: '11px', classes: 3 }])
   assert.equal(after(draft, css), css.text.replace('--ink);\n}', '--ink);\n  --text-2xs: 11px;\n}'))
   assert.equal(after(draft, tsx), '<div>' + el('text-2xs', 3) + el('text-[10px]') + '</div>')
   assert.equal(draft.left, 1)

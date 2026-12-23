@@ -4,6 +4,7 @@
 export type Named = {
   /** The class as it was and as it is: text-[11px], text-2xs. Without its variants */ from: string; to: string
   /** The variable the name reads, and its exact value: --text-2xs, 11px. Tailwind 3 writes the value itself, so it has none */ variable?: string; value?: string
+  /** How a name the app or Tailwind already has writes the same value: 0.5rem, var(--radius), for a typed 8px */ written?: string
 }
 /** One rule on its own: what it is inside of (@layer, @media), and its text */
 export type Rule = { at: string; text: string }
@@ -21,12 +22,14 @@ export function classesBack(list: string, names: Named[]) {
 }
 /** A rule read back the same way: its class, the variable it reads, and the line that defines the variable */
 export function ruleBack(text: string, names: Named[]) {
-  let out = text
+  let out = text, here = false
   for (const name of names) {
     // .text-2xs, .md\:text-2xs, .\!text-2xs, .text-2xs\!: never .text-2xs-wide or .my-text-2xs
-    out = out.replace(new RegExp('(\\.(?:[^\\s.,>+~{}]*\\\\:)?(?:\\\\!)?)' + literal(escaped(name.to)) + '(?![\\w-]|\\\\[^!])', 'g'), (_, before) => before + escaped(name.from))
+    out = out.replace(new RegExp('(\\.(?:[^\\s.,>+~{}]*\\\\:)?(?:\\\\!)?)' + literal(escaped(name.to)) + '(?![\\w-]|\\\\[^!])', 'g'), (_, before) => { here = true; return before + escaped(name.from) })
+    if (here && name.written && !name.variable) out = out.replaceAll(name.written, name.value!)
+    here = false
     if (name.variable && name.value !== undefined) {
-      out = out.replace(new RegExp('(?<![\\w-])' + literal(name.variable) + '\\s*:\\s*' + literal(name.value) + '\\s*;\\s*', 'g'), '')
+      out = out.replace(new RegExp('(?<![\\w-])' + literal(name.variable) + '\\s*:\\s*' + literal(name.written ?? name.value) + '\\s*;\\s*', 'g'), '')
       out = out.replace(new RegExp('var\\(' + literal(name.variable) + '\\)', 'g'), () => name.value!)
     }
   }
@@ -34,11 +37,16 @@ export function ruleBack(text: string, names: Named[]) {
 }
 const touches = (text: string, names: Named[]) => names.some(n => new RegExp(literal(escaped(n.from)) + '(?![\\w-])').test(text))
 
+/** Tailwind 3 writes a shadow a second time for a shadow-red-500 beside it, which a shadow that reads a variable can't be given: a
+ *  typed one with such a class keeps its value (server/class-steps.ts), so that line is used nowhere. It also joins two shadows without
+ *  a space. Both are read alike where a shadow was named; the shadow each element shows is compared as it is */
+const shadowsAlike = (text: string) => text.replace(/--tw-shadow-colored:[^;}\n]*;?\s*/g, '').replace(/,\s+/g, ',')
 /** What differs between a page before and after its values were named, in words for the log; undefined when nothing does */
 export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string | undefined {
   if (before.classes.length !== after.classes.length) return 'elements: ' + before.classes.length + ' | ' + after.classes.length
   for (const [i, list] of before.classes.entries()) { const a = classesBack(list, names), b = classesBack(after.classes[i], names); if (a !== b) return 'classes: ' + a + ' | ' + b }
-  const read = (rules: Rule[]) => rules.map(r => ({ at: r.at, text: ruleBack(r.text, names) })).filter(r => !/\{\s*\}$/.test(r.text)).map(r => ({ key: r.at + r.text, named: touches(r.text, names) }))
+  const alike = names.some(n => n.from.startsWith('shadow-[')) ? shadowsAlike : (text: string) => text
+  const read = (rules: Rule[]) => rules.map(r => ({ at: r.at, text: alike(ruleBack(r.text, names)) })).filter(r => !/\{\s*\}$/.test(r.text)).map(r => ({ key: r.at + r.text, named: touches(r.text, names) }))
   const was = read(before.rules), is = read(after.rules)
   // Tailwind sorts rules by name, so a renamed one may have moved. That is no change where nothing else on the element sets the same
   // thing, which the styles below show; that it is there, inside the same @media and with the same value, is asked here
@@ -54,12 +62,67 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   if (at < rest.length) return 'rule gone, changed or moved: ' + rest[at].key.slice(0, 300)
   if (before.styles.length !== after.styles.length) return 'styles: ' + before.styles.length + ' | ' + after.styles.length
   // The browser lists every variable on every element, the new names' own too. Those are left out only with the exact value
-  const own = new Set(names.flatMap(n => n.variable ? [n.variable + ': ' + n.value] : []))
-  const lines = (style: string) => style.split('\n').filter(line => !own.has(line))
+  const own = new Set(names.flatMap(n => n.variable ? [n.variable + ': ' + (n.written ?? n.value)] : []))
+  // Tailwind 4 keeps a line height in a variable too, as it wrote it: 6 times --spacing
+  const counted = new Map(names.flatMap(n => { const by = /^calc\(var\(--spacing\) \* ([\d.]+)\)$/.exec(n.written ?? '')?.[1]; return by ? [['calc(0.25rem * ' + by + ')', n.value!] as const] : [] }))
+  const lines = (style: string) => [...counted].reduce((text, [is, was]) => text.replaceAll(is, was), style).split('\n').filter(line => !own.has(line)).map(alike).filter(Boolean)
   for (const [i, style] of before.styles.entries()) if (style !== after.styles[i]) {
     const a = lines(style), b = lines(after.styles[i]), n = Math.max(a.length, b.length)
     for (let at = 0; at < n; at++) if (a[at] !== b[at]) return 'style of element ' + i + ': ' + a[at] + ' | ' + b[at]
   }
+}
+
+/** One look at a page before and after, and the elements that could be seen on it (drawnOn below), counted as readValues does */
+export type Look = { path: string; mode: string; width: number; before: string[]; after: string[]; drawn: number[] }
+/** Whether a class with these variants says anything at this look: hover: and the like never do, md: does on a wide page alone */
+const applies = (variants: string, look: Look) => variants.split(/:(?![^[]*\])/).filter(Boolean).every(v => v === 'dark' ? look.mode === 'Dark' : /^(?:sm|md|lg|xl)$/.test(v) ? look.width >= 1280 : /^max-(?:sm|md|lg|xl|2xl)$/.test(v) ? look.width < 640 : false)
+/** Where the new names could be seen. A page that draws nothing, a loader, an error or a sign-in screen looks the same whatever a name
+ *  does, so it was compared only if a renamed value shows on it. A name that was in the app already counts only where it is new */
+export function whereShown(looks: Look[], names: Named[]) {
+  const pages = new Set<string>(), shown = new Set<string>()
+  for (const look of looks) for (const at of look.drawn) {
+    const was = new Set((look.before[at] ?? '').split(/\s+/))
+    for (const cls of (look.after[at] ?? '').split(/\s+/)) {
+      const m = /^((?:.*:)?)(!?)(.+?)(!?)$/.exec(cls)
+      if (!m || was.has(cls) || !applies(m[1], look)) continue
+      const name = names.find(n => n.to === m[3] && was.has(m[1] + m[2] + n.from + m[4]))
+      if (name) { pages.add(look.path); shown.add(name.to) }
+    }
+  }
+  return { pages: [...pages], shown: [...shown], unseen: [...new Set(names.map(n => n.to))].filter(to => !shown.has(to)) }
+}
+/** The elements a person could see on the page, by their place in readValues's order, and the numbers in attr of those that carry it.
+ *  Not one that is hidden, off the page, or behind a cover over the whole screen, such as a loader. It runs in the browser too */
+export function drawnOn(attr: string): { drawn: number[]; marks: number[] } {
+  const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'TITLE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER'])
+  const drawn: number[] = [], marks = new Set<number>(), wide = innerWidth, high = innerHeight, page = Math.max(wide, document.documentElement.scrollWidth)
+  const clear = (color: string) => color === 'transparent' || /^rgba\(/.test(color) || /\/\s*[\d.]+%?\s*\)$/.test(color)
+  let cover: Element | null = document.elementFromPoint(wide / 2, high / 2)
+  for (; cover; cover = cover.parentElement) {
+    const style = getComputedStyle(cover), box = cover.getBoundingClientRect()
+    if (/^(?:fixed|absolute)$/.test(style.position) && box.left <= 0 && box.top <= 0 && box.right >= wide && box.bottom >= high && !clear(style.backgroundColor) && Number(style.opacity) === 1) break
+  }
+  const fixed = !!cover && getComputedStyle(cover).position === 'fixed'
+  const seen = (el: Element) => {
+    const box = el.getBoundingClientRect()
+    if (!box.width && !box.height || box.width <= 1 && box.height <= 1) return false
+    if (box.right + scrollX <= 0 || box.bottom + scrollY <= 0 || box.left >= page) return false
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false
+    if (!cover || cover.contains(el) || el.contains(cover)) return true
+    const x = box.left + box.width / 2, y = box.top + box.height / 2
+    if (x < 0 || y < 0 || x >= wide || y >= high) return !fixed
+    const top = document.elementFromPoint(x, y)
+    return !top || !cover.contains(top)
+  }
+  let at = 0
+  const walk = (el: Element) => {
+    if (skip.has(el.tagName.toUpperCase())) return
+    const i = at++
+    if (seen(el)) { drawn.push(i); if (attr && el.hasAttribute(attr)) marks.add(Number(el.getAttribute(attr))) }
+    for (const child of [...(el.shadowRoot?.children ?? []), ...el.children]) walk(child)
+  }
+  walk(document.documentElement)
+  return { drawn, marks: [...marks].sort((a, b) => a - b) }
 }
 
 /** Reads a page for valuesDiffer. It runs in the browser, so it uses nothing from this file */

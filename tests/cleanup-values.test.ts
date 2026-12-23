@@ -28,7 +28,7 @@ const now = (id: string) => proposalsOf(repo).find(p => p.id === id)!, valuesOf 
 
 test('the change holds its colors alone until the check, and can’t be applied while it is asked for', { skip: process.platform !== 'darwin' }, () => {
   const { id } = draft()
-  assert.deepEqual(valuesOf(id), { names: [{ kind: 'text', name: 'text-2xs', value: '11px', places: 3 }], left: 1, state: 'ask', runs: 'npm run build and npm run dev' })
+  assert.deepEqual(valuesOf(id), { names: [{ kind: 'text', id: 'text.2xs', name: 'text-2xs', value: '11px', places: 3 }], left: 1, state: 'ask', runs: 'npm run build and npm run dev' })
   assert.ok(!JSON.stringify(now(id).changes).includes('text-2xs'))
   assert.throws(() => decideProposal(repo, id, 'apply'), /hasn’t been checked in your app yet/)
   assert.match(reportOf(repo, now(id))!, /I can give 2 of them a name: a color and a text size\. The one you repeat most is/)
@@ -53,9 +53,11 @@ test('the proof is for the changes it was made with: an edit after it ends it, a
   updateProposal(repo, id, p => ({ ...p, changes: p.changes.map(c => c.kind === 'token' && c.value ? { ...c, value: { ...c.value, description: 'Edited' } } : c) }))
   assert.equal(valuesOf(id)!.state, 'edited')
   assert.equal(valuesOf(id)!.proof, undefined)
+  assert.throws(() => decideProposal(repo, id, 'apply'), /was edited, so Declar needs to check it again/)
   // A proof nobody made from the changes is worth nothing
   updateProposal(repo, id, p => ({ ...p, origin: done }))
   assert.equal(valuesOf(id)!.state, 'edited')
+  decideProposal(repo, id, 'reject')
 })
 
 test('an app whose stylesheet only starts Tailwind gets its names there; with two that start it, none', { skip: process.platform !== 'darwin' }, async () => {
@@ -71,4 +73,13 @@ test('an app whose stylesheet only starts Tailwind gets its names there; with tw
   const start = '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n'
   assert.deepEqual(app('bolt', { 'src/index.css': start, 'src/main.tsx': "import './index.css'\n" }), ['text-2xs'])
   assert.equal(app('two', { 'src/index.css': start, 'src/main.tsx': "import './index.css'\nimport './admin.css'\n", 'src/admin.css': start }), undefined)
+})
+
+test('with no colors to name the change waits for the check, and Not now says nothing is named', { skip: process.platform !== 'darwin' }, async () => {
+  const { answerValues } = await import('../server/value-turn.ts')
+  const { id } = makeColorTokens(repo, { clean: true, names: [], questions: [], title: 'Clean up shop' }, 'Declar'), said = await answerValues(repo, id, 'later', new AbortController().signal, () => undefined)
+  assert.equal(said.text, 'Nothing is named yet. That needs a check in your app first.'); assert.equal(said.next![0].label, 'Check my app')
+  assert.equal(valuesOf(id)!.state, 'ask'); assert.throws(() => decideProposal(repo, id, 'apply'), /hasn’t been checked/)
+  assert.throws(() => makeColorTokens(repo, { clean: true, names: [], questions: [] }, 'Declar', ['make_cleanup']), /Name at least one color/)
+  decideProposal(repo, id, 'reject')
 })

@@ -10,6 +10,8 @@ export const partOf = (proposal?: Pick<Proposal, 'origin'>) => proposal?.origin?
 /** A cleanup's typed values wait for the same OK as a component does (value-turn.ts) */
 export const valuesOf = (proposal?: Pick<Proposal, 'origin'>): TypedValues | undefined => proposal?.origin?.kind === 'color-roles' ? proposal.origin.values : undefined
 export const valuesAsk = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && valuesOf(proposal)?.state === 'ask' && proposal.origin?.kind === 'color-roles' && !proposal.origin.questions.length
+/** Checked, then edited: it can't be applied before it is checked again (sc-clean-change-edited) */
+export const valuesEdited = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && valuesOf(proposal)?.state === 'edited'
 export type PartAnswer = 'same' | 'separate' | 'check' | /** and don't ask again for this project */ 'always' | 'later' | /** Opens a cleanup whose values need the check first */ 'review'
 export const partAnswers: Record<PartAnswer, string> = { same: 'Same thing', separate: 'Keep separate', check: 'Run them', always: 'Run them', later: 'Not now', review: 'Review the cleanup' }
 /** A next step that answers a component cleanup's change: part-same:<id>, part-separate:<id>, part-check:<id> */

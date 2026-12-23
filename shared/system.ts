@@ -319,8 +319,9 @@ export function keepAliases(system: System, changes: Change[]): Change[] {
   })
 }
 
-export function makeProposal(draftInput: unknown, system: System, base: string, author: string): Proposal {
-  const parsed = proposalInput.parse(draftInput)
+/** waits: a cleanup with no colors to name holds nothing until its check, which writes its names in; it can't be applied before */
+export function makeProposal(draftInput: unknown, system: System, base: string, author: string, waits = false): Proposal {
+  const parsed = (waits ? proposalInput.extend({ changes: z.array(changeSchema).max(3000) }) : proposalInput).parse(draftInput)
   const draft = { ...parsed, changes: keepAliases(system, parsed.changes) }
   applyChanges(system, draft.changes)
   return {

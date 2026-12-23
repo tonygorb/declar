@@ -32,7 +32,8 @@ const own = { name: 'small-tailwind', enforce: 'pre', transform(css, id) {
 } }
 export default { plugins: [own], esbuild: { jsx: 'automatic' } }
 `
-function app(name, wrong = false) {
+/** shows: 'blank' draws nothing, 'loader' covers the screen: a page that looks the same because nobody sees the change isn't compared */
+function app(name, wrong = false, shows = '') {
   const path = join(home, 'Projects', name)
   const line = (cls, text) => '  <p className="' + cls + '">' + text + '</p>\n'
   const files = {
@@ -40,7 +41,8 @@ function app(name, wrong = false) {
     '.gitignore': 'node_modules\ndist\n', 'components.json': JSON.stringify({ tailwind: { css: 'src/globals.css' } }),
     'index.html': '<!doctype html><title>App</title><div id="root"></div><script type="module" src="/src/main.tsx"></script>\n', 'vite.config.js': plugin(wrong),
     'src/globals.css': '@import "tailwindcss";\n:root {\n  --background: #ffffff;\n  --foreground: #0a0a0a;\n}\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n}\nbody { background: var(--background); color: var(--foreground); }\n',
-    'src/main.tsx': 'import { createRoot } from "react-dom/client"\nimport "./globals.css"\ncreateRoot(document.getElementById("root")!).render(<main>\n'
+    'src/main.tsx': 'import { createRoot } from "react-dom/client"\nimport "./globals.css"\ncreateRoot(document.getElementById("root")!).render(' + (shows === 'blank' ? 'location.hash !== "#never" ? null : ' : '') + '<main>\n'
+      + (shows === 'loader' ? '  <div style={{ position: "fixed", inset: 0, background: "white" }}>Loading</div>\n' : '')
       + ['Made with', 'Shared', 'Saved'].map(t => line('text-[11px] bg-[#9BDF26]', t)).join('') + line('text-[11px]', 'Draft') + ['One', 'Two', 'Three'].map(t => line('text-[10px]', t)).join('') + line('text-[13px]', 'Once') + '</main>)\n'
   }
   for (const [file, text] of Object.entries(files)) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), text) }
@@ -67,9 +69,9 @@ const flat = text => text.replace(/\s+/g, ' ').trim()
 
 let shot
 try {
-  for (const [name, width, wrong] of [['wide', 1440, false], ['phone', 390, false], ['wrong', 1440, true]]) {
+  for (const [name, width, wrong, shows] of [['wide', 1440, false], ['phone', 390, false], ['wrong', 1440, true], ['blank', 1440, false, 'blank'], ['loader', 1440, false, 'loader'], ['blankwrong', 1440, true, 'blank']]) {
     const at = what => what + ' (' + name + ')'
-    const url = await serve(), path = app(name, wrong), read = file => readFileSync(join(path, file), 'utf8'), kept = ['src/globals.css', 'src/main.tsx'], before = kept.map(read)
+    const url = await serve(), path = app(name, wrong, shows), read = file => readFileSync(join(path, file), 'utf8'), kept = ['src/globals.css', 'src/main.tsx'], before = kept.map(read)
     const id = (await post(url, '/api/workspace/open', { path })).repo.id, run = await post(url, '/api/workspace/' + id + '/import-start', {})
     for (let i = 0; i < 100 && !(await get(url, '/api/workspace/' + id + '/import')).run?.proposal; i++) await new Promise(done => setTimeout(done, 200))
     const imported = (await get(url, '/api/workspace/' + id + '/import')).run
@@ -109,8 +111,10 @@ try {
     for (let i = 0; i < 600 && !['done', 'failed'].includes((await change()).origin.values.state); i++) await new Promise(done => setTimeout(done, 500))
     await page.waitForTimeout(2500)
     const why = () => execFileSync('sh', ['-c', 'cat "$0"/data-*/workspaces/*/parts.json 2>/dev/null || true', temp], { encoding: 'utf8' }).slice(-900)
-    if (wrong) {
-      // The names come out as another size: refused, and the colors stay (sc-clean-change-colors)
+    // The page looks the same because none of the names can be seen on it: opened, never compared
+    if (shows && !wrong) expect(why().includes('none of them showed on a page I could open'), at('refused for another reason: ' + why()))
+    if (wrong || shows) {
+      // The names come out as another size, or nobody can see them: refused, and the colors stay (sc-clean-change-colors)
       expect((await last())?.text === 'I couldn’t check your app, so I named only the colors.' && (await last()).next?.[0]?.label === 'Check again', at('sc-clean-change-colors: ' + JSON.stringify(await last())))
       await picture('failed')
       body = flat(await page.locator('body').innerText())

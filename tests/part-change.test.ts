@@ -134,9 +134,9 @@ test('a rejected component isn’t offered again', () => {
 })
 test('a kind of app the check isn’t proven on is told so before anything is drafted or built', async () => {
   const said = 'I can only clean up components in apps made with Next.js, Vite, or Create React App for now. Nothing was changed.'
-  const set = (path: string, dev: string, packages = {}) => writeFileSync(join(path, 'package.json'), JSON.stringify({ scripts: { [dev.startsWith('react-scripts') ? 'start' : 'dev']: dev, build: 'vite build' }, dependencies: { react: '19.0.0', ...packages } }))
+  const set = (path: string, dev: string, packages = {}) => writeFileSync(join(path, 'package.json'), JSON.stringify({ scripts: { [/^(react-scripts|craco) /.test(dev) ? 'start' : 'dev']: dev, build: 'vite build' }, dependencies: { react: '19.0.0', ...packages } }))
   const { repo, path } = app(), id = group(repo, 'p').id, ask = { title: 'Error message', name: 'ErrorMessage', purpose: 'Says what went wrong', looks: [{ id }] }
-  const off: [string, object?][] = [['astro dev'], ['react-router dev', { vite: '7' }], ['remix vite:dev', { vite: '7' }], ['webpack serve'], ['node server.js']]
+  const off: [string, object?][] = [['astro dev'], ['react-router dev', { vite: '7' }], ['remix vite:dev', { vite: '7' }], ['webpack serve'], ['node server.js'], ['craco start', { 'react-scripts': '5' }]]
   for (const [dev, packages] of off) {
     set(path, dev, packages)
     assert.deepEqual(partsForAgent(repo), { groups: [], say: said }, dev)
@@ -188,7 +188,6 @@ test('a dev script that is only next runs as next dev', { skip: !canBox() }, () 
   for (const dev of ['next', 'next --turbo', 'next dev']) assert.match(runs(dev)!, /run build and \w+ run dev$/, dev)
   for (const dev of ['next start', 'next build', 'next && node seed.js']) assert.equal(runs(dev), undefined, dev)
 })
-
 
 test('a page opens at the address its router gives it: after a # in a hash router, and under Vite’s base', async () => {
   const { readParts } = await import('../server/parts.ts')

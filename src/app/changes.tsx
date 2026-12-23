@@ -7,7 +7,7 @@ import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, systemAt, type Row, type Stage } from '../../shared/changes.ts'
 import { linesTouched, type Change, type Proposal, type Token } from '../../shared/system.ts'
-import { blocksOf, holdsExact, listed, utility, type ColorRoles } from '../../shared/color-roles.ts'
+import { blocksOf, holdsExact, configPlaces, editedLine, listed, typedKinds, utility, type ColorRoles, type TypedKind, type TypedName } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import type { System } from '../../shared/system.ts'
@@ -18,7 +18,7 @@ import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, writesNote, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
-import { partOf, placesLine, runsLine, valuesAsk, valuesOf } from './part-words.ts'
+import { partOf, placesLine, runsLine, valuesAsk, valuesEdited, valuesOf } from './part-words.ts'
 import { href } from './route.ts'
 import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
 import { ModePick, copy } from './areas-parts.tsx'
@@ -293,7 +293,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const held = useMemo(() => { try { return workspace && systemAt(workspace.system, workspace.proposals, proposal, true) } catch { return workspace?.system } }, [workspace, proposal])
   const colors = held ? Object.values(held.tokens).filter(t => t.type === 'color').length + (applied ? 0 : o.roles.length) : undefined
   // D124 Clean up (sc-clean-change), colors only
-  const clean = !!o.clean, values = o.values, asks = valuesAsk(proposal), named = values && (values.state === 'done' || values.state === 'edited' || values.state === 'ask') ? values.names : [], inside = values?.state === 'done' || values?.state === 'edited' ? values.names.length : 0, fresh = o.roles.filter(r => !r.had).length + inside
+  const clean = !!o.clean, values = o.values, asks = valuesAsk(proposal), named = values && (values.state === 'done' || values.state === 'edited' || values.state === 'ask') ? values.names : [], inside = values?.state === 'done' || values?.state === 'edited' ? values.names.filter(v => !v.own).length : 0, fresh = o.roles.filter(r => !r.had).length + inside
   const others = files
   const sysLine = clean ? [version ? 'version ' + version : '', fresh ? plural(fresh, inside ? 'value' : 'color') + ' added' : ''].filter(Boolean).join(' · ') : [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
   const shown = clean ? others[0] : undefined
@@ -310,8 +310,8 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
     {!agent && <p className="cwhy"><Prose text={proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')} system={workspace?.system} /></p>}
     {o.roles.length > 0 && <><h2 className="ovs">{clean ? 'Colors' : 'New tokens'}<small>{o.roles.length}</small></h2>
       <Few few={named.length > 0} rows={(clean ? [...o.roles].sort((a, b) => readBy(b) - readBy(a)) : o.roles).map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{clean ? plural(readBy(r), 'place') : plural(readBy(r), 'class', 'classes')}</small></div>)} /></>}
-    {(['text'] as const).map(kind => ({ kind, of: named.filter(v => v.kind === kind) })).filter(k => k.of.length).map(({ kind, of }) => <div key={kind}><h2 className="ovs">{kindTitle[kind]}<small>{of.length}</small></h2>
-      <Few few rows={of.map(v => <div key={v.name}><span className="nm"><span className="mk1" style={{ fontSize: v.value }}>Aa</span><b>{v.name}</b></span><small>{v.value}</small><small className="u">{plural(v.places, 'place')}</small></div>)} /></div>)}
+    {typedKinds.map(kind => ({ kind, of: named.filter(v => v.kind === kind) })).filter(k => k.of.length).map(({ kind, of }) => <div key={kind}><h2 className="ovs">{kindTitle[kind]}<small>{of.length}</small></h2>
+      <Few few rows={of.map(v => <div key={v.name}><span className="nm"><Sample {...v} /><b>{v.name}</b></span><small>{v.value}{v.own === 'tailwind' && ' · Tailwind’s own name'}</small><small className="u">{plural(v.places, 'place')}</small></div>)} /></div>)}
     {/* Every color that changes on screen, before and after: the swatch and class it was, then the token it reads (coordinator, 22 Dec) */}
     {(o.merged?.length ?? 0) > 0 && <><h2 className="ovs">Colors that change<small>{o.merged!.length}</small></h2>
       <div className="sl mg">{o.merged!.map(m => <div key={m.value}><span className="nm">{m.css && sw(m.css)}<b>{m.value}</b></span><small className="to" title={m.value + ' → ' + m.into}><Icon name="arrow-right" size={14} />{m.intoCss && sw(m.intoCss)}{m.into}</small><small className="u">{plural(m.classes, 'class', 'classes')}</small></div>)}</div></>}
@@ -320,7 +320,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
         : <div className="sl">{kept.map(k => <div key={k}><span className="nm"><b>{k}</b></span><small>stays a class</small><small className="u" /></div>)}</div>}</>}
     {o.stay.some(s => !kept.includes(s)) && <><h2 className="ovs">Stay classes<small>{o.stay.filter(s => !kept.includes(s)).length}</small></h2>
       <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place.</p></>}
-    {named.length > 0 ? (o.left ?? 0) + values!.left > 0 && <div className="cnote on"><p>{plural((o.left ?? 0) + values!.left, 'other value')} typed in your code {(o.left ?? 0) + values!.left === 1 ? 'was' : 'were'} left as {(o.left ?? 0) + values!.left === 1 ? 'it is' : 'they are'}.</p></div>
+    {named.length > 0 ? (o.left ?? 0) + values!.left > 0 && <div className="cnote on"><p>{plural((o.left ?? 0) + values!.left, 'other value')} typed in your code {(o.left ?? 0) + values!.left === 1 ? 'was' : 'were'} left as {(o.left ?? 0) + values!.left === 1 ? 'it is' : 'they are'}.{growsLine(values!.grows ?? [])}</p></div>
       : !!o.left && <div className="cnote"><p>{plural(o.left, 'other color')} typed in your code {o.left === 1 ? 'was' : 'were'} left as {o.left === 1 ? 'it is' : 'they are'}.</p></div>}
     {values?.state === 'done' && values.proof && <><h2 className="ovs">What was checked</h2>
       <div className="prt"><div className="pfl">{[...(values.proof.built ? [['check', 'Your app builds', 'with its own build command', 'Yes']] : []), ['check', 'Looks the same', plural(values.proof.pages, 'page') + ', before and after', values.proof.same + ' of ' + values.proof.pages], ['eye-slash', 'Not checked', (values.proof.built ? '' : 'its build, ') + 'hover, and pages I didn’t open', '']].map(([icon, name, what, result]) =>
@@ -330,13 +330,16 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
       // Its tokens are the rows above, so the system file's row doesn't open
       { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: fresh ? '+' + plural(fresh, 'token') : '' },
       ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: listed(blocksOf(o, editsOf(sheet))), unit: '+' + plural(lines, 'line'), code: [sheet] }] : []),
-      ...(config ? [{ key: config.id, icon: 'file-code', name: config.id, what: listed([...(/\bcolors\b/.test(editsOf(config).map(e => e.after).join('\n')) ? ['theme.extend.colors'] : []), ...(named.length ? ['theme.extend.fontSize'] : [])]), unit: '+' + plural(Math.max(1, lineCounts([config])[0] - lineCounts([config])[1]), 'line'), code: [config] }] : []),
+      ...(config ? [{ key: config.id, icon: 'file-code', name: config.id, what: listed([...(/\bcolors\b/.test(editsOf(config).map(e => e.after).join('\n')) ? ['theme.extend.colors'] : []), ...configPlaces(named)]), unit: '+' + plural(Math.max(1, lineCounts([config])[0] - lineCounts([config])[1]), 'line'), code: [config] }] : []),
       ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: clean ? 'classes read the tokens' : swapped, unit: clean ? '+' + lineCounts(others)[0] + ' −' + lineCounts(others)[1] : plural(classes, 'class', 'classes'), code: others }] : [])]} />
     {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCount(edits)[0]}</i> <i className="m">−{lineCount(edits)[1]}</i></span></div>
       {diffRows(edits, shown.id)}</div>}</>}
   </div>
 }
-const kindTitle = { text: 'Text sizes' } as const
+const kindTitle = { text: 'Text sizes', leading: 'Line height and letter spacing', space: 'Spacing', corner: 'Corners', shadow: 'Shadows', line: 'Borders' }
+const Sample = ({ kind, value }: TypedName) => <span className="mk1" style={kind === 'text' ? { fontSize: value } : undefined}>{kind === 'text' ? 'Aa' : <i style={kind === 'corner' ? { width: 16, height: 16, borderRadius: value, background: 'var(--ink-3)' } : kind === 'shadow' ? { width: 14, height: 14, borderRadius: 3, background: 'var(--object)', boxShadow: value } : kind === 'line' ? { width: 18, height: value, background: 'var(--ink)' } : { width: `min(${value}, 20px)`, height: 8, background: 'var(--ink-3)' }} />}</span>
+/** "Corners and spacing are among them, because …": the kinds that stay typed in an app whose sizes grow with the screen */
+const growsLine = (kinds: TypedKind[]) => { const all = [...kinds].filter(kind => kind !== 'leading').sort((a, b) => Number(a === 'space') - Number(b === 'space')).map(kind => kindTitle[kind].toLowerCase()).join(' and '); return all && ' ' + all[0].toUpperCase() + all.slice(1) + ' are among them, because your app’s sizes grow on wide screens and these don’t.' }
 /** A section's rows (sc-clean-change): up to four in full, and from five the three used most, with the rest one press away */
 function Few({ rows, few }: { rows: ReactNode[]; few: boolean }) {
   const [all, setAll] = useState(false), long = few && rows.length > 4
@@ -470,7 +473,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? !own && ((workspace.initialized ? wroteNote : writesNote)(proposal)) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={valuesEdited(proposal) && !stale ? editedLine('Declar') : !undone && !stale ? !own && ((workspace.initialized ? wroteNote : writesNote)(proposal)) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
