@@ -29,10 +29,10 @@ function NowAfter({ repo, part, applied, undone }: { repo: string; part: PartOri
   const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
   const shots = part.proof?.pictures ?? [], names = looksOf(part)
   const says = part.places.map(p => p.says.trim()).find(s => s && !s.includes('{')) ?? part.title
-  const side = (key: 'before' | 'after') => shots.length ? shots.map(shot => <img key={shot.look} src={picture(repo, shot[key])} alt={(names.length ? shot.look + ', ' : '') + (key === 'before' ? l1 : l2)} />) : <Words>{says}</Words>
+  const side = (key: 'before' | 'after') => shots.length ? shots.map(shot => <img key={shot.look} src={picture(repo, shot[key])} srcSet={picture(repo, shot[key]) + ' 2x'} alt={(names.length ? shot.look + ', ' : '') + (key === 'before' ? l1 : l2)} />) : <Words>{says}</Words>
   return <Stage halves={[
     { title: l1, sub: part.places.length + ' copies', foot: 'Written out in ' + plural(partFiles(part.places).length, 'file'), shows: side('before') },
-    { title: l2, sub: '<' + part.name + '>', foot: 'One component', shows: side('after') }]} />
+    { title: l2, sub: part.name, foot: 'One component', shows: side('after') }]} />
 }
 
 // ---------- Rows
@@ -80,7 +80,7 @@ function PartPage({ actions, ...page }: { actions: PartActions } & Omit<Componen
   const body = <div className={cx('prt', asks && 'asks')}>
     {part.question ? <>
       <div className="blk"><h2 className="s">{partQuestion}</h2>
-        <Stage halves={kindTiles(part).map(kind => ({ title: kind.what, sub: plural(kind.places, 'place'), foot: kind.does, shows: kind.picture ? <img src={picture(repo, kind.picture.before)} alt={kind.what} /> : <Words>{kind.says}</Words> }))} /></div>
+        <Stage halves={kindTiles(part).map(kind => ({ title: kind.what, sub: plural(kind.places, 'place'), foot: kind.does, shows: kind.picture ? <img src={picture(repo, kind.picture.before)} srcSet={picture(repo, kind.picture.before) + ' 2x'} alt={kind.what} /> : <Words>{kind.says}</Words> }))} /></div>
       {why(partExplains)}{where}</>
     : <>
       {unchecked && <div className="blk"><h2 className="s">Not checked in your app yet</h2>{partRuns(proposal) && <Words>{runsLine(partRuns(proposal)!)}</Words>}</div>}
@@ -93,7 +93,7 @@ function PartPage({ actions, ...page }: { actions: PartActions } & Omit<Componen
     before: proposal.status === 'pending' && !asks ? placesLine(part) : undefined,
     after: asks ? '1 question' : applied && !proposal.published ? 'not published yet' : undefined,
     acts: asks ? <><button className="d-btn" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'same')}>{partAnswers.same}</button><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'separate')}>{partAnswers.separate}</button></>
-      : unchecked ? <><button className="d-btn quiet" disabled={actions.busy} onClick={() => void page.onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'check', 'Check it in a copy')}>Check it in a copy</button></>
+      : unchecked ? <><button className="d-btn quiet" disabled={actions.busy} onClick={() => void page.onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'check', runLabel(proposal))}>{runLabel(proposal)}</button></>
       : undone && !proposal.published ? null : undefined,
     noApply: unchecked }} />
 }
@@ -107,8 +107,9 @@ export const PartAsk = ({ proposal, actions, still }: { proposal: Proposal; acti
   <div className="d-ans"><p className="q">{still ? 'Still open: ' : ''}{partQuestion}</p></div>
   <div className="d-next"><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'separate')}>{partAnswers.separate}</button><button className="d-btn on-window" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'same')}>{partAnswers.same}</button></div></>
 /** Before Declar runs the app (D031): the card of sc-adopt-permission, with this check's words */
+const runLabel = (proposal: Proposal) => { const runs = partRuns(proposal); return !runs ? 'Check it again' : runs.includes(' and ') ? 'Run them' : 'Run it' }
 export function PartRun({ proposal, actions }: { proposal: Proposal; actions: PartActions }) {
-  const [remember, setRemember] = useState(false), runs = partRuns(proposal)!, label = runs.includes(' and ') ? 'Run them' : 'Run it'
+  const [remember, setRemember] = useState(false), runs = partRuns(proposal)!, label = runLabel(proposal)
   return <div className="qcard">
     <span className="cnt">Before I run your app</span>
     <span className="q">{runsLine(runs)}</span>

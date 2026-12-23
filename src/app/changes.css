@@ -97,7 +97,8 @@ a.li { color: inherit; text-decoration: none; }
 .phone .d-ph ~ .body:has(> .prt) { padding-top: var(--space-6); }
 .phone .prt .cmp .cl { display: grid; gap: var(--space-0-5); } .phone .prt .cmp .cc { padding: var(--space-3); }
 .phone .prt .pfw > .pf { display: flex; min-height: 40px; padding-block: var(--space-2); }
-.phone .prt .pfw > .pf small { flex: none; white-space: nowrap; }
+.phone .prt .pfw > .pf.tap small { flex: none; white-space: nowrap; } .phone .prt .pfw > .pf.tap .cvb { margin-left: auto; }
+.phone .prt .pfw > .pf:not(.tap) > b { flex: none; } .phone .prt .pfw > .pf:not(.tap) > small { flex: 1; overflow: visible; }
 /* The two answers share a phone's bar equally (sc-phone-clean-group-ask) */
 .phone:has(.prt.asks) .d-cbar { grid-template-columns: 1fr 1fr; }
 /* A message sits above a phone's bar, never over Revert and Publish (sc-phone-clean-group-applied) */

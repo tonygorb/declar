@@ -66,20 +66,23 @@ const about = (o: PartOrigin) => 'your ' + o.title.charAt(0).toLowerCase() + o.t
 type Said = { text: string; next?: Next }
 
 /** After the agent's turn: Declar's own words for the change it drafted, and the check when nothing is left to ask */
-export async function followPart(repo: Repo, id: string, signal: AbortSignal, step: (text: string) => void, first = true, ok = false): Promise<Said> {
+export async function followPart(repo: Repo, id: string, signal: AbortSignal, step: (text: string, done?: boolean) => void, turn: 'first' | 'next' | 'answer' = 'first', ok = false): Promise<Said> {
   const origin = partOf(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
   if (!origin) return { text: 'This change is gone. Ask for the next part to go on.', next: [nextPart] }
   const groups = openParts(repo).groups.length + 1
-  const intro = !first ? '' : (groups > 1 ? count(groups, 'group') + ' of parts are written out more than once in your code. We’ll take them one at a time.\n\nFirst, ' : 'One group is written out more than once in your code: ') + about(origin)
+  const intro = turn === 'answer' ? '' : turn === 'next' ? 'Next, ' + about(origin) : (groups > 1 ? count(groups, 'group') + ' of parts are written out more than once in your code. We’ll take them one at a time.\n\nFirst, ' : 'One group is written out more than once in your code: ') + about(origin)
   if (origin.question) {
     const kinds = origin.question.kinds
-    return { text: (intro ? intro + ' ' : '') + kinds.map(k => count(k.places, 'place') + ': ' + k.what + ', ' + k.does.charAt(0).toLowerCase() + k.does.slice(1).replace(/\.$/, '')).join('. ') + '.\n\nAre these the same thing?',
+    const named = kinds.map(k => k.what + ' (' + count(k.places, 'place') + ')'), many = ['two', 'three', 'four', 'five'][kinds.length - 2] ?? kinds.length
+    return { text: (intro ? intro + ' ' : '') + 'They look the same, but they may be ' + many + ' things: ' + named.slice(0, -1).join(', ') + ' and ' + named.at(-1) + '.\n\nAre these the same thing?',
       next: [{ icon: 'copy', label: 'Keep separate', action: 'part-separate:' + id }, { icon: 'check', label: 'Same thing', action: 'part-same:' + id }] }
   }
   if (origin.proof) return { text: 'It’s checked and waits for your review.', next: [{ icon: 'eye', label: 'Review change', action: 'review:' + id }] }
   const runs = ok || trusted(repo) ? undefined : commandsFor(repo, origin.ask)
   // The conversation asks, with the card that names what runs
   if (runs) { updateProposal(repo, id, item => ({ ...item, origin: { ...partOf(item)!, runs } })); return { text: intro || 'I’ll make them one component.' } }
+  // Allowed on import, not here: the first step names what runs
+  if (!ok && !keptParts(repo).told) { const what = commandsFor(repo, origin.ask); if (what) step('Runs ' + what + ' in a temporary copy', true) }
   try {
     const { made, proof } = await proveInApp(repo, origin.ask, signal, step)
     updateProposal(repo, id, item => {
@@ -88,19 +91,19 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
       return { ...item, changes: made.changes, origin: { ...o, proof } }
     })
     const unseen = proof.places - proof.seen.length
-    return { text: intro + (intro ? '\n\n' : '') + 'Drafted it: one component, in a change for you to review. ' + (unseen ? count(unseen, 'place') + ' of the ' + proof.places + ' didn’t show on a page I could open, so I haven’t compared how ' + (unseen === 1 ? 'it looks' : 'they look') + '; the change names ' + (unseen === 1 ? 'it' : 'them') + '. ' : '') + 'Nothing changes until you apply it.' }
+    return { text: intro + (intro ? '\n\n' : '') + 'Drafted it: one component, in a change for you to review. ' + (unseen ? unseen + ' of the ' + proof.places + ' places didn’t show on a page I could open, so I haven’t compared how ' + (unseen === 1 ? 'it looks' : 'they look') + '. ' : '') + 'Nothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) return { text: 'Stopped before the check was done. Nothing was changed.', next: check(id, 'Check it again') }
     dropProposal(repo, id)
-    const why = (error as Error).message, app = /couldn’t run your app/.test(why)
+    const why = (error as Error).message, app = /couldn’t run your app|with or without this change/.test(why)
     // When the app doesn't open, no part of it can be checked; any other reason is about this part, which isn't offered again
     if (!app && error instanceof Unproven) keepParts(repo, kept => ({ ...kept, left: [...new Set([...kept.left, ...origin.ask.looks.map(l => l.id)])] }))
     const reason = error instanceof Unproven ? why : 'the check didn’t finish: ' + why.replace(/\.$/, '')
-    return { text: intro + (intro ? '\n\n' : '') + 'I left these as they are, because ' + reason + (app && settings(repo) ? ' without its own settings, and I don’t use those' : '') + '. Nothing was changed.', ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
+    return { text: intro + (intro ? '\n\n' : '') + 'I left these as they are, because ' + reason + (/couldn’t run/.test(why) && settings(repo) ? ' without its own settings, and I don’t use those' : '') + '. Nothing was changed.', ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
   }
 }
 /** The person's answer, or their OK to open the app */
-export async function answerPart(repo: Repo, id: string, answer: 'same' | 'separate' | 'check' | 'always' | 'later', signal: AbortSignal, step: (text: string) => void): Promise<Said> {
+export async function answerPart(repo: Repo, id: string, answer: 'same' | 'separate' | 'check' | 'always' | 'later', signal: AbortSignal, step: (text: string, done?: boolean) => void): Promise<Said> {
   const origin = partOf(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
   if (!origin) throw new Error('This change was already reviewed or removed.')
   if (answer === 'separate') return separate(repo, id, origin)
@@ -114,7 +117,7 @@ export async function answerPart(repo: Repo, id: string, answer: 'same' | 'separ
   const ok = answer === 'check' || answer === 'always'
   if (answer === 'always') keepParts(repo, kept => ({ ...kept, told: true }))
   if (origin.runs && ok) updateProposal(repo, id, item => { const { runs: _, ...o } = partOf(item)!; return { ...item, origin: o } })
-  return followPart(repo, id, signal, step, false, ok)
+  return followPart(repo, id, signal, step, 'answer', ok)
 }
 function separate(repo: Repo, id: string, origin: PartOrigin): Said {
   keepParts(repo, kept => ({ ...kept, separate: [...new Set([...kept.separate, ...origin.ask.looks.map(l => l.id)])] }))

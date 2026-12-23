@@ -18,7 +18,7 @@ import { dataPath, gitSync } from './store.ts'
 
 /** Why nothing was drafted, as the design words it (D146) */
 export class Unproven extends Error {}
-export type Step = (text: string) => void
+export type Step = (text: string, /** It ended: what is kept in the conversation */ done?: boolean) => void
 
 const secret = /(^|\/)(\.env(\.[\w.-]+)?|[\w.-]+\.env|\.dev\.vars(\.[\w.-]+)?|secrets?(\.[\w-]+)*\.(json|ya?ml|toml)|[\w.-]+\.tfvars|\.pypirc|\.git-credentials|[\w.-]*firebase-adminsdk[\w.-]*\.json|\.npmrc|\.netrc|[\w.-]+\.(pem|key|p12|pfx|keystore)|service-?account[\w.-]*\.json|credentials(\.json)?)$/i
 const example = /\.(example|sample|template)$/i
@@ -80,6 +80,10 @@ type Shot = { path: string; final: string; mode: string; width: number; dom: str
 const widths = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]
 const most = 6
 
+/** The copy gets another port each time it starts, and some dev servers write their full address into rules and markup. Only that
+ *  address, up to its port, reads the same; what comes after it and every other address still count */
+export const withoutPort = (text: string, base: string) => text.replace(new RegExp('https?://(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):' + new URL(base).port + '(?!\\d)', 'g'), 'http://app')
+
 /** One page as it is: its markup in a form that two runs share, its rules, its picture */
 async function look(context: any, base: string, path: string, mode: string, size: { width: number; height: number }, file: string, attr: string): Promise<Shot | undefined> {
   const page = await context.newPage()
@@ -123,11 +127,20 @@ async function look(context: any, base: string, path: string, mode: string, size
       return { dom: form(document.documentElement), css, marks: [...new Set(marks)].sort((a, b) => a - b), title: document.title, dressed: [...new Set(dressed)] }
     }, attr)
     const at = new URL(page.url())
-    return { path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read }
+    return { path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read, dom: withoutPort(read.dom, base), css: read.css.map(rule => withoutPort(rule, base)) }
   } catch { return undefined } finally { await page.close().catch(() => undefined) }
 }
 /** Every rule that was there still is, in the same order. More may have come: Tailwind reads the new file's words too */
 function holds(before: string[], after: string[]) { let i = 0; for (const rule of after) if (i < before.length && rule === before[i]) i++; return i === before.length }
+/** What two looks at one page differ in, for the log: the first bit of markup or the first rule that isn't the same */
+function differs(a: Shot, c?: Shot) {
+  if (!c) return 'did not open'
+  if (a.final !== c.final) return 'address: ' + a.final + ' | ' + c.final
+  if (a.dom !== c.dom) { let i = 0; while (a.dom[i] === c.dom[i]) i++; const from = Math.max(0, i - 80); return 'markup: ' + a.dom.slice(from, i + 160) + ' | ' + c.dom.slice(from, i + 160) }
+  if (!holds(a.css, c.css)) { let i = 0; for (const rule of c.css) if (i < a.css.length && rule === a.css[i]) i++; return 'rules: ' + a.css[i].slice(0, 300) + ' | ' + a.css.length + ', ' + c.css.length }
+  const x = readPng(a.image), y = readPng(c.image)
+  return 'picture: ' + (x && y ? x.width + 'x' + x.height + ', ' + y.width + 'x' + y.height + ' ' + (x.width === y.width && x.height === y.height ? JSON.stringify(diffBox(x, y)) : '') : 'not read')
+}
 const sameImage = (a: string, b: string) => { const x = readPng(a), y = readPng(b); return !!x && !!y && x.width === y.width && x.height === y.height && !diffBox(x, y) }
 
 /** How the app is built and opened, from its own scripts; undefined when Declar can't run it: no packages, or a script that does more */
@@ -177,9 +190,18 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     const proof: PartProof = { places: made.places.length, pages: [], modes: [], seen: [], pictures: [] }
     const tsc = [join(copy.path, 'node_modules/typescript/bin/tsc'), join(dir, 'node_modules/typescript/bin/tsc')].find(existsSync), config = ['tsconfig.app.json', 'tsconfig.json'].find(f => existsSync(join(copy.path, f)))
     const types = () => run(process.execPath, [tsc!, '--noEmit', '-p', config!], copy.path, env, building, signal, 240000)
-    const [now0, built] = await Promise.all([tsc && config ? types() : undefined, how.builds ? run(how.npm!, ['run', 'build'], copy.path, { ...env, NODE_ENV: 'production' }, building, signal, 600000) : undefined])
+    const build = () => run(how.npm!, ['run', 'build'], copy.path, { ...env, NODE_ENV: 'production' }, building, signal, 600000)
+    // The build first: it writes files the types need (next-env.d.ts), so both type checks see the same ones
+    const built = how.builds ? await build() : undefined
     stopped()
-    if (built?.code) throw Object.assign(new Unproven('your app didn’t build'), { detail: built.output.slice(-3000) })
+    if (built?.code) {
+      put(made.files, 'before')
+      const alone = await build()
+      stopped()
+      throw Object.assign(new Unproven(alone.code ? 'a copy of your app doesn’t build, with or without this change' : 'your app didn’t build'), { detail: built.output.slice(-3000) })
+    }
+    const now0 = tsc && config ? await types() : undefined
+    stopped()
     if (built) proof.built = true
     if (now0?.code) {
       put(made.files, 'before')
@@ -187,6 +209,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
       for (const error of typeErrors(now0.output)) { const at = was.indexOf(error); if (at < 0) throw Object.assign(new Unproven('your app didn’t build'), { detail: error }); was.splice(at, 1) }
     } else if (now0) proof.typed = true
 
+    step('Built a copy of your app', true)
     // ---------- Its pages, before and after
     step('Opening its pages')
     const shots = captureDir(dataPath, repo), temp = join(dir + '-home', 'shots')
@@ -194,8 +217,8 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx']).some(f => /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/.test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
     const start = async () => { try { const port = await freePort(); return await startApp(copy, how.dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error & { output?: string }).output ?? (error as Error).message }) } }
     instance = await browser(repo)
-    const open = async (base: string) => {
-      const context = await instance!.newContext({ deviceScaleFactor: 1, serviceWorkers: 'block' })
+    const open = async (base: string, sharp = 1) => {
+      const context = await instance!.newContext({ deviceScaleFactor: sharp, serviceWorkers: 'block' })
       // Nothing outside this computer is asked for: no real data, and two runs that see the same
       const local = new URL(base).port
       await context.route('**/*', (route: any) => { const url = new URL(route.request().url()); return /^(data|blob):$/.test(url.protocol) || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname) && url.port === local ? route.continue() : route.abort() })
@@ -237,7 +260,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     const one = await all(app.url, jobs, was), two = await all(app.url, jobs, was)
     // Each look's picture, from a page that shows it
     const pictures = async (attr: string, side: 'before' | 'after') => {
-      const context = await open(app!.url)
+      const context = await open(app!.url, 2)
       try {
         for (const [i, variant] of made.plan.variants.entries()) {
           const look = variant.name ?? '', numbers = made.places.flatMap((p, at) => p.look === look ? [at + 1] : []), page = pages.find(p => p.marks.some(m => numbers.includes(m)))
@@ -246,6 +269,8 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
           try {
             await tab.setViewportSize(widths[0]); await tab.goto(new URL(page.path, app!.url).href, { waitUntil: 'load' }); await tab.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
             const at = '[' + attr + '="' + page.marks.find(m => numbers.includes(m)) + '"]'
+            // A part as wide as the page is taken at a phone's width, where its words can still be read
+            if (((await tab.locator(at).first().boundingBox())?.width ?? 0) > 480) { await tab.setViewportSize(widths[1]); await tab.waitForTimeout(300) }
             await tab.locator(at).first().screenshot({ path: join(shots, file), animations: 'disabled', style: 'nextjs-portal { display: none !important }' })
             const held = proof.pictures.find(p => p.look === look)
             if (held) held[side] = file; else proof.pictures.push({ look, before: '', after: '', [side]: file })
@@ -258,23 +283,42 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     put(makePart(repo, ask, was).files, 'before')
     const after = makePart(repo, ask, now)
     put(after.files, 'after')
+    step('Opened ' + (n1 => n1 + (n1 === 1 ? ' page' : ' pages'))(Math.min(pages.length, most)), true)
     step('Comparing them')
     app = await start()
     const same = (a: Shot, b: Shot) => a.final === b.final && a.dom === b.dom && holds(a.css, b.css) && sameImage(a.image, b.image)
     let three = await all(app.url, jobs, now)
-    const seen = new Set<number>(), good = new Set<string>(), skipped = new Set<string>()
+    const seen = new Set<number>(), differ: { i: number; why: Error }[] = [], good = new Set<string>(), skipped = new Set<string>()
     for (const [i, job] of jobs.entries()) {
       const a = one[i], b = two[i]
       // A page that changes by itself can't show whether this changed it
       if (!a || !b || !same(a, b)) { skipped.add(job.path); continue }
       let c = three[i]
       if (!c || !same(a, c)) c = (await all(app.url, [job], now))[0]
-      if (!c || !same(a, c)) throw Object.assign(new Unproven('the pages didn’t look the same after'), { detail: job.path + ' ' + job.mode + ' ' + job.size.width + ' ' + (!c ? 'did not open' : a.dom !== c.dom ? 'markup' : !holds(a.css, c.css) ? 'rules' : 'picture') })
+      // Two looks after it that differ from each other: the page changes by itself, and the two before it agreed by chance
+      if (c && !same(a, c)) {
+        const more = [three[i], ...await all(app.url, [job], now), ...await all(app.url, [job], now)]
+        if (more.some(m => m && !same(c!, m))) { skipped.add(job.path); continue }
+      }
+      if (!c || !same(a, c)) { differ.push({ i, why: Object.assign(new Unproven('the pages didn’t look the same after'), { detail: job.path + ' ' + job.mode + ' ' + job.size.width + ' ' + differs(a, c) }) }); continue }
       good.add(job.path)
-      for (const m of a.marks) seen.add(m)
     }
-    if (!good.size) throw new Unproven('I couldn’t run your app')
-    showed(seen)
+    if (!good.size && !skipped.size) throw new Unproven('I couldn’t run your app')
+    // Before it says no: the app as it was, started once more. A page that differs from itself then can't blame the change
+    if (differ.length) {
+      app.stop(); app = undefined
+      put(makePart(repo, ask, was).files, 'before')
+      app = await start()
+      const again = await all(app.url, differ.map(d => jobs[d.i]), was)
+      for (const [k, d] of differ.entries()) { if (again[k] && !same(one[d.i]!, again[k]!)) skipped.add(jobs[d.i].path); else throw d.why }
+      app.stop(); app = undefined
+      put(after.files, 'after')
+      app = await start()
+    }
+    // A page that changes by itself, at any size or mode, says nothing about the places on it
+    for (const [i, job] of jobs.entries()) if (!skipped.has(job.path)) for (const m of one[i]!.marks) seen.add(m)
+    if (made.plan.variants.some(v => !made.places.some((p, i) => p.look === (v.name ?? '') && seen.has(i + 1)))) throw new Unproven('the page they’re on changes by itself, so I couldn’t compare it')
+    step('Compared them', true)
     await pictures(now, 'after')
     proof.pages = [...good].filter(p => !skipped.has(p)); proof.modes = modes; proof.seen = [...seen].sort((a, b) => a - b)
     if (!proof.pages.length) throw new Unproven('I couldn’t run your app')

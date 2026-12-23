@@ -516,7 +516,7 @@ function stillUsed(repo: Repo, files: Map<string, string | null>) {
     for (const path of new Set(code())) {
       if (files.get(path) === null || !existsSync(path)) continue
       const text = files.get(path) ?? readFileSync(path, 'utf8')
-      if (imports.test(text) || files.has(path) && drawn?.test(text)) throw new Error(basename(path) + ' uses ' + (names[0] ?? basename(gone)) + ' in a new place, so undoing this would break it. Take it out there first, then undo.')
+      if (imports.test(text) || files.has(path) && drawn?.test(text)) throw new Error(basename(path) + ' uses ' + (names[0] ?? basename(gone)) + ' now, so undoing this would break it. Remove it there first, then undo.')
     }
   }
 }

@@ -434,7 +434,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     <a className="d-btn" href={pr.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>{readyAct}</> : null
   const barActs = phoneOpen ? phoneOpen : applied && onPublish && acts ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}>Revert</button>}<button className="d-btn primary" onClick={onPublish}>Publish</button></> : acts
   // One rule (recheck-93877f4, 2): the person is "you", by their name in Settings; an agent is Declar; anyone else by name
-  const by = proposal.author === workspace.system.name || (!!you && proposal.author === you) ? 'you' : authorName(proposal)
+  const by = (proposal.author === workspace.system.name && proposal.origin?.kind !== 'part') || (!!you && proposal.author === you) ? 'you' : authorName(proposal)
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
   const fix = fixOf(proposal)
   const scale = fix ? undefined : scaleOf(proposal)

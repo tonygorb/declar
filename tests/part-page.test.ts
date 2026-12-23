@@ -61,7 +61,7 @@ test('a question’s tiles show the look’s picture, else the words of one copy
   const looks = part({ question: { kinds }, places: part().places.map((p, i) => ({ ...p, look: i < 3 ? 'solid' : 'plain', says: i < 3 ? 'Sign in' : 'Home' })) })
   assert.deepEqual(kindTiles(looks).map(t => t.says), ['Sign in', 'Home'])
   assert.deepEqual(kindTiles({ ...looks, proof: proof({ pictures: [{ ...shot, look: 'plain' }] }) }).map(t => t.picture?.look), [undefined, 'plain'])
-  assert.deepEqual(kindTiles(part({ question: { kinds }, places: part().places.map(p => ({ ...p, says: '{error}' })) })).map(t => t.says), ['Error message', 'Error message'])
+  assert.deepEqual(kindTiles(part({ question: { kinds }, places: part().places.map(p => ({ ...p, says: '{error}' })) })).map(t => t.says), ['Button', 'Link'])
 })
 
 test('the question is open only while the change waits for it', () => {

@@ -728,7 +728,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     }
     if (input.part) {
       const { id: change, answer: picked } = input.part
-      settlePart(await answerPart(repo, change, picked, checking(), text => { answer.log.push({ label: text, detail: 'in a temporary copy' }); emit({ type: 'step', step: { label: text, detail: 'in a temporary copy' } }); emit({ type: 'activity', text }) }), change)
+      settlePart(await answerPart(repo, change, picked, checking(), (text, done) => { if (done) { answer.log.push({ label: text }); emit({ type: 'step', step: { label: text } }) } else emit({ type: 'activity', text }) }), change)
       return
     }
     // Each reference, read once (the first turn); later turns reuse what was read.
@@ -927,7 +927,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     } catch { /* no system file yet */ }
     if (contrastMoved.length && answer.proposals.length) answer.text = answer.text.trimEnd() + '\n\n' + contrastLine(contrastMoved)
     if (part) {
-      const said = await followPart(repo, part, checking(), text => { logStep({ label: text, detail: 'in a temporary copy' }); emit({ type: 'activity', text }) }, !thread.messages.some(message => message.proposals?.length && message.role === 'assistant' && /written out more than once/.test(message.text)))
+      const said = await followPart(repo, part, checking(), (text, done) => { if (done) logStep({ label: text }); else emit({ type: 'activity', text }) }, !thread.messages.some(message => message.proposals?.length && message.role === 'assistant' && /written out more than once/.test(message.text)) ? 'first' : 'next')
       settlePart(said, part)
       return
     }

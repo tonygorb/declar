@@ -84,6 +84,6 @@ export function kindTiles(part: PartOrigin): { what: string; places: number; doe
   return kinds.map((kind, i) => {
     const mine = byLook ? part.places.filter(p => p.look === looks[i]) : part.places.filter(p => p.does === kind.does)
     const picture = pictures.find(p => p.look === (byLook ? looks[i] : kind.what)) ?? (pictures.length === 1 && looks.length === 1 ? pictures[0] : undefined)
-    return { ...kind, ...(picture ? { picture } : {}), says: said(mine)[0] ?? (words.size === 1 ? [...words][0] : part.title) }
+    return { ...kind, ...(picture ? { picture } : {}), says: said(mine)[0] ?? (words.size === 1 ? [...words][0] : kind.what) }
   })
 }
