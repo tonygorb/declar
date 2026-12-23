@@ -7,7 +7,7 @@ import { join, posix } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
 import type { PartAsk } from '../shared/part-change.ts'
 import type { Change } from '../shared/system.ts'
-import { parseCode, repeatedLooks, walk, type Copy, type Look, type Node, type Source } from '../shared/parts.ts'
+import { holdsMarkup, parseCode, repeatedLooks, walk, type Copy, type Look, type Node, type Source } from '../shared/parts.ts'
 import { importsOf, provesSame, readPart, swapsWith, whyNot, type Around, type Part } from '../shared/part-proof.ts'
 import { applySpans, lineEditsOf, relative, writePart, type PartPlan, type Written } from '../shared/part-write.ts'
 import { repoFiles } from './adopt.ts'
@@ -29,13 +29,16 @@ function configOf(repo: Repo, file: string): { compilerOptions?: { baseUrl?: str
   try { return JSON.parse(readFileSync(join(repo.path, file), 'utf8').replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, s) => s ?? '').replace(/,(\s*[}\]])/g, '$1')) } catch { return undefined }
 }
 const under = (root: string, path: string) => !root || path.startsWith(root + '/')
+/** It draws something: HTML in a string, or a file in another dialect that can't be read, isn't markup */
+const drawsIn = (s: Source) => { if (!s.path.endsWith('.js')) return /\.[jt]sx$/.test(s.path); let found = false; const ast = holdsMarkup(s) && parseCode(s.path, s.text); if (ast) walk(ast, n => { if (n.type === 'JSXElement') found = true }); return found }
 function apps(repo: Repo): App[] {
   const files = repoFiles(repo, ['*.tsx', '*.jsx', '*.ts', '*.js', '*.mjs'], 1_000_000).filter(f => !/\.(test|spec|stories|d)\.\w+$|\.config\.\w+$|(^|\/)(__tests__|__mocks__|e2e|tests?|dist|build|out|vendor)\//.test(f))
   // A monorepo's packages are read one by one: a name one app gives its Button is another's
   const roots = repoFiles(repo, ['package.json', '**/package.json']).map(f => posix.dirname(f)).map(d => d === '.' ? '' : d).sort((a, b) => b.length - a.length)
   const mine = new Map<string, string[]>()
   for (const file of files) { const root = roots.find(r => under(r, file)) ?? ''; mine.set(root, [...(mine.get(root) ?? []), file]) }
-  return [...mine].filter(([, list]) => list.some(f => /\.[jt]sx$/.test(f))).map(([root, list]) => {
+  const read = new Map<string, string>(), textOf = (path: string) => read.get(path) ?? (read.set(path, readFileSync(join(repo.path, path), 'utf8')), read.get(path)!)
+  return [...mine].filter(([, list]) => list.some(f => /\.[jt]sx$/.test(f)) || list.some(f => f.endsWith('.js') && drawsIn({ path: f, text: textOf(f) }))).map(([root, list]) => {
     const pkg = (at: string) => { try { return JSON.parse(readFileSync(join(repo.path, at, 'package.json'), 'utf8')) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; peerDependencies?: Record<string, string> } } catch { return {} } }
     const own = pkg(root), top = pkg('')
     const deps = { ...top.dependencies, ...own.peerDependencies, ...own.devDependencies, ...own.dependencies }
@@ -45,7 +48,8 @@ function apps(repo: Repo): App[] {
     // Another library reads the JSX: what a tag means there is its own
     const jsx = ['tsconfig.json', 'jsconfig.json', 'tsconfig.app.json'].map(f => configOf(repo, posix.join(root, f))?.compilerOptions).find(o => o?.jsx || o?.jsxImportSource)
     const other = jsx?.jsxImportSource && jsx.jsxImportSource !== 'react'
-    const sources = list.map(path => ({ path, text: readFileSync(join(repo.path, path), 'utf8') })), text = new Map(sources.map(s => [s.path, s.text]))
+    const sources = list.map(path => ({ path, text: textOf(path) })), text = new Map(sources.map(s => [s.path, s.text]))
+    const drawn = sources.filter(s => /\.jsx?$/.test(s.path) && drawsIn(s))
     const memo = new Map<string, string>()
     const resolve = (from: string, name: string) => {
       if (!/^[.@~#/]/.test(name)) return name
@@ -55,7 +59,7 @@ function apps(repo: Repo): App[] {
     }
     const seen = new Map<string, Map<string, string>>()
     return { root, files: sources, text, foreign: foreignIn(sources, resolve), uses: other ? '' : uses({ ...own.peerDependencies, ...own.devDependencies, ...own.dependencies }) || uses(deps),
-      classic: jsx?.jsx ? jsx.jsx === 'react' : list.filter(f => f.endsWith('.jsx')).length > 0 && list.filter(f => f.endsWith('.jsx')).every(f => /import\s+(\*\s+as\s+)?React\b/.test(text.get(f)!)),
+      classic: jsx?.jsx ? jsx.jsx === 'react' : drawn.length > 0 && drawn.every(s => /import\s+(\*\s+as\s+)?React\b/.test(s.text)),
       around: { resolve, source: (path: string) => text.get(path), react: major('react') || 18, next: major('next') || undefined },
       imports: (s: Source, ast: Node) => { let own = seen.get(s.path); if (!own) seen.set(s.path, own = importsOf(ast, s.path, resolve)); return own } }
   })
@@ -111,7 +115,7 @@ export function readParts(repo: Repo, all = false): PartsRead {
     }, (name, s, ast) => app.imports(s, ast).get(name) ?? s.path)
     out.unread.push(...unread)
     out.names.push(...app.files.flatMap(f => [...f.text.matchAll(/export\s+(?:default\s+)?(?:async\s+)?(?:function|const|class)\s+([A-Z]\w*)/g)].map(m => m[1])))
-    const mine: PartsRead['groups'] = [], filed = app.files.some(f => /^(?:src\/)?(?:app\/(.*\/)?page|pages\/.+)\.[jt]sx$/.test(app.root ? f.path.slice(app.root.length + 1) : f.path) && app.around.next !== undefined)
+    const mine: PartsRead['groups'] = [], filed = app.files.some(f => /^(?:src\/)?(?:app\/(.*\/)?page|pages\/.+)\.[jt]sx?$/.test(app.root ? f.path.slice(app.root.length + 1) : f.path) && app.around.next !== undefined)
     for (const look of looks) {
       if (!paints(look) || slight(look)) continue
       let free = look.copies.filter(c => !c.blocked)
@@ -147,15 +151,17 @@ export type MadePart = { file: string; changes: Change[]; /** Each changed file,
 /** Where the app's components live, and how it names their files */
 function homeFor(repo: Repo, app: App, places: Place[], name: string) {
   // A folder where every file is a page never takes one that isn't
-  const inApp = app.files.map(f => f.path), own = app.root ? app.root.length + 1 : 0, code = inApp.filter(f => /\.[jt]sx$/.test(f) && !/^(src\/)?(pages|routes)\/|^(src\/)?app\/routes\//.test(f.slice(own)))
+  const own = app.root ? app.root.length + 1 : 0, code = app.files.filter(drawsIn).map(f => f.path).filter(f => !/^(src\/)?(pages|routes)\/|^(src\/)?app\/routes\//.test(f.slice(own)))
   const ui = uiFolderOf(app.root ? { ...repo, path: join(repo.path, app.root) } : repo)
   const counted = (pattern: RegExp) => { const n = new Map<string, number>(); for (const f of code) { const m = pattern.exec(f); if (m) n.set(m[1], (n.get(m[1]) ?? 0) + 1) } return [...n].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0]?.[0] }
-  const folder = ui ? (app.root ? app.root + '/' : '') + ui : counted(/^((?:.*\/)?components\/ui)\/[^/]+$/) ?? counted(/^((?:.*\/)?ui)\/[^/]+$/) ?? counted(/^((?:.*\/)?components)\//) ?? (/(^|\/)(pages|app|routes)(\/|$)/.test(posix.dirname(places[0].file)) ? (app.root ? app.root + '/' : '') + (inApp.some(f => f.slice(own).startsWith('src/')) ? 'src/' : '') + 'components' : posix.dirname(places[0].file))
+  const folder = ui ? (app.root ? app.root + '/' : '') + ui : counted(/^((?:.*\/)?components\/ui)\/[^/]+$/) ?? counted(/^((?:.*\/)?ui)\/[^/]+$/) ?? counted(/^((?:.*\/)?components)\//) ?? (/(^|\/)(pages|app|routes)(\/|$)/.test(posix.dirname(places[0].file)) ? (app.root ? app.root + '/' : '') + (app.files.some(f => f.path.slice(own).startsWith('src/')) ? 'src/' : '') + 'components' : posix.dirname(places[0].file))
   const beside = code.filter(f => posix.dirname(f) === folder), names = (beside.length > 1 ? beside : code).map(f => posix.basename(f).replace(/\.\w+$/, ''))
   const kebab = names.filter(n => /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(n)).length >= names.filter(n => /^[A-Z]/.test(n)).length
   const file = kebab ? name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/([A-Z])([A-Z][a-z])/g, '$1-$2').toLowerCase() : name
   const typed = places.some(p => p.file.endsWith('.tsx')) || beside.some(f => f.endsWith('.tsx'))
-  return (folder === '.' ? '' : folder + '/') + file + (typed ? '.tsx' : '.jsx')
+  // An app that writes its markup in .js files may be set up to find only those
+  const ending = typed ? '.tsx' : places.every(p => p.file.endsWith('.js')) && !beside.some(f => f.endsWith('.jsx')) ? '.js' : '.jsx'
+  return (folder === '.' ? '' : folder + '/') + file + ending
 }
 /** How a file imports another of the app's: the alias it uses (when it points there), else the path between them */
 function specifierFor(repo: Repo, app: App, file: string) {
@@ -168,7 +174,7 @@ function specifierFor(repo: Repo, app: App, file: string) {
     const text = app.text.get(from)!, own = [...text.matchAll(/\bfrom\s*['"]([^'"]+)['"]/g)].map(m => m[1])
     // Written with endings only where every import of the app's own files has one, and in the way they are: .js stands for .tsx in Node's rules
     const near = own.filter(n => /^\.\.?\//.test(n) && !/\.(css|scss|sass|less|svg|png|jpe?g|json|webp|gif|mdx?)$/.test(n)), ended = near.length > 0 && near.every(n => /\.[jt]sx?$/.test(n))
-    const end = !ended ? file.replace(/\.[jt]sx$/, '') : near.some(n => /\.tsx?$/.test(n)) ? file : file.endsWith('.jsx') && near.some(n => n.endsWith('.jsx')) ? file : file.replace(/\.[jt]sx$/, '.js')
+    const end = !ended ? file.replace(/\.[jt]sx?$/, '') : near.some(n => /\.tsx?$/.test(n)) ? file : file.endsWith('.jsx') && near.some(n => n.endsWith('.jsx')) ? file : file.replace(/\.[jt]sx$/, '.js')
     const by = aliases.filter(a => !a.dir || file.startsWith(a.dir + '/')).sort((a, b) => b.dir.length - a.dir.length)[0]
     if (by && own.filter(n => n.startsWith(by.prefix)).length >= own.filter(n => n.startsWith('.')).length && own.some(n => n.startsWith(by.prefix))) return by.prefix + (by.dir ? end.slice(by.dir.length + 1) : end)
     return relative(from, end)
@@ -269,21 +275,25 @@ function pagesWith(app: App, files: Set<string>): string[] {
   if (!users.size) for (const f of app.files) for (const m of f.text.matchAll(/\b(?:from|import|import\()\s*['"]([^'"]+)['"]/g)) { const at = app.around.resolve(f.path, m[1]); if (app.text.has(at)) users.set(at, (users.get(at) ?? new Set()).add(f.path)) }
   const seen = new Set(files), queue = [...files]
   while (queue.length) for (const next of users.get(queue.shift()!) ?? []) if (!seen.has(next)) { seen.add(next); queue.push(next) }
+  // The addresses its router names
+  const routed = app.files.filter(f => /react-router|wouter|@tanstack\/react-router/.test(f.text)).flatMap(f => [...f.text.matchAll(/\bpath\s*[:=]\s*\{?\s*['"](\/[^'":*$]*)['"]/g)].map(m => m[1]))
   const out = new Set<string>(), inApp = (path: string) => (app.root ? path.slice(app.root.length + 1) : path)
     // A translated app keeps its pages under the language: /signin sends on to /en/signin
     .replace(/^((?:src\/)?app\/(?:\([^)]*\)\/)*)\[(?:locale|lang|lng|language)\]\//, '$1')
+  const bare = (path: string) => path.replace(/[^a-z0-9/]/gi, '').toLowerCase()
   const clean = (path: string) => '/' + path.split('/').filter(part => part && !/^\(.*\)$/.test(part) && part !== 'index').join('/')
   for (const path of seen) {
-    const page = /^(?:src\/)?app\/(.*?)\/?(page|layout|template)\.[jt]sx$/.exec(inApp(path)), old = /^(?:src\/)?pages\/(.+)\.[jt]sx$/.exec(inApp(path))
+    const page = /^(?:src\/)?app\/(.*?)\/?(page|layout|template)\.[jt]sx?$/.exec(inApp(path)), old = /^(?:src\/)?pages\/(.+)\.[jt]sx?$/.exec(inApp(path))
     if (page && !/[[@]|(^|\/)_/.test(page[1])) {
       // A layout is seen on the pages under it
-      if (page[2] === 'page') out.add(clean(page[1])); else for (const f of app.files) { const p = /^(?:src\/)?app\/(.*?)\/?page\.[jt]sx$/.exec(inApp(f.path)); if (p && !/[[@]/.test(p[1]) && (!page[1] || (p[1] + '/').startsWith(page[1] + '/'))) out.add(clean(p[1])) }
+      if (page[2] === 'page') out.add(clean(page[1])); else for (const f of app.files) { const p = /^(?:src\/)?app\/(.*?)\/?page\.[jt]sx?$/.exec(inApp(f.path)); if (p && !/[[@]/.test(p[1]) && (!page[1] || (p[1] + '/').startsWith(page[1] + '/'))) out.add(clean(p[1])) }
     }
-    if (old && !/^(_|api\/)|\[/.test(old[1])) out.add(clean(old[1]))
+    // Outside Next.js the router has the last word on how a page is written: pages/ForgotPassword is /forgot-password
+    if (old && !/^(_|api\/)|\[/.test(old[1])) { const at = clean(old[1]); out.add((!app.around.next && routed.find(path => bare(path) === bare(at))) || at) }
     // TanStack Router's page files say their own address; a part that starts with _ is a layout and isn't in it
     const route = /\bcreate(?:Lazy)?FileRoute\(\s*['"](\/[^'"$]*)['"]/.exec(app.text.get(path) ?? '')
     if (route) out.add(clean(route[1].split('/').filter(part => !part.startsWith('_')).map(part => part.replace(/_$/, '')).join('/')))
   }
-  if (!out.size) for (const f of app.files) if (/react-router|wouter|@tanstack\/react-router/.test(f.text)) for (const m of f.text.matchAll(/\bpath\s*[:=]\s*\{?\s*['"](\/[^'":*$]*)['"]/g)) out.add(m[1])
+  if (!out.size) for (const path of routed) out.add(path)
   return [...out].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
 }

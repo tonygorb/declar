@@ -14,6 +14,9 @@ export function parseCode(path: string, text: string): Node | undefined {
     return parse(text, { sourceType: 'module', plugins: ['jsx', ...(ts ? ['typescript' as const] : [])] }) as unknown as Node
   } catch { return undefined }
 }
+/** A file that may hold markup: by its ending, and a .js file, where many apps keep their screens, by what is written in it. Most .js
+ *  files hold none, so only the ones that may are parsed */
+export const holdsMarkup = ({ path, text }: Source) => /\.[jt]sx$/.test(path) || /\.js$/.test(path) && /<\/[A-Za-z>]|\/>/.test(text)
 const isNode = (value: unknown): value is Node => !!value && typeof value === 'object' && typeof (value as Node).type === 'string'
 export const childrenOf = (node: Node): Node[] => Object.entries(node).flatMap(([key, value]) => key === 'loc' || /omments$/.test(key) ? [] : Array.isArray(value) ? value.filter(isNode) : isNode(value) ? [value] : [])
 
@@ -99,7 +102,7 @@ export function repeatedLooks(sources: Source[], blockedOf: (element: Node, abov
   const looks = new Map<string, Look>(), unread: string[] = []
   let elements = 0
   for (const source of sources) {
-    if (!/\.[jt]sx$/.test(source.path)) continue
+    if (!holdsMarkup(source)) continue
     const ast = parseCode(source.path, source.text)
     if (!ast) { unread.push(source.path); continue }
     walk(ast, (node, above) => {
