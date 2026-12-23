@@ -55,10 +55,10 @@ test('a wrong name on a page that draws nothing is not compared, though nothing 
   const wrong: Named[] = [{ from: 'text-[11px]', to: 'text-2xs', variable: '--text-2xs', value: '12px' }], blank = (cls: string): Seen => ({ classes: ['html ', 'p ' + cls], rules: [], styles: ['', ''] })
   assert.equal(valuesDiffer(blank('text-[11px]'), blank('text-2xs'), wrong), undefined)
   const look = (over: Partial<Look> = {}): Look => ({ path: '/', mode: 'Light', width: 1440, before: ['html ', 'p text-[11px]'], after: ['html ', 'p text-2xs'], drawn: [], ...over })
-  assert.deepEqual(whereShown([look()], wrong), { pages: [], shown: [], unseen: ['text-2xs'] })
+  assert.deepEqual(whereShown([look()], wrong), { pages: [], shown: [], painted: [], unseen: ['text-2xs'] })
   // A loader, an error or a sign-in screen: something shows, and none of it is a renamed value
   assert.deepEqual(whereShown([look({ drawn: [0] })], wrong).pages, [])
-  assert.deepEqual(whereShown([look({ drawn: [0, 1] }), look({ path: '/login' })], wrong), { pages: ['/'], shown: ['text-2xs'], unseen: [] })
+  assert.deepEqual(whereShown([look({ drawn: [0, 1] }), look({ path: '/login' })], wrong), { pages: ['/'], shown: ['text-2xs'], painted: [], unseen: [] })
 })
 test('a name shows only where it is new and says something at that look', () => {
   const at = (before: string, after: string, over: Partial<Look> = {}) => whereShown([{ path: '/', mode: 'Light', width: 1440, before: ['p ' + before], after: ['p ' + after], drawn: [0], ...over }], four).shown.length
@@ -67,4 +67,8 @@ test('a name shows only where it is new and says something at that look', () => 
   assert.equal(at('md:text-[11px]', 'md:text-2xs'), 1); assert.equal(at('md:text-[11px]', 'md:text-2xs', { width: 390 }), 0); assert.equal(at('2xl:text-[11px]', '2xl:text-2xs'), 0)
   assert.equal(at('dark:text-[11px]', 'dark:text-2xs'), 0); assert.equal(at('dark:text-[11px]', 'dark:text-2xs', { mode: 'Dark' }), 1)
   assert.equal(at('!text-[11px]', '!text-2xs'), 1); assert.equal(at('text-[11px]!', 'text-2xs!'), 1)
+})
+test('a color shows where its class is new, whatever its opacity', () => {
+  const at = (original: string, after: string) => whereShown([{ path: '/', mode: 'Light', width: 1440, original: ['p ' + original], before: ['p ' + after], after: ['p ' + after], drawn: [0] }], [], ['brand']).painted
+  assert.deepEqual(at('bg-[#9BDF26]/50', 'bg-brand/50'), ['brand']); assert.deepEqual(at('bg-brand', 'bg-brand'), []); assert.deepEqual(at('x', 'bg-brand-dark'), [])
 })

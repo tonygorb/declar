@@ -89,6 +89,34 @@ test('with no colors to name the change waits for the check, and Not now says no
   decideProposal(repo, left.id, 'reject')
 })
 
+test('which names nobody saw, as the page lists them', async () => {
+  const { unseenNames } = await import('../server/value-turn.ts')
+  const v = (kind: string, name: string) => ({ kind, name, value: '', places: 3 }) as never, names = [v('text', 'text-2xs'), v('corner', 'rounded-1.25lg'), v('space', '1.75'), v('line', 'ring-3'), v('line', 'border')], o = { roles: [{ name: 'brand' }] } as never
+  assert.deepEqual(unseenNames(o, names, ['brand', 'text-2xs', 'rounded-t-1.25lg', '-mt-1.75', 'ring-3', 'border-b']), [])
+  assert.deepEqual(unseenNames(o, names, ['leading-1.75', 'ring-offset-3', 'border-3', 'rounded-lg']), ['brand', 'text-2xs', 'rounded-1.25lg', '1.75', 'ring-3', 'border'])
+})
+test('an edit that changes more than names and values: undo it, or reject the cleanup', { skip: process.platform !== 'darwin' }, async () => {
+  const { draftProposal, foldIntoDraft, saveThread, threads } = await import('../server/store.ts'), { answerValues, undoEdit } = await import('../server/value-turn.ts')
+  const { id } = draft(), item = now(id), origin = item.origin as Extract<typeof item.origin, { kind: 'color-roles' }>
+  // The change as the check leaves it: its text size named in the classes too
+  const code = item.changes.find(c => c.kind === 'code' && /tsx$/.test(c.id))!, named = item.changes.map(c => c === code && c.kind === 'code' && c.value ? { ...c, value: { edits: c.value.edits.map(e => ({ ...e, after: e.after.replaceAll('text-[11px]', 'text-2xs') })) } } : c)
+  const input = { title: item.title, rationale: 'Some. This gives them names, and the values stay the same.', changes: named }
+  reviseProposal(repo, id, input, { ...origin, values: { ...origin.values!, state: 'done', named: [{ from: 'text-[11px]', to: 'text-2xs', variable: '--text-2xs', value: '11px' }], proof: { pages: 1, same: 1 } } }, item.changes)
+  const edit = (more: string) => foldIntoDraft(repo, id, draftProposal(repo, { ...input, changes: named.map(c => c.id === code.id && c.kind === 'code' && c.value ? { ...c, value: { edits: c.value.edits.map(e => ({ ...e, after: e.after.replaceAll('text-2xs', more + ' text-2xs') })) } } : c) }, 'Declar').id)
+  const say = () => answerValues(repo, id, 'check', new AbortController().signal, () => undefined)
+  const talk = (said: Awaited<ReturnType<typeof say>>) => saveThread(repo, { ...threads(repo)[0], id: 'more-test', messages: [{ role: 'assistant', text: said.text, proposals: [id], next: said.next }] } as never)
+  edit('mt-2'); let said = await say()
+  assert.equal(said.text, 'I can’t check this edit, because it changes more than names and values.\n\nUndo it, and you can go on with the cleanup.'); assert.equal(said.next![0].action, 'undo-revision')
+  talk(said); undoEdit(repo, id); assert.equal(valuesOf(id)!.state, 'done'); assert.match(now(id).rationale, /stay the same/)
+  // Two of them: the first undo isn't enough, and that is said before it is offered
+  edit('mt-2'); edit('mt-4'); said = await say()
+  assert.equal(said.text, 'I can’t check this cleanup, because an edit changes more than names and values.\n\nReject it, then ask me for a new one.'); assert.equal(said.next, undefined); assert.ok(valuesOf(id)!.stuck)
+  assert.throws(() => decideProposal(repo, id, 'apply'), /can’t check this edited cleanup, so it can’t be applied/)
+  talk({ text: '', next: [{ icon: 'x', label: 'Undo revision', action: 'undo-revision' }] }); undoEdit(repo, id)
+  const last = threads(repo).find(t => t.id === 'more-test')!.messages.at(-1)!
+  assert.equal(last.text, 'Undone. I still can’t check this cleanup, because an earlier edit also changes more than names and values.\n\nReject it, then ask me for a new one.'); assert.equal(last.next, undefined)
+  decideProposal(repo, id, 'reject')
+})
 test('undoing the last edit of a checked cleanup brings its check back; an edit before it stays', { skip: process.platform !== 'darwin' }, async () => {
   const { draftProposal, foldIntoDraft, saveThread, threads, undoRevision } = await import('../server/store.ts')
   const { id } = draft(), item = now(id), origin = item.origin as Extract<typeof item.origin, { kind: 'color-roles' }>, input = { title: item.title, rationale: item.rationale, changes: item.changes }

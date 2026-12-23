@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
 import { applyChanges, wholeFile, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token } from '../shared/system.ts'
-import { editedLine } from '../shared/color-roles.ts'
+import { editedLine, stuckLine } from '../shared/color-roles.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, initialOf, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
@@ -459,12 +459,21 @@ export function draftProposal(repo: Repo, input: unknown, author: string, base?:
 
 // A pending change redrawn with new contents (Import from code, once a question is answered): same id, same base.
 /** What a cleanup's check stands for: these changes and no others */
-const digestOf = (changes: Change[]) => createHash('sha256').update(JSON.stringify(changes)).digest('hex')
+export const digestOf = (changes: Change[]) => createHash('sha256').update(JSON.stringify(changes)).digest('hex')
+/** What an edit did to a checked cleanup's own lines: the values it names now, and no claim that they stayed the same */
+function edited(item: Proposal): Proposal {
+  const o = item.origin?.kind === 'color-roles' ? item.origin : undefined, valueOf = (changes: Change[]) => new Map(changes.flatMap(c => c.kind === 'token' && c.value ? [[c.id, cssValue(c.value as Token)] as const] : []))
+  if (o?.values?.state !== 'edited') return item
+  const was = valueOf(item.revised?.previous.changes ?? []), is = valueOf(item.changes), moved = o.values.moved || [...is].some(([id, value]) => was.has(id) && was.get(id) !== value)
+  return { ...item, ...(moved ? { rationale: item.rationale.replace('them names, and the values stay the same.', 'them names.') } : {}),
+    origin: { ...o, values: { ...o.values, ...(moved ? { moved: true as const } : {}), names: o.values.names.map(n => n.id && is.has(n.id) ? { ...n, value: is.get(n.id)! } : n) } } }
+}
 /** A checked cleanup whose changes were edited since says so, wherever the edit came from: its proof is for another change */
 function stillChecked(item: Proposal): Proposal {
   const o = item.origin?.kind === 'color-roles' ? item.origin : undefined
-  if (o?.values?.state !== 'done' || item.status !== 'pending' || o.values.proof?.of === digestOf(item.changes)) return item
-  const { proof: _, ...values } = o.values
+  if (!o?.values || item.status !== 'pending') return item
+  const { proof: _, stuck, ...values } = o.values, of = o.values.state === 'done' ? o.values.proof?.of : stuck
+  if (o.values.state !== 'done' && !stuck || of === digestOf(item.changes)) return item
   return { ...item, origin: { ...o, values: { ...values, state: 'edited' } } }
 }
 /** from: the changes this was made from. When the change holds others by now, nothing is written */
@@ -637,7 +646,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       if ('copies' in item.origin) throw new Error('This cleanup was drafted by an older version that could also rewrite buttons and links. Reject it, then ask for a new one.')
       if (item.origin.questions.length) throw new Error('Answer the questions first.')
       if (item.origin.values?.state === 'ask') throw new Error('This hasn’t been checked in your app yet, so it can’t be applied.')
-      if (item.origin.values?.state === 'edited' || stillChecked(item) !== item) throw new Error(editedLine('Declar'))
+      if (item.origin.values?.state === 'edited' || stillChecked(item) !== item) throw new Error(item.origin.values?.stuck ? stuckLine : editedLine('Declar'))
       // A token whose value changed since would repaint the classes pointed at it
       assertNoOutsideEdit(repo)
       if (source.revision !== item.base) throw new Error('The system changed since this was drafted. Reject it, then ask for it again.')
@@ -809,7 +818,7 @@ export function foldIntoDraft(repo: Repo, draftId: string, newerId: string, keep
       Object.assign(draft, addToDraft(draft, newer, keepTitle))
       draft.changes = syncAddedLines(stylesheets(repo), draft.changes, modesOf(system), new Set(newer.changes.flatMap(change => change.kind === 'token' ? [change.id] : [])), resolver(system, draft.changes))
       Object.assign(draft, configOfBoth(repo, draft, takes, system))
-      Object.assign(draft, stillChecked(draft))
+      Object.assign(draft, edited(stillChecked(draft)))
       write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
       return draft
     }
@@ -819,7 +828,7 @@ export function foldIntoDraft(repo: Repo, draftId: string, newerId: string, keep
     if (!keepTitle && newer.title) draft.title = newer.title
     // The stylesheet lines it writes follow the take too: the page's Now/After table kept the first take's values (test round 6, Nia)
     draft.writeBack = newer.writeBack
-    Object.assign(draft, stillChecked(draft))
+    Object.assign(draft, edited(stillChecked(draft)))
     write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
     return draft
   })

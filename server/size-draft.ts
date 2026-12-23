@@ -128,8 +128,8 @@ function shadowToken(css: string, description: string) {
 }
 /** An edited cleanup with its names typed out again, for its second check: every class that got a name reads the value the name has
  *  now, so the person's edit stays and only the names are compared. edits: the change's, by file; valueOf: what a token is in the edited
- *  change. Undefined where a line was rewritten so that its names can't be told from its other classes */
-export function typedAgain(files: Source[], edits: Map<string, { line: number; before: string; after: string }[]>, named: Named[], valueOf: (id: string) => string | undefined): { files: { path: string; before: string; after: string }[]; named: Named[] } | undefined {
+ *  change. 'more' where a line was rewritten so that its names can't be told from its other classes; undefined when the files moved on */
+export function typedAgain(files: Source[], edits: Map<string, { line: number; before: string; after: string }[]>, named: Named[], valueOf: (id: string) => string | undefined): { files: { path: string; before: string; after: string }[]; named: Named[] } | 'more' | undefined {
   const now = new Map<Named, Named>()
   const nowOf = (name: Named) => { const own = now.get(name); if (own) return own
     const value = name.variable && !name.written ? valueOf(tokenKey(name.variable)) ?? name.value! : name.value!, at = name.from.indexOf('[')
@@ -143,7 +143,7 @@ export function typedAgain(files: Source[], edits: Map<string, { line: number; b
     for (const edit of own) {
       const was = parts(edit.before), is = parts(edit.after), names = (words: string[]) => words.some(w => { const m = core.exec(w); return !!m && named.some(n => n.to === m[2]) })
       if (/\.(css|scss)$/.test(path) || !was.some(w => w.includes('-[')) ) { back.push(edit); continue }
-      if (was.length !== is.length) { if (names(is)) return undefined; back.push(edit); continue }
+      if (was.length !== is.length) { if (names(is)) return 'more'; back.push(edit); continue }
       back.push({ ...edit, after: is.map((word, i) => {
         const a = core.exec(was[i]), b = core.exec(word)
         if (!a || !b || word === was[i]) return word
@@ -153,7 +153,7 @@ export function typedAgain(files: Source[], edits: Map<string, { line: number; b
     }
     out.push({ path, before: withEdits(source.text, back)!, after })
   }
-  return now.size ? { files: out, named: named.map(nowOf) } : undefined
+  return now.size ? { files: out, named: named.map(nowOf) } : 'more'
 }
 const escapedPattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 

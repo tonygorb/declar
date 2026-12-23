@@ -12,7 +12,7 @@ import { trusted, type Said } from './part-turn.ts'
 import { commandsAt, proveValues, Unproven } from './screen-proof.ts'
 import { typedAgain, withSizes } from './size-draft.ts'
 import { namesBlocked, valuesSheet } from './standard.ts'
-import { proposalsOf, readSystem, reviseProposal, updateProposal } from './store.ts'
+import { digestOf, proposalsOf, readSystem, reviseProposal, saveThread, threads, undoRevision, updateProposal, workspace } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { tailwind3, tailwindConfigs } from './tailwind.ts'
 import { withEdits } from './tailwind-colors.ts'
@@ -72,16 +72,16 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
   revise(repo, id, { state: 'ask' }, valuesWhy)
   try {
     const colors = proposalsOf(repo).find(item => item.id === id)!.changes
-    const make = () => { const draft = drafted(repo, colors, origin.values.shadows); if (!draft) throw new Error('The files changed while Declar checked them. Try again.'); const files = draft.files(), colored = draft.colored(); return { draft, files, named: draft.named, ...(colored.length ? { colored } : {}) } }
+    const make = () => { const draft = drafted(repo, colors, origin.values.shadows); if (!draft) throw new Error('The files changed while Declar checked them. Try again.'); const files = draft.files(), colored = draft.colored(); return { draft, files, named: draft.named, colors: colorNames(origin), ...(colored.length ? { colored } : {}) } }
     const proof = await proveValues(repo, rootOf(repo, make().draft.sheet), make, signal, step)
-    const { draft } = make(), item = proposalsOf(repo).find(p => p.id === id && p.status === 'pending'), now = cleanup(item)
+    const { draft } = make(), unseen = unseenNames(origin, draft.names, proof.shown), item = proposalsOf(repo).find(p => p.id === id && p.status === 'pending'), now = cleanup(item)
     if (!item || !now) return { text: 'This change was reviewed or removed meanwhile. Nothing was added to it.' }
     const { asked: _, ...values } = now.values
     if (JSON.stringify(item.changes) !== JSON.stringify(colors)) { revise(repo, id, { state: 'ask' }); return { text: editedLine('I'), next: again(id, 'Check again') } }
     // Written only onto the colors that were checked, asked again under the lock
     reviseProposal(repo, id, { title: item.title, rationale: item.rationale, changes: draft.changes }, { ...now, blocks: [...new Set([...(now.blocks ?? []), ...draft.blocks])], ...(draft.config && draft.changes.some(c => c.id === draft.config) ? { config: draft.config } : {}),
-      values: { ...values, names: draft.names, named: inUse(draft.named, draft.changes), left: draft.left, state: 'done', proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length, ...(proof.unseen.length ? { unseen: proof.unseen } : {}) } } }, colors)
-    return { text: (answer === 'review' ? intro + ' ' : '') + (proof.built ? 'I built a copy of your app and' : 'I opened a copy of your app and') + ' compared ' + count(proof.pages.length, 'page') + ' before and after. ' + (proof.pages.length === 1 ? 'It looks' : 'They look') + ' the same.\n\nNothing changes until you apply it.' }
+      values: { ...values, names: draft.names, named: inUse(draft.named, draft.changes), left: draft.left, state: 'done', proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length, ...(unseen.length ? { unseen } : {}) } } }, colors)
+    return { text: (answer === 'review' ? intro + ' ' : '') + (proof.built ? 'I built a copy of your app and' : 'I opened a copy of your app and') + ' compared ' + count(proof.pages.length, 'page') + ' before and after. ' + (proof.pages.length === 1 ? 'It looks' : 'They look') + ' the same.' + unseenLine(unseen.length, n) + '\n\nNothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) { revise(repo, id, { state: 'ask' }); return { text: 'Stopped before the check was done. Nothing was changed.', next: again(id, 'Check again') } }
     const e = error as Error & { detail?: string }
@@ -91,32 +91,76 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
   }
 }
 
+/** The names its colors get, as a class ends with them */
+const colorNames = (o: ColorRoles) => o.roles.map(r => r.name.replaceAll('.', '-'))
+const side = '(?:-(?:[trblsexy]|t[lr]|b[lr]|s[se]|e[se]))?'
+/** The names, as the page lists them, that showed on none of the pages compared: rounded-1.25lg shows as rounded-t-1.25lg too, and
+ *  the spacing 1.75 as p-1.75 */
+export function unseenNames(o: ColorRoles, names: TypedName[], shown: string[]) {
+  const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+  const seen = (v: TypedName) => { const [, head, tail] = /^([a-z]+)(.*)$/.exec(v.name) ?? [], is = new RegExp(v.kind === 'space' ? '^(?!(?:text|leading|rounded|border|ring|outline|shadow)-).*-' + literal(v.name) + '$' : '^' + head + side + literal(tail ?? '') + '$'); return shown.some(cls => is.test(cls)) }
+  const colors = colorNames(o)
+  return [...o.roles.flatMap((r, i) => shown.includes(colors[i]) ? [] : [r.name]), ...names.filter(v => !seen(v)).map(v => v.name)]
+}
+/** sc-clean-change-unseen */
+const unseenLine = (n: number, all: number) => n ? '\n\n' + n + ' of the ' + all + ' names didn’t show on a page I could open, so I haven’t compared how ' + (n === 1 ? 'it looks.' : 'they look.') : ''
+
 /** The names a change's classes really use */
 const inUse = (named: Named[], changes: Change[]) => { const words = new Set([...editsOf(changes).values()].flatMap(edits => edits.flatMap(e => e.after.split(/[\s"'`]+/).map(w => /^(?:.*:)?!?(.+?)!?$/.exec(w)?.[1] ?? '')))); return named.filter(n => words.has(n.to)) }
+/** An edited cleanup's files with its values typed out again, and with their names */
+function typedOut(repo: Repo, item: Pick<Proposal, 'origin' | 'changes'>) {
+  const o = cleanup(item as Proposal), code = sources(repo), config = o?.config ? tailwindConfigs(repo).find(f => f.path === o.config) : undefined, sheet = valuesSheet(repo, code)
+  const tokens = new Map(item.changes.flatMap(c => c.kind === 'token' && c.value ? [[c.id, cssValue(c.value as Token)] as const] : []))
+  const typed = o?.values.named && sheet && typedAgain(config ? [...code.filter(f => f.path !== config.path), config] : code, editsOf(item.changes), o.values.named, key => tokens.get(key))
+  return typed && typed !== 'more' ? { ...typed, sheet: sheet!.path } : typed || undefined
+}
+const reject = 'Reject it, then ask me for a new one.'
+/** An edit that changes more than names and values can't be checked. Undo revision goes back one step: when that brings back a change
+ *  that was checked or can be, it is the way on (sc-clean-change-edited-more); otherwise only a new cleanup is (…-edited-stuck) */
+function moreThanNames(repo: Repo, item: Proposal): Said {
+  const back = item.revised?.previous, helps = back && (cleanup(back as Proposal)?.values.state === 'done' || typeof typedOut(repo, back) === 'object')
+  if (helps) return { text: 'I can’t check this edit, because it changes more than names and values.\n\nUndo it, and you can go on with the cleanup.', next: [{ icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }] }
+  revise(repo, item.id, { stuck: digestOf(item.changes) })
+  return { text: 'I can’t check this cleanup, because an edit changes more than names and values.\n\n' + reject }
+}
+/** Undo revision on any draft. A cleanup that still can't be checked after it says so, and only Reject is left */
+export function undoEdit(repo: Repo, id: string) {
+  const done = undoRevision(repo, id), item = proposalsOf(repo).find(p => p.id === id)
+  if (cleanup(item)?.values.state !== 'edited' || typedOut(repo, item!) !== 'more') return done
+  moreThanNames(repo, item!)
+  for (const thread of threads(repo)) {
+    const last = thread.messages.at(-1)
+    if (!last?.proposals?.includes(id) || !last.next?.some(step => step.action === 'part-check:' + id)) continue
+    last.text = 'Undone. I still can’t check this cleanup, because an earlier edit also changes more than names and values.\n\n' + reject
+    last.next = undefined
+    saveThread(repo, thread)
+  }
+  return workspace(repo)
+}
 /** A checked cleanup that was edited since, checked as it is now: opened once with its values typed out and once with their names. The
  *  person's edit is in both, so it stays, whatever it does to the page */
 async function checkEdited(repo: Repo, id: string, signal: AbortSignal, step: (text: string, done?: boolean) => void): Promise<Said> {
-  const changes = proposalsOf(repo).find(item => item.id === id)!.changes
+  const start = proposalsOf(repo).find(item => item.id === id)!, { changes } = start
   try {
+    if (typedOut(repo, start) === 'more') return moreThanNames(repo, start)
     const make = () => {
-      const item = proposalsOf(repo).find(p => p.id === id && p.status === 'pending'), o = cleanup(item), code = sources(repo), config = o?.config ? tailwindConfigs(repo).find(f => f.path === o.config) : undefined
-      const tokens = new Map(changes.flatMap(c => c.kind === 'token' && c.value ? [[c.id, cssValue(c.value as Token)] as const] : []))
-      const sheet = valuesSheet(repo, code), typed = o?.values.named && sheet && typedAgain(config ? [...code.filter(f => f.path !== config.path), config] : code, editsOf(changes), o.values.named, key => tokens.get(key))
-      if (!typed) throw new Unproven('this cleanup was rewritten, so its names couldn’t be told apart')
-      return { ...typed, sheet: sheet.path }
+      const typed = typedOut(repo, start)
+      if (typeof typed !== 'object') throw new Unproven('the app’s files changed, so its values couldn’t be typed out again')
+      return { ...typed, colors: colorNames(cleanup(start)!) }
     }
     const proof = await proveValues(repo, rootOf(repo, make().sheet), make, signal, step), item = proposalsOf(repo).find(p => p.id === id && p.status === 'pending'), now = cleanup(item)
     if (!item || !now) return { text: 'This change was reviewed or removed meanwhile. Nothing was added to it.' }
     if (JSON.stringify(item.changes) !== JSON.stringify(changes)) return { text: editedLine('I'), next: again(id, 'Check again') }
+    const unseen = unseenNames(now, now.values.names, proof.shown), all = now.roles.length + now.values.names.length
     const value = new Map(item.changes.flatMap(c => c.kind === 'token' && c.value ? [[c.id, cssValue(c.value as Token)] as const] : []))
     reviseProposal(repo, id, { title: item.title, rationale: item.rationale, changes: item.changes }, { ...now, values: { ...now.values, state: 'done', names: now.values.names.map(n => ({ ...n, value: n.id && value.get(n.id) || n.value })), named: make().named,
-      proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length, ...(proof.unseen.length ? { unseen: proof.unseen } : {}) } } }, changes)
-    return { text: (proof.built ? 'I built a copy of your app and' : 'I opened a copy of your app and') + ' compared ' + count(proof.pages.length, 'page') + ' before and after. ' + (proof.pages.length === 1 ? 'It looks' : 'They look') + ' the same.\n\nNothing changes until you apply it.' }
+      proof: { ...(proof.built ? { built: true as const } : {}), edited: true, pages: proof.opened, same: proof.pages.length, ...(unseen.length ? { unseen } : {}) } } }, changes)
+    return { text: (proof.built ? 'I built' : 'I opened') + ' a copy of your app with your edit and compared ' + count(proof.pages.length, 'page') + '. Apart from your edit, ' + (proof.pages.length === 1 ? 'it looks' : 'they look') + ' the same.' + unseenLine(unseen.length, all) + '\n\nNothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) return { text: 'Stopped before the check was done. Nothing was changed.', next: again(id, 'Check again') }
     const e = error as Error & { detail?: string }
     keepParts(repo, kept => ({ ...kept, refused: [...(kept.refused ?? []), 'cleanup, edited: ' + e.message + ' | ' + String(e.detail ?? '').slice(-1500)].slice(-10) }))
-    return { text: editedLine('I'), next: again(id, 'Check again') }
+    return { text: 'I couldn’t make sure your edited cleanup is safe, so you can’t apply it yet.', next: again(id, 'Check again') }
   }
 }
 

@@ -7,7 +7,7 @@ import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, systemAt, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
-import { blocksOf, holdsExact, configPlaces, editedLine, listed, typedKinds, utility, type ColorRoles, type TypedKind, type TypedName } from '../../shared/color-roles.ts'
+import { blocksOf, holdsExact, configPlaces, editedLine, stuckLine, listed, typedKinds, utility, type ColorRoles, type TypedKind, type TypedName } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import type { System } from '../../shared/system.ts'
@@ -18,7 +18,7 @@ import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, writesNote, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
-import { partOf, placesLine, runsLine, valuesAsk, valuesEdited, valuesOf } from './part-words.ts'
+import { partOf, placesLine, runsLine, valuesAsk, valuesEdited, valuesOf, valuesStuck } from './part-words.ts'
 import { href } from './route.ts'
 import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
 import { ModePick, copy } from './areas-parts.tsx'
@@ -294,7 +294,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const colors = held ? Object.values(held.tokens).filter(t => t.type === 'color').length + (applied ? 0 : o.roles.length) : undefined
   // D124 Clean up (sc-clean-change), colors only
   const clean = !!o.clean, values = o.values, asks = valuesAsk(proposal), named = values && (values.state === 'done' || values.state === 'edited' || values.state === 'ask') ? values.names : [], inside = values?.state === 'done' || values?.state === 'edited' ? values.names.filter(v => !v.own).length : 0, fresh = o.roles.filter(r => !r.had).length + inside
-  const others = files
+  const others = files, unseen = values?.proof?.unseen ?? []
   const sysLine = clean ? [version ? 'version ' + version : '', fresh ? plural(fresh, inside ? 'value' : 'color') + ' added' : ''].filter(Boolean).join(' · ') : [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
   const shown = clean ? others[0] : undefined
   const edits = shown?.kind === 'code' && shown.value ? shown.value.edits : []
@@ -323,8 +323,9 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
     {named.length > 0 ? (o.left ?? 0) + values!.left > 0 && <div className="cnote on"><p>{plural((o.left ?? 0) + values!.left, 'other value')} typed in your code {(o.left ?? 0) + values!.left === 1 ? 'was' : 'were'} left as {(o.left ?? 0) + values!.left === 1 ? 'it is' : 'they are'}.{growsLine(values!.grows ?? [])}</p></div>
       : !!o.left && <div className="cnote"><p>{plural(o.left, 'other color')} typed in your code {o.left === 1 ? 'was' : 'were'} left as {o.left === 1 ? 'it is' : 'they are'}.</p></div>}
     {values?.state === 'done' && values.proof && <><h2 className="ovs">What was checked</h2>
-      <div className="prt"><div className="pfl">{[...(values.proof.built ? [['check', 'Your app builds', 'with its own build command', 'Yes']] : []), ['check', 'Looks the same', plural(values.proof.pages, 'page') + ', before and after', values.proof.same + ' of ' + values.proof.pages], ['eye-slash', 'Not checked', (values.proof.built ? '' : 'its build, ') + 'hover, and pages I didn’t open', '']].map(([icon, name, what, result]) =>
-        <div className="pfw" key={name}><div className="pf"><span className="pi"><Icon name={icon} size={14} /></span><b>{name}</b><small>{what}</small>{result && <span className="n">{result}</span>}</div></div>)}</div></div></>}
+      <div className="prt"><div className="pfl">{[...(values.proof.built ? [['check', 'Your app builds', 'with its own build command', 'Yes']] : []), ['check', 'Looks the same', plural(values.proof.pages, 'page') + (values.proof.edited ? ', apart from your edit' : ', before and after'), values.proof.same + ' of ' + values.proof.pages], ['eye-slash', 'Not checked', (values.proof.built ? '' : 'its build, ') + (!unseen.length ? '' : unseen.length === 1 ? 'this name, ' : 'these ' + unseen.length + ' names, ') + 'hover, and pages I didn’t open', '']].map(([icon, name, what, result]) =>
+        <div className="pfw" key={name}><div className="pf"><span className="pi"><Icon name={icon} size={14} /></span><b>{name}</b><small>{what}</small>{result && <span className="n">{result}</span>}</div>
+          {name === 'Not checked' && unseen.length > 0 && <ul className="prt-un">{unseen.map(n => <li key={n}>{n}</li>)}</ul>}</div>)}</div></div></>}
     {!asks && <><h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(code.length + 1, 'file')}</small></h2>
     <FileRows rows={[
       // Its tokens are the rows above, so the system file's row doesn't open
@@ -336,8 +337,8 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
       {diffRows(edits, shown.id)}</div>}</>}
   </div>
 }
-const kindTitle = { text: 'Text sizes', leading: 'Line height and letter spacing', space: 'Spacing', corner: 'Corners', shadow: 'Shadows', line: 'Borders' }
-const Sample = ({ kind, value }: TypedName) => <span className="mk1" style={kind === 'text' ? { fontSize: value } : undefined}>{kind === 'text' ? 'Aa' : <i style={kind === 'corner' ? { width: 16, height: 16, borderRadius: value, background: 'var(--ink-3)' } : kind === 'shadow' ? { width: 14, height: 14, borderRadius: 3, background: 'var(--object)', boxShadow: value } : kind === 'line' ? { width: 18, height: value, background: 'var(--ink)' } : { width: `min(${value}, 20px)`, height: 8, background: 'var(--ink-3)' }} />}</span>
+const kindTitle = { text: 'Text sizes', leading: 'Line heights', space: 'Spacing', corner: 'Corners', shadow: 'Shadows', line: 'Borders' }
+const Sample = ({ kind, value }: TypedName) => <span className="mk1" style={kind === 'text' ? { fontSize: value } : undefined}>{kind === 'text' ? 'Aa' : <i style={kind === 'corner' ? { width: 18, height: 18, boxSizing: 'border-box', border: 'solid var(--ink-3)', borderWidth: '2px 2px 0 0', borderTopRightRadius: `min(${value}, 18px)` } : kind === 'leading' ? { width: 14, height: `min(${value}, 24px)`, boxSizing: 'border-box', border: 'solid var(--ink-3)', borderWidth: '2px 0' } : kind === 'shadow' ? { width: 14, height: 14, borderRadius: 3, background: 'var(--object)', boxShadow: value } : kind === 'line' ? { width: 18, height: value, background: 'var(--ink)' } : { width: `min(${value}, 20px)`, height: 8, borderRadius: 2, background: 'var(--ink-3)' }} />}</span>
 /** "Corners and spacing are among them, because …": the kinds that stay typed in an app whose sizes grow with the screen */
 const growsLine = (kinds: TypedKind[]) => { const all = [...kinds].filter(kind => kind !== 'leading').sort((a, b) => Number(a === 'space') - Number(b === 'space')).map(kind => kindTitle[kind].toLowerCase()).join(' and '); return all && ' ' + all[0].toUpperCase() + all.slice(1) + ' are among them, because your app’s sizes grow on wide screens and these don’t.' }
 /** A section's rows (sc-clean-change): up to four in full, and from five the three used most, with the rest one press away */
@@ -473,7 +474,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={valuesEdited(proposal) && !stale ? editedLine('Declar') : !undone && !stale ? !own && ((workspace.initialized ? wroteNote : writesNote)(proposal)) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={valuesEdited(proposal) && !stale ? valuesStuck(proposal) ? stuckLine : editedLine('Declar') : !undone && !stale ? !own && ((workspace.initialized ? wroteNote : writesNote)(proposal)) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">

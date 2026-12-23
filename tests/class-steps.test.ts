@@ -147,11 +147,14 @@ test('an edited cleanup typed out again: the edit stays, the names go back to wh
   const css = four(), files = [page(el('hover:text-[11px] border-b-[1px] border bg-[#fff]', 3)), css], draft = withSizes(files, [], { sheet: css.path }, never)!
   const edits = new Map(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : [])), page1 = edits.get('src/a.tsx')!
   const edited = new Map(edits).set('src/a.tsx', page1.map(e => ({ ...e, after: e.after.replaceAll('bg-[#fff]', 'bg-[#eee]') })))
-  const again = typedAgain(files, edited, draft.named, id => id === 'text.2xs' ? '12px' : undefined)!, a = again.files.find(f => f.path === 'src/a.tsx')!
+  const again = typedAgain(files, edited, draft.named, id => id === 'text.2xs' ? '12px' : undefined)
+  assert.ok(typeof again === 'object')
+  const a = again.files.find(f => f.path === 'src/a.tsx')!
   assert.equal(a.before, page(el('hover:text-[12px] border-b-[1px] border bg-[#eee]', 3)).text)
   assert.equal(a.after, page(el('hover:text-2xs border-b border bg-[#eee]', 3)).text)
   assert.ok(again.named.some(n => n.from === 'text-[12px]' && n.to === 'text-2xs' && n.value === '12px'))
-  assert.equal(typedAgain(files, new Map(edits).set('src/a.tsx', page1.map(e => ({ ...e, after: e.after.replace('hover:text-2xs', 'mt-2 hover:text-2xs') }))), draft.named, () => undefined), undefined)
+  assert.equal(typedAgain(files, new Map(edits).set('src/a.tsx', page1.map(e => ({ ...e, after: e.after.replace('hover:text-2xs', 'mt-2 hover:text-2xs') }))), draft.named, () => undefined), 'more')
+  assert.equal(typedAgain([], edited, draft.named, () => undefined), undefined)
 })
 test('what gets no name is counted: letter spacing, fonts, widths and positions, each value once', () => {
   const left = typedSizes([page(el('tracking-[0.5px] w-[200px] h-[200px] -top-[2px] font-[450] font-[var(--x)] w-[calc(100%-2rem)] h-[60vh] w-[50%] p-[7px]', 2))], otherReader)

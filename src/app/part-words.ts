@@ -12,6 +12,8 @@ export const valuesOf = (proposal?: Pick<Proposal, 'origin'>): TypedValues | und
 export const valuesAsk = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && valuesOf(proposal)?.state === 'ask' && proposal.origin?.kind === 'color-roles' && !proposal.origin.questions.length
 /** Checked, then edited: it can't be applied before it is checked again (sc-clean-change-edited) */
 export const valuesEdited = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && valuesOf(proposal)?.state === 'edited'
+/** Nothing but Reject is left (sc-clean-change-edited-stuck) */
+export const valuesStuck = (proposal?: Pick<Proposal, 'origin' | 'status'>) => valuesEdited(proposal) && !!valuesOf(proposal)?.stuck
 export type PartAnswer = 'same' | 'separate' | 'check' | /** and don't ask again for this project */ 'always' | 'later' | /** Opens a cleanup whose values need the check first */ 'review'
 export const partAnswers: Record<PartAnswer, string> = { same: 'Same thing', separate: 'Keep separate', check: 'Run them', always: 'Run them', later: 'Not now', review: 'Review the cleanup' }
 /** A next step that answers a component cleanup's change: part-same:<id>, part-separate:<id>, part-check:<id> */

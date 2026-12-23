@@ -78,18 +78,22 @@ export type Look = { path: string; mode: string; width: number; before: string[]
 const applies = (variants: string, look: Look) => variants.split(/:(?![^[]*\])/).filter(Boolean).every(v => v === 'dark' ? look.mode === 'Dark' : /^(?:sm|md|lg|xl)$/.test(v) ? look.width >= 1280 : /^max-(?:sm|md|lg|xl|2xl)$/.test(v) ? look.width < 640 : false)
 /** Where the new names could be seen. A page that draws nothing, a loader, an error or a sign-in screen looks the same whatever a name
  *  does, so it was compared only if a renamed value shows on it. A name that was in the app already counts only where it is new */
-export function whereShown(looks: Look[], names: Named[]) {
-  const pages = new Set<string>(), shown = new Set<string>()
+/** colors: the names the change gives colors. original: the pages without those names, when there are such */
+export function whereShown(looks: (Look & { original?: string[] })[], names: Named[], colors: string[] = []) {
+  const pages = new Set<string>(), shown = new Set<string>(), painted = new Set<string>()
   for (const look of looks) for (const at of look.drawn) {
-    const was = new Set((look.before[at] ?? '').split(/\s+/))
+    const was = new Set((look.before[at] ?? '').split(/\s+/)), first = look.original && new Set((look.original[at] ?? '').split(/\s+/))
     for (const cls of (look.after[at] ?? '').split(/\s+/)) {
       const m = /^((?:.*:)?)(!?)(.+?)(!?)$/.exec(cls)
-      if (!m || was.has(cls) || !applies(m[1], look)) continue
+      if (!m || !applies(m[1], look)) continue
+      const color = colors.find(name => m[3].replace(/\/[^/]*$/, '').endsWith('-' + name) && !(first ? first.has(cls) : false))
+      if (color) painted.add(color)
+      if (was.has(cls)) continue
       const name = names.find(n => n.to === m[3] && was.has(m[1] + m[2] + n.from + m[4]))
       if (name) { pages.add(look.path); shown.add(name.to) }
     }
   }
-  return { pages: [...pages], shown: [...shown], unseen: [...new Set(names.map(n => n.to))].filter(to => !shown.has(to)) }
+  return { pages: [...pages], shown: [...shown], painted: [...painted], unseen: [...new Set(names.map(n => n.to))].filter(to => !shown.has(to)) }
 }
 /** The elements a person could see on the page, by their place in readValues's order, and the numbers in attr of those that carry it.
  *  Not one that is hidden, off the page, or behind a cover over the whole screen, such as a loader. It runs in the browser too */

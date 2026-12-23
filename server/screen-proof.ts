@@ -441,8 +441,8 @@ export type ValueProof = { built?: true; typed?: true; /** The pages that look t
  *  from the app's files, and is asked again at the end, since the person may have gone on working. colored: the files with the
  *  change's colors alone, when it has some. A class that reads a color by name compiles to another rule, so the colors are compared
  *  as the page shows them, against the app as it is, and the rest rule by rule against the colors */
-export async function proveValues(repo: Repo, root: string, make: () => { files: Swap[]; colored?: Swap[]; named: Named[] }, signal: AbortSignal, step: Step = () => undefined): Promise<ValueProof> {
-  const { files, colored, named } = make()
+export async function proveValues(repo: Repo, root: string, make: () => { files: Swap[]; colored?: Swap[]; named: Named[]; /** The names its colors get */ colors?: string[] }, signal: AbortSignal, step: Step = () => undefined): Promise<ValueProof> {
+  const { files, colored, named, colors } = make()
   return inCopy(repo, root, signal, step, async ({ modes, put, builds, start, open, all }) => {
     const proof: ValueProof = { opened: 0, pages: [], modes, shown: [], unseen: [], ...await builds(files) }
     step('Built a copy of your app', true)
@@ -494,9 +494,9 @@ export async function proveValues(repo: Repo, root: string, make: () => { files:
     proof.pages = [...good].filter(path => !moves.has(path))
     if (!proof.pages.length) throw Object.assign(new Unproven('the pages change by themselves, so I couldn’t compare them'), { detail: [...moves].map(m => m.join(': ')).join('\n') })
     // A page where none of the new names shows was opened, not compared: empty before and after is not the same as unchanged
-    const where = whereShown(jobs.flatMap((job, i) => { const a = one[i], b = three[i]; return a && b && proof.pages.includes(job.path) ? [{ path: job.path, mode: job.mode, width: job.size.width, before: a.values!.classes, after: b.values!.classes, drawn: b.drawn }] : [] }), named)
+    const where = whereShown(jobs.flatMap((job, i) => { const a = one[i], b = three[i]; return a && b && proof.pages.includes(job.path) ? [{ path: job.path, mode: job.mode, width: job.size.width, before: a.values!.classes, after: b.values!.classes, drawn: b.drawn, ...(was?.[i] ? { original: was[i]!.values!.classes } : {}) }] : [] }), named, colors)
     if (!where.pages.length) throw Object.assign(new Unproven('none of them showed on a page I could open'), { detail: 'Opened, with no new name in sight: ' + proof.pages.join(', ') })
-    proof.pages = where.pages; proof.shown = where.shown; proof.unseen = where.unseen
+    proof.pages = where.pages; proof.shown = [...where.shown, ...where.painted]; proof.unseen = where.unseen
     step('Compared them', true)
     if (JSON.stringify(make().files) !== JSON.stringify(files)) throw new Error('The files changed while Declar checked them. Try again.')
     return proof
