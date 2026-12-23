@@ -154,6 +154,13 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
   // The new components beside them are counted the same way
   const parts = made.size > 2 ? made : new Set<string>()
   if (line) what.set(systemFile, [line, ...(parts.size ? [parts.size + ' new components'] : []), ...what.get(systemFile)!.filter(words => !each.has(words) && !parts.has(words))])
+  // Never published: whoever reads the pull request sees the end result, not the versions that led to it
+  const first = what.has(systemFile) && !proposalsOf(repo).some(item => item.published && item.published.state !== 'closed') && await git(repo.path, 'cat-file', '-e', 'HEAD:' + systemFile).then(() => false, () => true)
+  if (first) {
+    const all = new Map(Object.entries(system.tokens).map(([id, after]) => [id, { before: null, after }]))
+    const named = (entries: Record<string, { name: string }>, one: string) => { const made = Object.values(entries); return made.length > 2 ? [plural(made.length, 'new ' + one)] : made.map(entry => entry.name + ' new ' + one) }
+    what.set(systemFile, [tokensLine(system, all, Object.keys(system.unread ?? {}).filter(id => !system.tokens[id]).length), ...named(system.components, 'component'), ...named(system.guidelines, 'guideline')].filter(Boolean))
+  }
   // A system file Declar wrote outside a change (a new project's Starter) goes out too, until it is on main
   const fresh = !what.has(systemFile) && readSystem(repo).initialized && await git(repo.path, 'ls-files', '--error-unmatch', '--', systemFile).then(() => false, () => true)
   if (fresh) what.set(systemFile, [])

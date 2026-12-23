@@ -147,6 +147,26 @@ test('Publish describes a colors change: version, roles, and the class edits in 
   assert.deepEqual(preview.files.filter(f => f.classes !== undefined).map(f => [f.path, f.classes]), [['app/(dashboard)/page.tsx', 6], ['app/(dashboard)/second.tsx', 2]])
 })
 
+// A first publish read "27 colors … · version 2: 35 colors": with nothing on GitHub yet, only the end result counts
+test('a first publish says what the system holds in the end, not each version on the way', async () => {
+  const repo = app('first-publish')
+  execFileSync('git', ['rm', '-q', '--cached', '--ignore-unmatch', '.declar/system.json'], { cwd: repo.path })
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'app'], { cwd: repo.path })
+  const held = Object.values(store.readSystem(repo).system.tokens).filter(token => token.type === 'color').length
+  const color = (components: number[]) => ({ type: 'color', value: { colorSpace: 'srgb', components } })
+  const part = (name: string) => ({ kind: 'component', id: name.toLowerCase(), value: { name, description: '', source: '', example: '' } })
+  store.decideProposal(repo, store.draftProposal(repo, { title: 'One', rationale: 'Test.', changes: [
+    { kind: 'token', id: 'one', value: color([1, 0, 0]) }, { kind: 'token', id: 'two', value: color([0, 1, 0]) }, { kind: 'token', id: 'gone', value: color([0, 0, 1]) }, part('Button'), part('Card'), part('Input')
+  ] }, 'T').id, 'apply')
+  store.decideProposal(repo, store.draftProposal(repo, { title: 'Two', rationale: 'Test.', changes: [{ kind: 'token', id: 'gone', value: null }] }, 'T').id, 'apply')
+  const made = systemTool(repo, 'make_color_tokens', { names: [{ value: 'orange-500', name: 'brand' }, { value: 'gray-900', name: 'ink' }], questions: [], keep: ['white'] }, { author: 'Declar' }) as { id: string }
+  store.decideProposal(repo, made.id, 'apply')
+  const { previewPublish } = await import('../server/publish.ts')
+  const file = (await previewPublish(repo)).files.find(f => f.path === '.declar/system.json')!
+  const modes = store.readSystem(repo).system.modes ?? []
+  assert.equal(file.what, (held + 4) + ' colors' + (modes.length > 1 ? ', Light and Dark' : '') + ' · 3 new components')
+})
+
 // Test round 8 (Priya, Elif): "turn the orange into tokens" joined a pending draft (D131); answering its questions revised that
 // draft with the colors change alone, and the draft's own change was gone
 test('answering a colors change folded into another draft keeps what that draft held', () => {
