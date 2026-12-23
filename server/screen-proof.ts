@@ -125,7 +125,7 @@ const plainHook = (scripts: Record<string, string>, name: string) => !scripts['p
 /** Type errors by file and message: the lines move, and an app may have some already */
 const typeErrors = (output: string) => [...output.matchAll(/^(.+?)\(\d+,\d+\): error (TS\d+: .*)$/gm)].map(m => m[1] + ' ' + m[2]).sort()
 
-type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; /** The elements that could be seen (server/value-proof.ts) */ drawn: number[]; image: string; title: string; /** Each element as the browser made it (server/value-proof.ts) */ values?: Seen; /** The tag and classes of everything that shows */ dressed: string[] }
+type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; /** The elements that could be seen (server/value-proof.ts) */ drawn: number[]; image: string; title: string; /** Nothing came on the page in 20 seconds */ blank?: true; /** Each element as the browser made it (server/value-proof.ts) */ values?: Seen; /** The tag and classes of everything that shows */ dressed: string[] }
 const widths = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]
 const most = 6
 
@@ -160,7 +160,7 @@ export async function look(context: any, base: string, path: string, mode: strin
     if (!answer || answer.status() >= 400) return undefined
     await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
     // On a busy Mac an app can still be starting: its root was there and empty (bolt-practices, 23 Dec). One that stays empty is looked at as it is
-    await page.waitForFunction(() => [...document.body?.querySelectorAll('*:not(script, style, link, noscript, template)') ?? []].some(el => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0 && (!!el.textContent?.trim() || /^(img|svg|canvas|video|input|button|iframe)$/i.test(el.tagName)) }), undefined, { timeout: 20000 }).catch(() => undefined)
+    const drew = await page.waitForFunction(() => [...document.body?.querySelectorAll('*:not(script, style, link, noscript, template)') ?? []].some(el => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0 && (!!el.textContent?.trim() || /^(img|svg|canvas|video|input|button|iframe)$/i.test(el.tagName)) }), undefined, { timeout: 20000 }).then(() => true, () => false)
     // Without transitions while the theme is switched: a sidebar that fades from one to the other was pictured on its way (bolt-practices)
     await page.evaluate((dark: boolean) => { const root = document.documentElement, still = new CSSStyleSheet(), own = [...document.adoptedStyleSheets]; still.replaceSync('*, ::before, ::after { transition: none !important }'); document.adoptedStyleSheets = [...own, still]; if (dark) { root.classList.add('dark'); root.dataset.theme = 'dark' } else { root.classList.remove('dark'); if (root.dataset.theme === 'dark') root.dataset.theme = 'light' }; void root.offsetWidth; for (const el of document.querySelectorAll('*')) void getComputedStyle(el).color; document.adoptedStyleSheets = own; void root.offsetWidth }, mode === 'Dark')
     // Next.js's own badge isn't the app's; its error dialog means the page didn't open
@@ -203,7 +203,7 @@ export async function look(context: any, base: string, path: string, mode: strin
     }, { attr, counted: countedIds.source, values, lovable, drawn, longNumber: longNumber.source })
     const seen = values ? await page.evaluate(readValues) as Seen : undefined, plain = (text: string) => withoutPort(text, base)
     const at = new URL(page.url()), visible = await page.evaluate(drawnOn, attr) as { drawn: number[]; marks: number[] }
-    return { ...(seen ? { values: { classes: seen.classes, rules: seen.rules.map(r => ({ at: r.at, text: plain(r.text) })), styles: seen.styles.map(style => plain(style).replace(/^(?:d|x|y|cx|cy): .*$/gm, shortNumber)) } } : {}), path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read, ...visible, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }
+    return { ...(seen ? { values: { classes: seen.classes, rules: seen.rules.map(r => ({ at: r.at, text: plain(r.text) })), styles: seen.styles.map(style => plain(style).replace(/^(?:d|x|y|cx|cy): .*$/gm, shortNumber)) } } : {}), path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...(drew ? {} : { blank: true as const }), ...read, ...visible, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }
   } catch { return undefined } finally { await page.close().catch(() => undefined) }
 }
 /** Every rule that was there still is, in the same order. More may have come: Tailwind reads the new file's words too */
@@ -454,7 +454,10 @@ export async function proveValues(repo: Repo, root: string, make: () => { files:
     const pages: Shot[] = []
     for (const s of await all(paths.map(path => ({ path, mode: 'Light', size: widths[0] })), '')) if (s && !pages.some(p => p.final === s.final)) pages.push(s)
     if (!pages.length) throw new Unproven('I couldn’t run your app')
-    const jobs = pages.slice(0, most).flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
+    // A page that draws nothing can't show a name: left out here, or each look at it would wait 20 seconds more
+    const drew = pages.slice(0, most).filter(p => !p.blank)
+    if (!drew.length) throw Object.assign(new Unproven('none of them showed on a page I could open'), { detail: 'Opened, and nothing came on: ' + pages.map(p => p.path).join(', ') })
+    const jobs = drew.flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
     proof.opened = Math.min(pages.length, most)
     const shows = (a: Shot, b: Shot | undefined) => !b ? 'did not open' : a.final !== b.final || a.dom !== b.dom ? differs(a, { ...b, css: a.css }) : sameImage(a.image, b.image) ? undefined : differs({ ...a, css: [] }, { ...b, css: [] })
     const differ = (a: Shot, b: Shot | undefined, names: Named[]) => !b || a.final !== b.final || a.dom !== b.dom ? shows(a, b) : valuesDiffer(a.values!, b.values!, names) ?? shows(a, b)
