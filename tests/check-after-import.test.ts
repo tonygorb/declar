@@ -111,8 +111,8 @@ test('Check says what it read, and that the app also uses Tailwind’s own color
   const more = checkReply({ ...clean, palette: { count: 6, top: 'green-500' } })
   assert.equal(more.text, 'No findings in your tokens and stylesheets, in Light and Dark.\n\nYour app also uses 6 of Tailwind’s own colors, like green-500, that aren’t in your system.')
   assert.deepEqual(more.next, [{ icon: 'palette', label: 'Open Color', action: 'open:color' }])
-  // Counted in the app: one the system holds by value isn't left out of it
-  const { repo } = appOf('uses', '  <p className="bg-green-500 text-white">x</p>\n')
+  // Counted in the app: the one named isn't white or black when there is another
+  const { repo } = appOf('uses', '  <p className="bg-green-500 text-black">x</p>\n'.repeat(2) + '  <p className="text-black">x</p>\n')
   runCheck(repo, { thread: true })
-  assert.ok(store.threads(repo).find(t => t.title === 'Check the system')!.messages.at(-1)!.text.endsWith('\n\nYour app also uses 1 of Tailwind’s own colors, green-500, that isn’t in your system.'))
+  assert.ok(store.threads(repo).find(t => t.title === 'Check the system')!.messages.at(-1)!.text.endsWith('\n\nYour app also uses 2 of Tailwind’s own colors, like green-500, that aren’t in your system.'))
 })

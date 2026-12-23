@@ -282,11 +282,12 @@ export function nothingRepeats(repo: Repo) {
   if (!names || handWrittenOf(repo).literals.some(l => l.uses >= 3) || paletteOf(repo).some(c => c.uses >= 10)) return ''
   return 'Read ' + repo.name + '. It has names for ' + names.toLocaleString('en-US') + (names === 1 ? ' color' : ' colors') + ', and nothing else repeats often enough to need a name.'
 }
-/** Tailwind's own colors the classes use and the system doesn't hold, by name or by value: how many, and the most used one */
+/** Tailwind's own colors the classes use and the system doesn't hold, by name or by value: how many, and the most used one, which
+ *  is white or black only when nothing else is left: most systems have a white of their own, for one of the modes */
 export function paletteLeft(repo: Repo) {
   const { system } = readSystem(repo), own = ownNames(repo)
   const left = paletteOf(repo).filter(c => c.uses && !system.tokens[c.key] && !system.tokens['color.' + c.key] && !own.match(c.value).sameAs).sort((a, b) => b.uses - a.uses)
-  return left.length ? { count: left.length, top: left[0].key } : undefined
+  return left.length ? { count: left.length, top: (left.find(c => !/^(white|black)$/.test(c.key)) ?? left[0]).key } : undefined
 }
 /** Tailwind's own colors in the app's classes, on either version */
 export const paletteOf = (repo: Repo) => tailwind3(repo, styles(repo)) ? tailwindColors(repo) : standardOf(repo).parts.find(p => p.part === 'Color')?.groups.flatMap(g => g.values) ?? []
