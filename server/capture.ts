@@ -89,6 +89,8 @@ export function startApp(repo: Repo, dev: DevScript, signal: AbortSignal, timeou
       // An address in a line that says the port is taken is another program's, not one this script opened: Declar capturing itself
       // said it had started an app that never ran (22 Dec). The script then ends, and who holds the port is looked at (startOwn)
       const found = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d+[^\s'"]*/.exec(output.split('\n').filter(line => !/EADDRINUSE|\bin use\b/i.test(line)).join('\n'))
+      // Create React App says its address only when nothing in the app has a warning. Started on a port it was given, that is where it is
+        ?? (env.PORT && /\breact-scripts\b/.test(dev.line) && /Compiled with warnings|webpack compiled with \d+ warning/.test(output) ? ['http://localhost:' + env.PORT] : null)
       if (!found || settled) return
       const url = found[0].replace('0.0.0.0', 'localhost').replace(/[.,;)]+$/, '')
       void waitFor(url, signal).then(() => { if (settled) return; settled = true; clearTimeout(timer); resolve({ url, child, stop }) }, error => fail((error as Error).message))

@@ -115,7 +115,7 @@ export function notProven(repo: Repo, root: string): string | undefined {
   let packages: object = {}
   try { const pkg = JSON.parse(readFileSync(join(app.path, 'package.json'), 'utf8')); packages = { ...pkg.dependencies, ...pkg.devDependencies } } catch { /* devScript read it a moment ago */ }
   const on = named.length ? named.every(kind => proven.includes(kind)) : proven.some(kind => kind in packages)
-  return on ? undefined : 'I can only clean up components in ' + new Intl.ListFormat('en-US', { type: 'conjunction' }).format(provenNames) + ' apps for now'
+  return on ? undefined : 'I can only clean up components in apps made with ' + new Intl.ListFormat('en-US', { type: 'disjunction' }).format(provenNames) + ' for now'
 }
 const plainHook = (scripts: Record<string, string>, name: string) => !scripts['pre' + name] && !scripts['post' + name]
 /** Type errors by file and message: the lines move, and an app may have some already */
@@ -253,15 +253,19 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     const proof: PartProof = { places: made.places.length, pages: [], modes: [], seen: [], pictures: [] }
     const tsc = [join(copy.path, 'node_modules/typescript/bin/tsc'), join(dir, 'node_modules/typescript/bin/tsc')].find(existsSync), config = ['tsconfig.app.json', 'tsconfig.json'].find(f => existsSync(join(copy.path, f)))
     const types = () => run(process.execPath, [tsc!, '--noEmit', '-p', config!], copy.path, env, building, signal, 240000)
-    const build = () => run(how.npm!, ['run', 'build'], copy.path, { ...env, NODE_ENV: 'production' }, building, signal, 600000)
+    const build = (more: Record<string, string> = {}) => run(how.npm!, ['run', 'build'], copy.path, { ...env, NODE_ENV: 'production', ...more }, building, signal, 600000)
     // The build first: it writes files the types need (next-env.d.ts), so both type checks see the same ones
-    const built = how.builds ? await build() : undefined
+    let built = how.builds ? await build() : undefined
     stopped()
     if (built?.code) {
       put(made.files, 'before')
       const alone = await build()
       stopped()
-      throw Object.assign(new Unproven(alone.code ? 'a copy of your app doesn’t build, with or without this change' : 'your app didn’t build'), { detail: built.output.slice(-3000) })
+      // Create React App takes any warning as an error where CI is set, as it is here. An app that has some builds for the person, so it is
+      // built as they do. One that has none was built the strict way above, so the change never adds the first
+      const warned = !!alone.code && /Treating warnings as errors because process\.env\.CI/.test(alone.output)
+      if (warned) { put(made.files, 'after'); built = await build({ CI: 'false' }); stopped() }
+      if (built.code) throw Object.assign(new Unproven(alone.code && !warned ? 'a copy of your app doesn’t build, with or without this change' : 'your app didn’t build'), { detail: built.output.slice(-3000) })
     }
     const now0 = tsc && config ? await types() : undefined
     stopped()
