@@ -161,3 +161,17 @@ test('TanStack Router: a part is looked for on the pages that draw it, by the ad
   const { readParts } = await import('../server/parts.ts')
   assert.deepEqual(readParts(repo).groups.find(g => g.tag === 'p')!.pages, ['/b', '/sign-in'])
 })
+
+test('a link the app left in its copy is never written through', async () => {
+  const { placeIn } = await import('../server/screen-proof.ts')
+  const copy = join(root, 'linked'), outside = join(root, 'outside')
+  mkdirSync(join(copy, 'src'), { recursive: true }); mkdirSync(outside); writeFileSync(join(outside, 'a.tsx'), 'mine')
+  symlinkSync(join(outside, 'a.tsx'), join(copy, 'src/a.tsx')); symlinkSync(outside, join(copy, 'src/ui'))
+  placeIn(copy, 'src/a.tsx', 'new')
+  assert.equal(readFileSync(join(copy, 'src/a.tsx'), 'utf8'), 'new')
+  assert.throws(() => placeIn(copy, 'src/ui/a.tsx', 'new'), /changes its own files/)
+  assert.throws(() => placeIn(copy, 'src/ui/a.tsx', undefined), /changes its own files/)
+  assert.equal(readFileSync(join(outside, 'a.tsx'), 'utf8'), 'mine')
+  placeIn(copy, 'src/new/b.tsx', 'b'); placeIn(copy, 'src/new/b.tsx', 'c'); assert.equal(readFileSync(join(copy, 'src/new/b.tsx'), 'utf8'), 'c')
+  placeIn(copy, 'src/new/b.tsx', undefined); assert.equal(existsSync(join(copy, 'src/new/b.tsx')), false)
+})

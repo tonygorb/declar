@@ -22,6 +22,14 @@ export type Step = (text: string, /** It ended: what is kept in the conversation
 
 const secret = /(^|\/)(\.env(\.[\w.-]+)?|[\w.-]+\.env|\.dev\.vars(\.[\w.-]+)?|secrets?(\.[\w-]+)*\.(json|ya?ml|toml)|[\w.-]+\.tfvars|\.pypirc|\.git-credentials|[\w.-]*firebase-adminsdk[\w.-]*\.json|\.npmrc|\.netrc|[\w.-]+\.(pem|key|p12|pfx|keystore)|service-?account[\w.-]*\.json|credentials(\.json)?)$/i
 const example = /\.(example|sample|template)$/i
+/** Writes a file in the copy, or takes it away. The app has run there and may have put a link in its place or above it: none is
+ *  followed, so nothing outside the copy is ever written (the app can leave links; it can't write through them itself) */
+export function placeIn(dir: string, file: string, text: string | undefined) {
+  const at = join(dir, file), folders = posix.dirname(file).split('/')
+  for (let n = 1; n <= folders.length; n++) if (lstatSync(join(dir, ...folders.slice(0, n)), { throwIfNoEntry: false })?.isSymbolicLink()) throw new Unproven('your app changes its own files while it runs')
+  rmSync(at, { force: true })
+  if (text !== undefined) { mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, text, { flag: 'wx' }) }
+}
 const caches = /(^|\/)(\.cache|\.vite|\.vite-temp|\.next|\.turbo)$/
 
 /** The app as Git would take it, uncommitted edits included, with its installed packages; no secrets, no history, no remote */
@@ -238,7 +246,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     mkdirSync(walls, { recursive: true, mode: 0o700 })
     const shut = (port?: number) => box(join(walls, boxes++ + '.sb'), [realpathSync(dir), realpathSync(home)], [realpathSync(repo.path)], [door!.port, ...(port ? [port] : [])], next)
     const building = await shut()
-    const put = (files: MadePart['files'], side: 'before' | 'after') => { for (const f of files) { const at = join(dir, f.path); if (side === 'before' && !f.before) rmSync(at, { force: true }); else { mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, f[side]) } } }
+    const put = (files: MadePart['files'], side: 'before' | 'after') => { for (const f of files) placeIn(dir, f.path, side === 'before' && !f.before ? undefined : f[side]) }
 
     // ---------- Its types, then its build, with the change in
     put(made.files, 'after')
@@ -267,7 +275,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     step('Built a copy of your app', true)
     // ---------- Its pages, before and after
     step('Opening its pages')
-    const shots = captureDir(dataPath, repo), temp = join(dir + '-home', 'shots')
+    const shots = captureDir(dataPath, repo), temp = join(walls, 'shots')
     mkdirSync(shots, { recursive: true }); mkdirSync(temp, { recursive: true })
     const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx']).some(f => /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/.test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
     const start = async () => { try { const port = await freePort(); return await startApp(copy, how.dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error & { output?: string }).output ?? (error as Error).message }) } }
