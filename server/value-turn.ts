@@ -88,9 +88,9 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
   }
 }
 
-const words = { text: 'text sizes', corner: 'corners', shadow: 'shadows', line: 'borders' }, one = { text: 'a text size', corner: 'a corner', shadow: 'a shadow', line: 'a border' }
+const words = { text: 'text sizes', leading: 'line heights', space: 'spacing', corner: 'corners', shadow: 'shadows', line: 'borders' }, one = { text: 'a text size', leading: 'a line height', space: 'spacing', corner: 'a corner', shadow: 'a shadow', line: 'a border' }
 /** The value it repeats most, as the report says it: 11px text, 10px corners, 3px rings */
-const said = (v: TypedName) => v.value + ' ' + (v.kind === 'text' ? 'text' : v.kind === 'corner' ? 'corners' : /^ring/.test(v.name) ? 'rings' : /^outline/.test(v.name) ? 'outlines' : 'borders')
+const said = (v: TypedName) => v.value + ' ' + (v.kind === 'text' ? 'text' : v.kind === 'space' ? 'spacing' : v.kind === 'leading' ? 'line height' : v.kind === 'shadow' ? 'shadows' : v.kind === 'corner' ? 'corners' : /^ring/.test(v.name) ? 'rings' : /^outline/.test(v.name) ? 'outlines' : 'borders')
 /** The report right after an import (sc-clean-report), when the cleanup names more than colors: counted here, said word for word */
 export function reportOf(repo: Repo, item: Proposal) {
   const o = cleanup(item)

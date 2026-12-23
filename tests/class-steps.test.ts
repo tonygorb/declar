@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cornerReader, lineReader, nameCorners, nameLines, pixelsOf, shadowNameWrong, shadowReader, variablesIn } from '../server/class-steps.ts'
+import { cornerReader, lineReader, nameCorners, nameLines, nameSpaces, pixelsOf, shadowNameWrong, shadowReader, spaceReader, variablesIn } from '../server/class-steps.ts'
 import { sizeSwapper, typedSizes } from '../server/class-sizes.ts'
 import { stepDraft, withSizes } from '../server/size-draft.ts'
 import { withEdits } from '../server/tailwind-colors.ts'
@@ -111,4 +111,35 @@ test('a named shadow read back: Tailwind 3’s second line isn’t a difference,
   const after = (value: string, shows = 'a') => ({ classes: ['p shadow-card'], rules: [{ at: '', text: ':root { --shadow-card: ' + value + '; }' }, { at: '', text: '.shadow-card { --tw-shadow: var(--shadow-card); --tw-shadow-colored: var(--shadow-card); ' + box + ' }' }], styles: ['--shadow-card: ' + value + '\n--tw-shadow: ' + value + '\n--tw-shadow-colored: ' + value + '\nbox-shadow: ' + shows] })
   assert.equal(valuesDiffer(before, after(two), names), undefined)
   assert.ok(valuesDiffer(before, after(two.replace('30px', '31px')), names)); assert.ok(valuesDiffer(before, after(two, 'b'), names))
+})
+test('spacing: Tailwind counts four pixels to one; Tailwind 3 gets what it hasn’t', () => {
+  const names = (files: { path: string; text: string }[], conf?: { path: string; text: string }) => puts(nameSpaces('space', ['7px', '8px', '9px', '1px', '5.3px', '0px', '0.5rem'], files, conf, [16, 16]))
+  assert.deepEqual(names([four()]), [['7px', '1.75', 'tailwind'], ['8px', '2', 'tailwind'], ['9px', '2.25', 'tailwind'], ['1px', 'px', 'tailwind']])
+  assert.deepEqual(names([three], config()), [['7px', '1.75', 'new'], ['8px', '2', 'tailwind'], ['9px', '2.25', 'new'], ['1px', 'px', 'tailwind']])
+  assert.equal(names([four('', '  --spacing: 0.2rem;\n')]), undefined); assert.equal(nameSpaces('space', ['7px'], [four()], undefined, [16, 19]), undefined)
+  assert.deepEqual(names([four('', '  --spacing-gutter: 7px;\n')])![0], ['7px', 'gutter', 'app'])
+  assert.deepEqual(puts(nameSpaces('leading', ['22px', '24px'], [three], config(), [16, 16])), [['22px', 'leading-5.5', 'new'], ['24px', 'leading-6', 'tailwind']])
+})
+test('spacing: the classes that take it, and the change it makes', () => {
+  const swap = (cls: string, below = false) => sizeSwapper([page(el(cls))], [], spaceReader('space', below))(page(el(cls)), new Map([['7px', '-1.75']])).text.match(/className="([^"]+)"/)![1]
+  assert.equal(swap('px-[7px] -mt-[7px] md:gap-[7px] w-[7px] top-[7px] py-2'), 'px-1.75 -mt-1.75 md:gap-1.75 w-[7px] top-[7px] py-2')
+  assert.equal(swap('px-[7px] -mt-[7px]', true), 'px-1.75 -mt-[7px]')
+  for (const stays of ['p-[7px] p-2', 'mt-[-7px]', 'p-[7%]', 'p-[7px] [padding:2px]']) assert.equal(swap(stays), stays)
+  const conf = config(), draft = withSizes([page(el('p-[7px] leading-[24px] gap-[8px]', 3)), three, conf], [], { sheet: three.path, config: conf.path }, never)!
+  assert.deepEqual(draft.names.map(n => [n.kind, n.name, n.id, n.own]), [['leading', 'leading-6', undefined, 'tailwind'], ['space', '2', undefined, 'tailwind'], ['space', '1.75', 'spacing.1_75', undefined]])
+  assert.ok(draft.named.some(n => n.from === '-mt-[8px]' && n.to === '-mt-2') && !draft.named.some(n => n.from === '-mt-[7px]'))
+  const c = draft.changes.find(c => c.id === conf.path); assert.ok(c?.kind === 'code' && /spacing: \{\s*["']1\.75["']: ["']var\(--spacing-1_75\)["']/.test(withEdits(conf.text, c.value!.edits)!))
+  const used = page(el('p-[7px]', 3) + el('w-1.75')), none = withSizes([used, three, conf], [], { sheet: three.path, config: conf.path }, never)
+  assert.equal(none, undefined, 'w-1.75 would start to work')
+})
+test('spacing read back, a negative one too, as Tailwind 4 writes them', () => {
+  const css = four(), { named } = withSizes([page(el('-mt-[7px] p-[7px]', 3)), css], [], { sheet: css.path }, never)!
+  assert.equal(ruleBack('.-mt-1\\.75 { margin-top: calc(var(--spacing) * -1.75); }', named), '.-mt-\\[7px\\] { margin-top: calc(7px * -1); }')
+  assert.equal(ruleBack('.p-1\\.75 { padding: calc(var(--spacing) * 1.75); }', named), '.p-\\[7px\\] { padding: 7px; }')
+})
+test('a line height read back: Tailwind 4 keeps it in a variable too, written with --spacing', () => {
+  const names = [{ from: 'leading-[24px]', to: 'leading-6', value: '24px', written: 'calc(var(--spacing) * 6)' }], seen = (cls: string, rule: string, style: string) => ({ classes: ['p ' + cls], rules: [{ at: '', text: '.' + cls.replace(/[^\w-]/g, '\\$&') + ' { --tw-leading: ' + rule + '; line-height: ' + rule + '; }' }], styles: ['--tw-leading: ' + style + '\nline-height: 24px'] })
+  const before = seen('leading-[24px]', '24px', '24px')
+  assert.equal(valuesDiffer(before, seen('leading-6', names[0].written, 'calc(0.25rem * 6)'), names), undefined)
+  assert.ok(valuesDiffer(before, seen('leading-6', names[0].written, 'calc(0.25rem * 7)'), names))
 })

@@ -419,7 +419,7 @@ const styleOf = (text: string) => { const typed = (text.match(/#[0-9a-f]{3,8}\b/
 export const sizeVariable = (name: string) => cssName('text.' + name.replace('.', '_'))
 export const addFontSizes = (file: { path: string; text: string }, names: string[]) => addSteps(file, 'fontSize', names.map(name => ({ name, variable: sizeVariable(name) })))
 /** What the config's own keys hold, in words for the person */
-const holds = { fontSize: 'text sizes', borderWidth: 'border widths', ringWidth: 'ring widths', ringOffsetWidth: 'ring widths', outlineWidth: 'outline widths', borderRadius: 'corners', boxShadow: 'shadows' }
+const holds = { fontSize: 'text sizes', borderWidth: 'border widths', ringWidth: 'ring widths', ringOffsetWidth: 'ring widths', outlineWidth: 'outline widths', borderRadius: 'corners', boxShadow: 'shadows', spacing: 'spacing', lineHeight: 'line heights' }
 export type StepKey = keyof typeof holds
 /** An app's Tailwind 3 config with names added under one key of theme.extend, as line edits. Each reads its variable. Throws, in
  *  words for the person, where that can't be done without touching anything else */

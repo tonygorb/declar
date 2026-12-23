@@ -160,3 +160,42 @@ export function shadowNameWrong(name: string, files: Source[], config: Source | 
   if (/^(?:\d*x*s|sm|md|lg|x+l|inner|none|inherit|initial|current|transparent|color|default|black|white|size|large|small|medium)$/.test(name)) return 'say what the shadow is for, not how big it is or a word Tailwind uses'
   if (/^(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe)$/.test(name) || isColor(name) || variablesIn(files).has('--color-' + name) || config && new RegExp('\\b' + name + '\\b').test(config.text)) return 'a color of the app may already answer to shadow-' + name + ', so give another word'
 }
+
+const spaces = [...['p', 'm', 'scroll-p', 'scroll-m'].flatMap(u => ['', 'x', 'y', 't', 'r', 'b', 'l', 's', 'e'].map(side => u + side)), 'gap', 'gap-x', 'gap-y', 'space-x', 'space-y']
+/** Spacing typed in a class, and line heights: "space 7px", "leading 22px". A typed width, height or position is the size of one thing,
+ *  not spacing, so it isn't read. below: a Tailwind 3 name reads a variable, which it can't turn negative as it does a typed value */
+export const spaceReader = (kind: 'space' | 'leading', below = false): Reader => {
+  const cls = new RegExp('^((?:.*:)?!?)(-?)(' + (kind === 'leading' ? 'leading' : [...spaces].sort((a, b) => b.length - a.length).join('|')) + ')-(\\[.+\\]|[^\\s!]+)(!?)$')
+  const property = kind === 'leading' ? /^((?:.*:)?!?)\[line-height:.+\](!?)$/ : /^((?:.*:)?!?)\[(?:scroll-)?(?:padding|margin|(?:row-|column-)?gap)(?:-[a-z-]+)?:.+\](!?)$/
+  return { quick: '-[', read: text => {
+    const own = property.exec(text)
+    if (own) return { groups: (kind === 'leading' ? ['leading'] : spaces).map(u => own[1] + own[2] + u), start: 0, end: 0 }
+    const m = cls.exec(text)
+    if (!m) return undefined
+    const start = m[1].length + m[2].length + m[3].length, value = /^\[(?:length:)?(\d*\.?\d+(?:px|rem))\]$/.exec(m[4])?.[1]
+    return { groups: [m[1] + m[5] + m[3]], start, end: text.length - m[5].length, value: value && !(m[2] && below) ? value : undefined }
+  } }
+}
+/** Tailwind 3's own steps, each a quarter of a rem; its line heights stop at 10 */
+const space3 = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 72, 80, 96], leading3 = [3, 4, 5, 6, 7, 8, 9, 10]
+/** Names for typed spacing or line heights, most used first: 7px is 1.75, as Tailwind counts, four pixels to one. A number is a name
+ *  tailwind-merge knows (2.3.0 to 3.6.0, 23 Dec). Undefined where the page's root size or --spacing isn't what those numbers mean */
+export function nameSpaces(kind: 'space' | 'leading', values: string[], files: Source[], config: Source | undefined, roots: number[]): StepName[] | undefined {
+  if (roots.some(root => root !== 16)) return undefined
+  const set = variablesIn(files), key: StepKey = kind === 'leading' ? 'lineHeight' : 'spacing', theme = kind === 'leading' ? 'leading' : 'spacing', utilities = kind === 'leading' ? ['leading'] : spaces
+  if (config ? ownSteps(config.text, key) : files.some(f => /--(?:spacing-|leading-)?\*\s*:\s*initial/.test(quiet(f.text))) || [...set.get('--spacing') ?? []].some(v => pixelsOf(v, set) !== 4)) return undefined
+  const app = config ? configSizes(config.text, key).map(s => ({ ...s, variable: undefined })) : themed(set, theme), taken = new Set<string>()
+  return values.flatMap((value): StepName[] => {
+    const px = pixelsOf(value, set)!, name = String(px / 4), same = app.find(s => s.value && pixelsOf(s.value, set) === px)
+    const base = (step: string) => ({ key: value, value, put: '-' + step, name: (kind === 'leading' ? 'leading-' : '') + step, utilities })
+    if (!px) return []
+    if (same) return [{ ...base(same.name), own: 'app', ...(same.variable ? { variable: same.variable } : {}), written: same.value }]
+    // Tailwind 4 takes quarters. Another fraction would say nothing: 5.3px is 1.325
+    if (px % 1 || app.some(s => s.name === name) || taken.has(name)) return []
+    taken.add(name)
+    if (px === 1 && kind === 'space') return [{ ...base('px'), own: 'tailwind', written: '1px' }]
+    if (!config) return [{ ...base(name), own: 'tailwind', written: 'calc(var(--spacing) * ' + name + ')' }]
+    if ((kind === 'leading' ? leading3 : space3).includes(px / 4)) return [{ ...base(name), own: 'tailwind', written: String(px / 16).replace(/^0(?=\.)/, '0') + 'rem' }]
+    return [{ ...base(name), variable: variableOf(theme, name), config: { key, name } }]
+  })
+}

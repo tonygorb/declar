@@ -104,7 +104,7 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
       what.set(systemFile, [...(what.get(systemFile) ?? []), 'version ' + versionOf(proposalsOf(repo)) + ': ' + plural(tokens, 'color') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '')])
       // A cleanup checked in the app names other kinds of values too
       const values = item.origin.values && namesIn(item.origin.values) ? item.origin.values.names : [], roles = item.origin.roles.length + values.length, what1 = values.length ? 'value' : 'role', into = [...new Set((item.origin.merged ?? []).map(m => m.into))]
-      const names = new Set([...item.origin.roles.map(role => role.name), ...into.map(name => cssName(name).slice(2)), ...values.map(v => v.name.includes('-') ? v.name.slice(v.name.indexOf('-') + 1) : '')])
+      const names = new Set([...item.origin.roles.map(role => role.name), ...into.map(name => cssName(name).slice(2)), ...values.map(v => v.kind === 'space' ? v.name : v.name.includes('-') ? v.name.slice(v.name.indexOf('-') + 1) : '')])
       for (const change of item.changes) {
         if (change.kind !== 'code') continue
         const edits = (change.value as { edits: { before: string; after: string }[] }).edits

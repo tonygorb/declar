@@ -63,7 +63,9 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   if (before.styles.length !== after.styles.length) return 'styles: ' + before.styles.length + ' | ' + after.styles.length
   // The browser lists every variable on every element, the new names' own too. Those are left out only with the exact value
   const own = new Set(names.flatMap(n => n.variable ? [n.variable + ': ' + (n.written ?? n.value)] : []))
-  const lines = (style: string) => style.split('\n').filter(line => !own.has(line)).map(alike).filter(Boolean)
+  // Tailwind 4 keeps a line height in a variable too, as it wrote it: 6 times --spacing
+  const counted = new Map(names.flatMap(n => { const by = /^calc\(var\(--spacing\) \* ([\d.]+)\)$/.exec(n.written ?? '')?.[1]; return by ? [['calc(0.25rem * ' + by + ')', n.value!] as const] : [] }))
+  const lines = (style: string) => [...counted].reduce((text, [is, was]) => text.replaceAll(is, was), style).split('\n').filter(line => !own.has(line)).map(alike).filter(Boolean)
   for (const [i, style] of before.styles.entries()) if (style !== after.styles[i]) {
     const a = lines(style), b = lines(after.styles[i]), n = Math.max(a.length, b.length)
     for (let at = 0; at < n; at++) if (a[at] !== b[at]) return 'style of element ' + i + ': ' + a[at] + ' | ' + b[at]

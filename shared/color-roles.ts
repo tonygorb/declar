@@ -22,13 +22,13 @@ export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRol
   /** D124 Clean up, colors only (23 Dec) */ clean?: true; /** Colors typed out elsewhere in the code, left as they are */ left?: number; /** Classes that still type out a color this change names, by file and line */ still?: { value: string; places: string[] }[]
   /** The other kinds of typed values a cleanup names. They join the change only once the app was built and opened with them */ values?: TypedValues
   /** An outside agent's draft (D119, sc-agent-draft): who, and the calls it made before proposing */ agent?: string; calls?: string[] }
-export type TypedKind = 'text' | 'corner' | 'shadow' | 'line'
+export type TypedKind = 'text' | 'leading' | 'space' | 'corner' | 'shadow' | 'line'
 /** The kinds in the order the page lists them (D124) */
-export const typedKinds: TypedKind[] = ['text', 'corner', 'shadow', 'line']
+export const typedKinds: TypedKind[] = ['text', 'leading', 'space', 'corner', 'shadow', 'line']
 /** One value typed in classes and the name it gets: 11px, text-2xs. places: how many classes type it. id: the token it adds; own: a
  *  name the app or Tailwind has already, so nothing is added */
 export type TypedName = { kind: TypedKind; name: string; value: string; places: number; id?: string; own?: 'app' | 'tailwind' }
-const configKeys = { text: 'fontSize', radius: 'borderRadius', shadow: 'boxShadow', 'border-width': 'borderWidth', 'ring-width': 'ringWidth', 'ring-offset-width': 'ringOffsetWidth', 'outline-width': 'outlineWidth' }
+const configKeys = { text: 'fontSize', radius: 'borderRadius', shadow: 'boxShadow', spacing: 'spacing', leading: 'lineHeight', 'border-width': 'borderWidth', 'ring-width': 'ringWidth', 'ring-offset-width': 'ringOffsetWidth', 'outline-width': 'outlineWidth' }
 /** Where a Tailwind 3 config holds the names a cleanup adds: theme.extend.fontSize */
 export const configPlaces = (names: TypedName[]) => Object.entries(configKeys).filter(([key]) => names.some(name => name.id && new RegExp('^' + key.replaceAll('-', '[-.]') + '[-.][^-.]+$').test(name.id))).map(([, key]) => 'theme.extend.' + key)
 /** ask: Declar would like to check them in the app first. later, failed: only the colors are in the change. done: all of it is */
