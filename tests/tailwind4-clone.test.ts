@@ -39,21 +39,31 @@ test('each lockfile names the release, and its colors are read from it', () => {
   }
   for (const [file, body] of Object.entries(locks)) {
     const repo = app({ 'package.json': asks('^4.2.1'), [file]: body })
-    assert.equal(lockedTailwind(repo), '4.2.4', file)
+    assert.deepEqual(lockedTailwind(repo), ['4.2.4'], file)
     assert.equal(blue(repo), 'oklch(54.6% 0.245 262.881)', file)
     assert.equal(colorsUnread(repo), false, file)
     assert.ok(standardOf(repo), file)
   }
 })
-test('an exact version in package.json is enough; a range, two releases or an unchecked one are not guessed', () => {
+test('an exact version in package.json is enough; a range or an unchecked release isn’t guessed', () => {
   assert.ok(blue(app({ 'package.json': asks('4.1.7') })))
   const unread: Record<string, string>[] = [{ 'package.json': asks('^4.2.1') }, { 'package.json': asks('^4.2.1'), 'package-lock.json': npm('4.4.0') }, { 'package.json': asks('^4.2.1'), 'package-lock.json': npm('4.0.0-beta.8') },
-    { 'package.json': asks('^4.2.1'), 'package-lock.json': npm('4.2.4'), 'yarn.lock': 'x\ntailwindcss@^4.2.1:\n  version "4.3.3"\n' }]
+    { 'package.json': asks('^4.2.1'), 'package-lock.json': npm('4.2.4'), 'yarn.lock': 'x\ntailwindcss@^4.2.1:\n  version "4.4.0"\n' }]
   for (const files of unread) {
     const repo = app(files)
     assert.equal(themeCssOf(repo), '')
     assert.equal(colorsUnread(repo), true)
   }
+})
+test('two lockfiles that disagree are fine when both releases were checked, and a copy another package brings doesn’t count', () => {
+  const lock = JSON.stringify({ packages: { 'node_modules/lovable-tagger/node_modules/tailwindcss': { version: '3.4.19' }, 'node_modules/tailwindcss': { version: '4.1.17' } } }, null, 2)
+  const repo = app({ 'package.json': asks('^4.1.1'), 'package-lock.json': lock, 'bun.lock': '{\n    "tailwindcss": ["tailwindcss@4.3.3", "", {}, "x"],\n    "lovable-tagger/tailwindcss": ["tailwindcss@3.4.19", "", {}, "x"],\n}\n' })
+  assert.deepEqual(lockedTailwind(repo), ['4.1.17', '4.3.3'])
+  assert.ok(blue(repo))
+  // Only the colors both have
+  assert.equal(themeOf(themeCssOf(repo)).size, 244)
+  const workspace = JSON.stringify({ packages: { 'apps/web/node_modules/tailwindcss': { version: '4.2.4' } } }, null, 2)
+  assert.deepEqual(lockedTailwind(app({ 'package.json': asks('^4.2.1'), 'package-lock.json': workspace })), ['4.2.4'])
 })
 test('installed packages are always read instead, and an app with none of Tailwind’s colors has nothing unread', () => {
   const repo = app({ 'package.json': asks('^4.2.1'), 'package-lock.json': npm('4.2.4'), 'node_modules/tailwindcss/theme.css': '@theme default {\n  --color-blue-600: oklch(1% 0 0);\n}\n' })

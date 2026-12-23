@@ -36,10 +36,10 @@ const families: Record<string, string> = {
 }
 const checked = (version: string) => { const [major, minor, patch] = version.split('.').map(Number); return /^\d+\.\d+\.\d+$/.test(version) && major === 4 && (minor < 3 || minor === 3 && patch <= 5) }
 
-/** The colors as Tailwind's theme.css writes them, or nothing for a version that hasn't been checked */
-export function tailwind4Theme(version: string) {
-  if (!checked(version)) return ''
-  const minor = Number(version.split('.')[1])
+/** The colors as Tailwind's theme.css writes them, or nothing when a version hasn't been checked. Of several, the ones they all have */
+export function tailwind4Theme(...versions: string[]) {
+  if (!versions.length || !versions.every(checked)) return ''
+  const minor = Math.min(...versions.map(version => Number(version.split('.')[1])))
   return '@theme default {\n' + Object.entries(families).filter(([family]) => minor >= 2 || !since42.has(family))
     .flatMap(([family, values]) => values.split(', ').map((value, i) => '  --color-' + family + '-' + steps[i] + ': oklch(' + value + ');\n')).join('') + '  --color-black: #000;\n  --color-white: #fff;\n}\n'
 }

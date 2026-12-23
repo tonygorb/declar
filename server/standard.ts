@@ -25,8 +25,8 @@ export type FoundComponent = { name: string; file: string; parts: number; varian
 export type StandardRead = Standard & { components: FoundComponent[]; componentsFrom?: string }
 
 /** The installed Tailwind's own theme. An app that was only cloned has none: then the colors Declar carries, for the releases they were
- *  checked in, by the version the app's lockfile names (shared/tailwind4-palette.ts); nothing for any other, or on Tailwind 3 */
-export function themeCssOf(repo: Repo) { return installedTheme(repo) || (tailwind3(repo, styles(repo)) ? '' : tailwind4Theme(lockedTailwind(repo) ?? '')) }
+ *  checked in, by the versions the app's lockfiles name (shared/tailwind4-palette.ts); nothing for any other, or on Tailwind 3 */
+export function themeCssOf(repo: Repo) { return installedTheme(repo) || (tailwind3(repo, styles(repo)) ? '' : tailwind4Theme(...lockedTailwind(repo))) }
 /** The app's classes use Tailwind 4's own colors, and nothing here says what they are: its packages aren't installed, and its version is
  *  one Declar hasn't checked, or isn't written down */
 export function colorsUnread(repo: Repo) {
