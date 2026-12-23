@@ -91,3 +91,13 @@ test('which names a page would show is read from its classes before the change',
   const on = (cls: string, drawn = [0]) => namesOn({ path: '/', mode: 'Light', width: 1440, before: [cls], after: [], drawn }, becomes)
   assert.deepEqual(on('p-4 text-[11px] bg-[#9BDF26]/50'), ['text-2xs', 'brand']); assert.deepEqual(on('hover:text-[11px]'), []); assert.deepEqual(on('text-[11px]', []), [])
 })
+
+// Chrome lists the variables first, and ::before stands in front of the first line: a new name's own variable may be that line
+test('a new variable is left out on ::before too, and only with its own value', () => {
+  const name = [{ from: 'p-[3px]', to: 'p-0.75', variable: '--spacing-0_75', value: '3px' }], page = (style: string): Seen => ({ classes: ['div'], rules: [], styles: [style] })
+  const was = page('::before--tw-blur: \ncolor: red')
+  assert.equal(valuesDiffer(was, page('::before--spacing-0_75: 3px\n--tw-blur: \ncolor: red'), name), undefined)
+  assert.ok(valuesDiffer(was, page('::before--spacing-0_75: 4px\n--tw-blur: \ncolor: red'), name))
+  assert.ok(valuesDiffer(was, page('::after--spacing-0_75: 3px\n--tw-blur: \ncolor: red'), name), 'another part of the element')
+  assert.ok(valuesDiffer(was, page('::before--spacing-0_75: 3px\n--tw-blur: \ncolor: blue'), name))
+})
