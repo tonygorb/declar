@@ -258,7 +258,7 @@ export function WriteBackRows({ workspace, proposal, files }: { workspace: Works
       const change = proposal.changes.find(c => c.kind === 'code' && c.id === file.path)
       const edits = change?.kind === 'code' && change.value ? change.value.edits : []
       const [n, m] = lineCount(edits)
-      return { key: file.path, icon: 'file-css', title: file.path, sub: 'the full diff · +' + n + ' −' + m, detail: <div className="dblk">{diffRows(edits, file.path)}</div> }
+      return { key: file.path, icon: /\.(css|scss|sass|less|pcss)$/.test(file.path) ? 'file-css' : 'file-code', title: file.path, sub: 'the full diff · +' + n + ' −' + m, detail: <div className="dblk">{diffRows(edits, file.path)}</div> }
     }),
     // The files it edits beside the stylesheet, such as the classes a revised colors change swaps (test round 9, Priya: the page
     // named no page file, and she met those edits only in Publish)

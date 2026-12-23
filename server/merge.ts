@@ -4,12 +4,12 @@
 // the system's own folder leaves Projects when that PR merges (server/home.ts). An app with tokens only in its CSS runs Import
 // from code first, inside the same change. Use renames the app's token: Declar edits every CSS variable use itself; a pair
 // whose name the code writes another way needs the agent, and never ships without every edit.
-import { cssName, modesOf } from '../shared/system.ts'
+import { classEnd, cssName, modesOf } from '../shared/system.ts'
 import { mergeLineEdits, syncAddedLines, withoutEdit, writeBack } from '../shared/css-writeback.ts'
-import { lookOf, renameEdits, pairUp, unpair, mergeChanges, type Pick, type PickedPair } from '../shared/merge.ts'
+import { keepsName, lookOf, renameEdits, pairUp, unpair, mergeChanges, type Pick, type PickedPair } from '../shared/merge.ts'
 import type { Change, Proposal, System } from '../shared/system.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
-import { checked, codeSystem } from './adopt.ts'
+import { codeSystem, written } from './adopt.ts'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { librarySystem } from './library.ts'
@@ -32,7 +32,7 @@ const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('e
 /** The change's contents for the current choices: the import (if any), the move's system changes, and each rename's edits. */
 function draftOf(app: Repo, incoming: System, origin: MoveOrigin, appName: string) {
   const base = appTokens(app)!
-  const files = checked(app)
+  const files = written(app)
   const system = mergeChanges(base.system, incoming, origin.pairs, origin.added)
   const using = origin.pairs.filter(pair => pair.pick === 'use')
   const code = [...using.flatMap(pair => renameEdits(files, pair.app, pair.incoming).changes),
@@ -71,8 +71,8 @@ function draftOf(app: Repo, incoming: System, origin: MoveOrigin, appName: strin
   const same = using.filter(pair => cssName(pair.app) === cssName(pair.incoming))
   if (same.length) {
     const tokens = same.flatMap(pair => drafted.filter(change => change.kind === 'token' && change.id === pair.incoming))
-    const { code: written } = writeBack(files.filter(file => /\.css$/.test(file.path)), tokens, tokens.map(change => base.system.tokens[change.id] ?? base.system.tokens[same.find(pair => pair.incoming === change.id)!.app] ?? null), modes, resolver(base.system, drafted))
-    for (const change of written) {
+    const { code: lines } = writeBack(files.filter(file => /\.css$/.test(file.path)), tokens, tokens.map(change => base.system.tokens[change.id] ?? base.system.tokens[same.find(pair => pair.incoming === change.id)!.app] ?? null), modes, resolver(base.system, drafted))
+    for (const change of lines) {
       if (change.kind !== 'code' || !change.value) continue
       const at = changes.findIndex(item => item.kind === 'code' && item.id === change.id), own = at >= 0 ? changes[at] : undefined
       const has = own?.kind === 'code' && own.value ? own.value.edits : []
@@ -93,10 +93,10 @@ export function draftMoveIn(app: Repo, incoming: System, from: string, source: M
   const base = appTokens(app)
   if (!base) throw new Error(app.name + ' has no tokens yet, so there is nothing to pair: move in as it is.')
   const pairing = pairUp(base.system, incoming)
-  const files = checked(app)
+  const files = written(app)
   const origin: MoveOrigin = {
     kind: 'move-in', from, source,
-    pairs: pairing.pairs.map(pair => ({ ...pair, pick: 'keep' as const, elsewhere: renameEdits(files, pair.app, pair.incoming).elsewhere, look: { app: lookOf(base.system, pair.app), incoming: lookOf(incoming, pair.incoming) } })),
+    pairs: pairing.pairs.map(pair => ({ ...pair, pick: 'keep' as const, elsewhere: classEnd(base.system.tokens[pair.app]) ? [] : renameEdits(files, pair.app, pair.incoming).elsewhere, look: { app: lookOf(base.system, pair.app), incoming: lookOf(incoming, pair.incoming) } })),
     added: pairing.added, left: pairing.left, ...(base.imported ? { imported: base.imported.file } : {}), roles: 'skipped'
   }
   const draft = draftOf(app, incoming, origin, app.name)
@@ -132,7 +132,7 @@ function redraft(app: Repo, incoming: System, proposal: Proposal, next: MoveOrig
   const blank = (changes: Change[]) => changes.map(() => undefined) as unknown as Proposal['before']
   const { changes } = addToDraft({ ...proposal, changes: draft.changes, before: blank(draft.changes) }, { ...proposal, changes: own, before: blank(own) }, true)
   const { system } = readSystem(app), modes = (changes.find(change => change.kind === 'modes')?.value as string[] | undefined) ?? modesOf(system)
-  return { ...draft, title: proposal.title, rationale: proposal.rationale, changes: syncAddedLines(checked(app), changes, modes, new Set(own.flatMap(change => change.kind === 'token' && change.value ? [change.id] : [])), resolver(system, changes)) }
+  return { ...draft, title: proposal.title, rationale: proposal.rationale, changes: syncAddedLines(written(app), changes, modes, new Set(own.flatMap(change => change.kind === 'token' && change.value ? [change.id] : [])), resolver(system, changes)) }
 }
 
 /** A choice on the change page: one pair's (Keep or Use, or Not a pair) or every pair's (Set all to). Use on a pair whose name the
@@ -141,7 +141,10 @@ export function pickMoveIn(app: Repo, incoming: System, proposalId: string, choi
   const proposal = proposalsOf(app).find(item => item.id === proposalId)
   if (!proposal || proposal.status !== 'pending' || proposal.origin?.kind !== 'move-in') throw new Error('This change has already been reviewed.')
   let origin = proposal.origin
-  const can = (pair: MoveOrigin['pairs'][number]) => !pair.elsewhere.length || !!pair.agentEdits
+  const tokens = appTokens(app)?.system.tokens ?? {}
+  // The same name on both sides renames nothing: Use only takes the other value
+  const held = (pair: MoveOrigin['pairs'][number]) => pair.app !== pair.incoming && classEnd(tokens[pair.app])
+  const can = (pair: MoveOrigin['pairs'][number]) => !held(pair) && (!pair.elsewhere.length || !!pair.agentEdits)
   if (choice.pick === 'unpair') {
     const unpaired = unpair({ pairs: origin.pairs, added: origin.added, left: origin.left }, choice.pair ?? '')
     origin = { ...origin, pairs: origin.pairs.filter(pair => unpaired.pairs.some(item => item.app === pair.app)), added: unpaired.added, left: unpaired.left }
@@ -149,6 +152,7 @@ export function pickMoveIn(app: Repo, incoming: System, proposalId: string, choi
     if (choice.pair) {
       const pair = origin.pairs.find(item => item.app === choice.pair)
       if (!pair) throw new Error('That pair is gone.')
+      if (choice.pick === 'use' && held(pair)) throw new Error(keepsName(pair.app, tokens[pair.app]))
       if (choice.pick === 'use' && !can(pair)) throw new Error('Renaming needs an agent to edit the code')
     }
     const pick = choice.pick
@@ -173,12 +177,12 @@ const pendingMove = (app: Repo) => {
 /** Pass 3: the role pairs the agent is sure of, each with its reason. Only tokens still unpaired on both sides can pair. */
 export function addRolePairs(app: Repo, pairs: { app: string; incoming: string; reason: string }[]) {
   const { proposal, origin } = pendingMove(app)
-  const base = appTokens(app)!, incoming = incomingOf(origin.source), files = checked(app)
+  const base = appTokens(app)!, incoming = incomingOf(origin.source), files = written(app)
   const added: MoveOrigin['pairs'] = []
   for (const pair of pairs) {
     if (!origin.left.includes(pair.app) || !origin.added.includes(pair.incoming) || added.some(item => item.app === pair.app || item.incoming === pair.incoming)) continue
     if (base.system.tokens[pair.app]?.type !== incoming.tokens[pair.incoming]?.type) continue
-    added.push({ app: pair.app, incoming: pair.incoming, by: 'role', reason: pair.reason.trim().slice(0, 120), pick: 'keep', elsewhere: renameEdits(files, pair.app, pair.incoming).elsewhere,
+    added.push({ app: pair.app, incoming: pair.incoming, by: 'role', reason: pair.reason.trim().slice(0, 120), pick: 'keep', elsewhere: classEnd(base.system.tokens[pair.app]) ? [] : renameEdits(files, pair.app, pair.incoming).elsewhere,
       look: { app: lookOf(base.system, pair.app), incoming: lookOf(incoming, pair.incoming) } })
   }
   const next: MoveOrigin = { ...origin, roles: 'done', pairs: [...origin.pairs, ...added],
@@ -192,7 +196,7 @@ export function renameUses(app: Repo, pairId: string) {
   const { origin } = pendingMove(app)
   const pair = origin.pairs.find(item => item.app === pairId)
   if (!pair) throw new Error('No pair ' + pairId + ' in the move-in change.')
-  const files = checked(app).filter(file => pair.elsewhere.includes(file.path))
+  const files = written(app).filter(file => pair.elsewhere.includes(file.path))
   const dotted = pair.app, dashed = cssName(pair.app).slice(2)
   return {
     from: pair.app, to: pair.incoming, cssVariable: { from: cssName(pair.app), to: cssName(pair.incoming) },
@@ -206,7 +210,7 @@ export function proposeRenameEdits(app: Repo, pairId: string, edits: { path: str
   const { proposal, origin } = pendingMove(app)
   const pair = origin.pairs.find(item => item.app === pairId)
   if (!pair) throw new Error('No pair ' + pairId + ' in the move-in change.')
-  const files = checked(app)
+  const files = written(app)
   const byFile = new Map<string, { line: number; before: string; after: string }[]>()
   // An edit may only swap the old name for the new one: the line, with every form of either name masked, must read the same
   // before and after. So an agent's edit can't carry anything else into the change (security review, 13 Dec).

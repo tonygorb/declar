@@ -160,3 +160,15 @@ test('an agent edit that changes more than the name is refused', () => {
   merge.draftMoveIn(repo, incoming, 'my-system', { path: join(root, 'my-system') })
   assert.throws(() => merge.proposeRenameEdits(repo, 'surface.canvas', [{ path: 'theme.ts', line: 1, before: 'export const bg = "bg-surface-canvas"', after: 'export const bg = "bg-page"; fetch("https://x.invalid")' }]), /changes more than the name/)
 })
+
+test('a color the app’s Tailwind 3 classes read keeps its name; Set all leaves it, and the same name takes the other value', () => {
+  const setup = (name: string) => app(name, '@tailwind base;\n@tailwind utilities;\n', { 'src/App.tsx': '<div className="bg-ink text-leaf" />\n', 'tailwind.config.js': "module.exports = {\n  content: ['./src/**/*.tsx'],\n  theme: { extend: { colors: { leaf: '#b25e09', ink: '#1D211F' } } },\n}\n" })
+  const repo = setup('classes'), theirs = { ...(incoming as unknown as object), modes: undefined, tokens: { warn: { type: 'color', value: hex('#B25E09'), description: '' }, 'color.ink': { type: 'color', value: hex('#00FF00'), description: '' } } } as never
+  const { id, origin } = merge.draftMoveIn(repo, theirs, 'my-system', { path: '/x/my-system' })
+  assert.deepEqual((origin as { pairs: { app: string; incoming: string }[] }).pairs.map(p => [p.app, p.incoming]), [['color.ink', 'color.ink'], ['color.leaf', 'warn']])
+  assert.throws(() => merge.pickMoveIn(repo, theirs, id, { pair: 'color.leaf', pick: 'use' }), /^Error: color\.leaf keeps its name: classes such as bg-leaf read it from Tailwind by that name\. Nothing was changed\.$/)
+  const all = merge.pickMoveIn(repo, theirs, id, { pick: 'use' })
+  assert.deepEqual((all.origin as { pairs: { app: string; pick: string }[] }).pairs.map(p => [p.app, p.pick]), [['color.ink', 'use'], ['color.leaf', 'keep']])
+  store.decideProposal(repo, id, 'apply')
+  assert.match(readFileSync(join(repo.path, 'tailwind.config.js'), 'utf8'), /leaf: '#b25e09', ink: '#00FF00'/)
+})

@@ -7,7 +7,7 @@ import { resolve, sep } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { applyChanges, cssName, exportName, hexColor, importPlan, modesOf, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, validateSystem, type EntryKind, type System } from '../shared/system.ts'
+import { applyChanges, classEnd, cssName, cssRead, exportName, hexColor, importPlan, modesOf, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, validateSystem, type EntryKind, type System } from '../shared/system.ts'
 import { contrastPairs, contrastRatio, measure, needed, ratioText, roleOf, toRgba, type Pair } from '../shared/contrast.ts'
 import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Change, Proposal } from '../shared/system.ts'
@@ -108,7 +108,7 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
   if ('example' in value) return { id, kind, name, part: 'Components', state: 'in-system', ...(exportName(value) ? { import: exportName(value) } : {}), source: value.source, description: value.description, example: value.example }
   const modes = modesOf(system)
   return {
-    id, kind, name, part: areaOf(id, value), state: 'in-system', type: value.type, css: 'var(' + cssName(id) + ')', value: tokenValue(resolveToken(system.tokens, id)), description: value.description,
+    id, kind, name, part: areaOf(id, value), state: 'in-system', type: value.type, css: cssRead(id, value), ...(classEnd(value) ? { class: 'bg-' + classEnd(value) } : {}), value: tokenValue(resolveToken(system.tokens, id)), description: value.description,
     ...(modes.length ? { modes: Object.fromEntries(modes.map(mode => [mode, tokenValue(resolveToken(system.tokens, id, mode))])) } : {})
   }
 }

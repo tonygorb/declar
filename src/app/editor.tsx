@@ -6,7 +6,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { addModeDraft, addTokenDraft, componentDraft, editTokenDraft, guidelineDraft, isEditable, parseValue, partsOf, shadowParts, typographyParts, valueToText, type ComponentFields, type FontRole, type FontSource } from '../../shared/edits.ts'
 import { list } from '../../shared/changes.ts'
 import { contrastPairs, ratioText } from '../../shared/contrast.ts'
-import { applyChanges, cssName, modesOf, resolveToken, valueIn, type Draft, type System, type Token } from '../../shared/system.ts'
+import { applyChanges, cssName, cssRead, modesOf, resolveToken, valueIn, type Draft, type System, type Token } from '../../shared/system.ts'
 import { valueText, type TokenType } from '../../shared/tokens.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
@@ -210,7 +210,7 @@ function TokenEditor({ workspace, id, close, saved, onReview, onSpot, mode: view
         {pending.length > 0 && <div data-sec=""><div className="d-banner" style={{ margin: 0 }}><Icon name="git-diff" size={14} /><span>Pending: {pendingText(system, pending[0], id) || pending[0].title}</span><span className="sp" style={{ flex: 1 }} />
           <button className="d-btn on-window" onClick={() => onReview(pending[0].id)}>Review</button></div></div>}
         <UsedOn usage={usage} workspace={workspace} id={id} onSpot={onSpot} />
-        <div data-sec="">{row('CSS', <CssSnip name={cssName(id)} />, 'css')}</div>
+        <div data-sec="">{row('CSS', <CssSnip css={cssRead(id, token)} />, 'css')}</div>
       </div>
       <div className="foot">{(error || result.error) && <span className="perr">{error || result.error}</span>}
         <button className="d-btn quiet" onClick={close}>Cancel</button>
@@ -222,9 +222,10 @@ function TokenEditor({ workspace, id, close, saved, onReview, onSpot, mode: view
 
 /** The CSS row (build questions 17 Dec 15:00): Declar's one code component (D105 .snip), `var` in the function color, the
  *  parentheses in punctuation, the custom property in ink, copy on hover; one line, sideways scroll when long */
-function CssSnip({ name }: { name: string }) {
-  return <div className="snip" data-cd=""><span className="sy-at">var</span><span className="sy-pu">(</span>{name}<span className="sy-pu">)</span>
-    <button className="d-ib cp" title="Copy" aria-label="Copy" onClick={() => void navigator.clipboard?.writeText('var(' + name + ')')}><Icon name="copy" size={14} /></button></div>
+function CssSnip({ css }: { css: string }) {
+  const [, fn, name] = /^(\w+)\((.*)\)$/.exec(css)!
+  return <div className="snip" data-cd=""><span className="sy-at">{fn}</span><span className="sy-pu">(</span>{name}<span className="sy-pu">)</span>
+    <button className="d-ib cp" title="Copy" aria-label="Copy" onClick={() => void navigator.clipboard?.writeText(css)}><Icon name="copy" size={14} /></button></div>
 }
 
 /** The color picker (sc-entry-edit-picker, -custom; D018, Figma's: the system's colors first, a custom color second). To the
@@ -370,7 +371,7 @@ function TokenSheet({ workspace, id, close, onAsk }: { workspace: Workspace; id:
             return row(mode || 'Value', <>{swatch && <span className="d-sw" style={{ background: swatch }} />}<span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span></>, mode) })}</div>
         {usage && usage.screens.length > 0 && <div data-sec=""><div data-h="">Used on {plural(usage.screens.length, 'screen')} · {plural(places, 'place')}</div>
           <div>{usage.screens.map(screen => <div data-u="" key={screen.path + screen.screen}>{screen.screen}<small>{plural(screen.count, 'place')}</small></div>)}</div></div>}
-        <div data-sec="">{row('CSS', <span data-cd=""><span>var({cssName(id)})</span><button className="d-ib" title="Copy" aria-label="Copy" onClick={() => void navigator.clipboard?.writeText('var(' + cssName(id) + ')')}><Icon name="copy" size={14} /></button></span>)}</div>
+        <div data-sec="">{row('CSS', <span data-cd=""><span>{cssRead(id, token)}</span><button className="d-ib" title="Copy" aria-label="Copy" onClick={() => void navigator.clipboard?.writeText(cssRead(id, token))}><Icon name="copy" size={14} /></button></span>)}</div>
       </div>
       <div className="acts" style={{ display: 'grid', gridTemplateColumns: '1fr' }}><button className="d-btn primary" onClick={onAsk}><Icon name="sparkle" size={14} />Ask Declar about this</button></div>
     </div></>

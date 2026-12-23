@@ -68,7 +68,7 @@ for (const theme of ['white', 'g10', 'g90', 'g100']) for (const part of ['theme'
   cpSync(join(root, 'tests/fixtures/packages/fluentui-tokens'), join(path, 'node_modules/@fluentui/tokens'), { recursive: true })
 }
 // D110 and sc-code-import-nothing: a repo with only a Tailwind 3 config, and one with nothing Declar reads
-for (const [name, files] of [['shop', { 'tailwind.config.js': 'module.exports = { theme: { extend: {} } }\n' }], ['landing', { 'index.html': '<h1>Hi</h1>\n' }]]) {
+for (const [name, files] of [['shop', { 'tailwind.config.js': "const palette = require('./palette')\nmodule.exports = { theme: { colors: palette } }\n" }], ['landing', { 'index.html': '<h1>Hi</h1>\n' }]]) {
   const path = join(home, 'Projects', name)
   mkdirSync(path, { recursive: true })
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
@@ -186,7 +186,7 @@ try {
     await page.getByRole('button', { name: 'Cancel' }).click(); await page.waitForTimeout(300)
   }
   // sc-code-import-tailwind (D110) and sc-code-import-nothing: the banner names the file or says nothing was found; Import stays off
-  for (const [name, text] of [['shop', 'tailwind.config.js isn’t read yet. Declar reads colors, sizes and fonts from CSS variables and tokens files.'], ['landing', 'Declar found no colors, sizes or fonts to bring in from this repo.']]) {
+  for (const [name, text] of [['shop', 'Declar can’t read this app’s colors yet: tailwind.config.js works them out or brings them in from other files, which only running it would show.'], ['landing', 'Declar found no colors, sizes or fonts to bring in from this repo.']]) {
     await codeDialog(page, name)
     const banner = await page.locator('[role="dialog"] .d-banner').innerText().catch(() => '')
     if (!banner.includes(text) || !banner.includes('Choose another way')) failures.push(name + ': the banner reads ' + JSON.stringify(banner))

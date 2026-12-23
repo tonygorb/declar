@@ -187,6 +187,16 @@ export function resolveToken(tokens: System['tokens'], key: string, mode?: strin
 export function cssName(key: string) {
   return '--' + key.replaceAll('.', '-')
 }
+/** A color a Tailwind 3 config or Tailwind 3 itself holds, by its place in the theme: colors.blue.600. Its classes read it by name
+ *  (bg-blue-600), and no CSS variable holds it (server/tailwind-colors.ts) */
+export const themePath = (token: Token | null | undefined) => {
+  const code = token?.extensions?.['org.declar.code'] as { theme?: unknown } | undefined
+  return typeof code?.theme === 'string' ? code.theme : undefined
+}
+/** How the app's CSS reads a token: its variable, or the place in Tailwind 3's theme */
+export const cssRead = (key: string, token?: Token) => { const place = themePath(token); return place ? "theme('" + place + "')" : 'var(' + cssName(key) + ')' }
+/** The end of a color's class for a token Tailwind 3 holds: blue-600 in bg-blue-600, brand for colors.brand.DEFAULT */
+export const classEnd = (token: Token | null | undefined) => themePath(token)?.split('.').slice(1).filter((key, i, all) => key !== 'DEFAULT' || i < all.length - 1).join('-')
 
 export const modeSlug = (mode: string) => mode.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
@@ -277,6 +287,8 @@ export function keepAliases(system: System, changes: Change[]): Change[] {
     const old = Object.hasOwn(system.tokens, change.id) ? system.tokens[change.id] : undefined
     const next = change.value as Token
     if (!old || old.type !== next.type) return change
+    // Where the code holds the color stays known: an agent's draft gives the new value without it
+    const code = old.extensions?.['org.declar.code'], home = code !== undefined && !next.extensions?.['org.declar.code'] ? { extensions: { ...next.extensions, 'org.declar.code': code } } : {}
     const kept = (mode: string | undefined, now: unknown) => {
       const was = valueIn(old, mode)
       if (!isAlias(was) || isAlias(now) || now === undefined) return undefined
@@ -291,9 +303,9 @@ export function keepAliases(system: System, changes: Change[]): Change[] {
       else delete modes![mode]
     }
     if (modes && !Object.keys(modes).length) modes = undefined
-    if (value === next.value && JSON.stringify(modes) === JSON.stringify(next.modes)) return change
+    if (value === next.value && JSON.stringify(modes) === JSON.stringify(next.modes)) return 'extensions' in home ? { ...change, value: { ...next, ...home } as Token } : change
     const { modes: _, ...rest } = next
-    return { ...change, value: { ...rest, value, ...(modes ? { modes } : {}) } as Token }
+    return { ...change, value: { ...rest, ...home, value, ...(modes ? { modes } : {}) } as Token }
   })
 }
 

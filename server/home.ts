@@ -26,7 +26,7 @@ const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('e
 // (`proposal`, D077), and its pull request is the one Publish opens
 export type Moving = { app: string; slug?: string; base?: string; branch?: string; number?: number; url?: string; thread?: string; proposal?: string }
 export type HomeApp = ReturnType<typeof connectedApps>[number] & { update?: { number: number; url: string; version: number } }
-export type HomeState = { standalone: boolean; /** The app's code holds a look Declar can't read, while the system is empty; `config`: its tailwind.config */ unread?: { config?: string }; version: number; apps: HomeApp[]; moving?: { app: string; name: string; number?: number; url?: string; change?: { project: string; proposal: string } }; moveOff?: string; moved?: string }
+export type HomeState = { standalone: boolean; /** The app's code holds a look Declar can't read, while the system is empty; `config`: why its Tailwind config isn't read */ unread?: { config?: string }; version: number; apps: HomeApp[]; moving?: { app: string; name: string; number?: number; url?: string; change?: { project: string; proposal: string } }; moveOff?: string; moved?: string }
 
 const marker = 'standalone.json'
 /** Start blank and references make the system's own folder: Declar marks it so the project menu offers Connect to an app. */

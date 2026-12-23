@@ -411,8 +411,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const q3 = !repo ? '' : repo.initialized
     ? `${name} already has a system file with ${plural(Object.keys(repo.system.tokens).length, 'token')}. Last one: how do you want to start?`
     : scan?.file ? `${name} has no system file yet, but ${scan.file} holds ${scan.colorValues ? plural(scan.colorValues, 'color') : plural(scan.tokens, 'token')}${scan.modes.length > 1 ? ' and a ' + scan.modes.slice(1).join(' and ') + ' theme' : ''}.${scan.unset ? ' Its styles also read ' + plural(scan.unset.length, 'variable') + ' that are set somewhere else, so Import from code would bring in only a part.' : ''} Last one: how do you want to start?`
-      : scan?.tailwind ? `${name} has no system file yet, and I can’t read its colors: they’re in its Tailwind classes or in ${scan.tailwind}. Last one: how do you want to start?`
-      : `${name} has no system file yet, and I found no stylesheet variables to import. Last one: how do you want to start?`
+      : scan?.tailwind ? `${name} has no system file yet, and I can’t read its colors yet: ${scan.tailwind}. Last one: how do you want to start?`
+      : `${name} has no system file yet, and I found no colors, sizes or fonts I can import. Last one: how do you want to start?`
 
   // Declar looks before it speaks: the working line until it knows which agents are here, then the question streams in once
   const thread: ReactNode[] = [<Say key="q0" text={q0} />]
@@ -642,7 +642,7 @@ function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: 
     {ticked >= steps.length && <><div className="res"><div className="frg">
       {areaCards.map(area => card(area.key, area.spec, area.title, area.line ?? plural(area.count, area.unit || 'token') + (area.sub ? ' · ' + area.sub : ''), area.none))}
     </div>
-      <div className="frs"><div><Icon name="file-css" /><span>{plural(sum, 'token')} from {scan?.file}</span></div>
+      <div className="frs"><div><Icon name={/tailwind\.config\.\w+$/.test(scan?.file ?? '') ? 'file-code' : 'file-css'} /><span>{plural(sum, 'token')} from {scan?.file}</span></div>
         {!type && !comps ? <div><Icon name="sparkle" /><span>Declar can draft type and components</span></div>
           : findings !== undefined && <div className={cx(findings > 0 && 'w')}><Icon name={findings ? 'warning' : 'check-circle'} /><span>{findings ? plural(findings, 'finding') + ' to look at in the project' : 'No findings'}</span></div>}
         {/* The values themselves, here: the change never listed them (journey sims round 1 S8, round 2) */}

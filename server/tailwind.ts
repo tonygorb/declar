@@ -5,6 +5,7 @@ import { join, posix } from 'node:path'
 import type { Change } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { gitSync } from './store.ts'
+import { configColors } from './tailwind-colors.ts'
 
 const list = (repo: Repo, ...patterns: string[]) => { try { return gitSync(repo.path, 'ls-files', '--cached', '--others', '--exclude-standard', '--', ...patterns).split('\n').filter(path => path && !/(^|\/)(node_modules|dist|build|out|vendor|\.next|\.declar)\//.test(path)) } catch { return [] } }
 const text = (repo: Repo, path: string) => { try { return readFileSync(join(repo.path, path), 'utf8') } catch { return '' } }
@@ -46,4 +47,16 @@ export function fadedTwice(repo: Repo, changes: Change[]) {
   const sheets = list(repo, '*.css'), configs = tailwindConfigs(repo).map(file => file.text).join('\n'), css = sheets.map(path => bare(text(repo, path))).join('\n'), three = tailwind3(repo, sheets)
   const reads = (where: string, name: string, end: string) => new RegExp('\\b(?:hsl|rgb)a?\\(\\s*var\\(\\s*' + name + '\\s*\\)\\s*' + end).test(where)
   return found.find(({ read }) => read.some(name => reads(configs + '\n' + css, name, '[/,]') || three && reads(configs, name, '\\)')))?.name.slice(2)
+}
+
+/** The app builds with Tailwind 3, by every stylesheet it has */
+export const usesTailwind3 = (repo: Repo) => tailwind3(repo, list(repo, '*.css'))
+/** The colors an app on Tailwind 3 has in its config and in Tailwind itself, with the config they are written in. Only for an app
+ *  with one tailwind.config: with several, which one a page uses isn't written down, so none is read */
+export function tailwind3Colors(repo: Repo) {
+  const configs = tailwindConfigs(repo)
+  if (configs.length !== 1) return undefined
+  if (!usesTailwind3(repo)) return undefined
+  const files = list(repo, '*.css', '*.scss', '*.tsx', '*.jsx', '*.ts', '*.js', '*.mdx', '*.vue', '*.svelte', '*.html', '*.astro').filter(path => !/\.(test|spec|d)\.[jt]sx?$|\.config\.[cm]?[jt]s$/.test(path)).map(path => ({ path, text: text(repo, path) }))
+  return { ...configs[0], files, colors: configColors(configs[0].text, files) }
 }

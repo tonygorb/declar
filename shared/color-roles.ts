@@ -12,7 +12,7 @@ import { cssName, type Change, type Draft, type Token } from './system.ts'
 import type { CodeValue } from './standard.ts'
 
 /** Two color values that paint the same: the same channels, or the same hex */
-const sameColor = (a: unknown, b: unknown) => {
+export const sameColor = (a: unknown, b: unknown) => {
   const hex = (v: unknown) => { const c = v as { colorSpace?: string; components?: (number | 'none')[]; alpha?: number }; return c?.colorSpace === 'srgb' && c.components ? [...c.components, c.alpha ?? 1].map(n => Math.round(Number(n) * 255)).join() : undefined }
   return hex(a) !== undefined && hex(a) === hex(b)
 }

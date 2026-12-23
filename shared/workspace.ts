@@ -100,7 +100,7 @@ export const noToolsLine = onMac ? 'Declar needs Apple’s command line tools to
 /** `unread`: the app's code holds a look Declar can't read, so an empty system says why it is (sc-blank-overview-unread) */
 export const blankTurn = (name: string, inApp = false, unread?: { config?: string }): ChatMessage => ({
   role: 'assistant',
-  text: `${unread ? unread.config ? `I can’t read ${name}’s colors yet: they’re in its Tailwind classes or in ${unread.config}.` : `I found no colors, sizes or fonts I can read in ${name}. I read CSS variables and tokens files.` : `${name} is empty.`} Tell me the look you want and I’ll draft it as one change, or start another way.`,
+  text: `${unread ? unread.config ? `I can’t read ${name}’s colors yet: ${unread.config}.` : `I found no colors, sizes or fonts I can read in ${name}. I read variables in stylesheets, colors in a Tailwind config and tokens files, but not styles written inside scripts or HTML pages yet.` : `${name} is empty.`} Tell me the look you want and I’ll draft it as one change, or start another way.`,
   next: [{ icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'add-token:color' }, ...(inApp ? [] : [{ icon: 'app-window', label: 'Connect to an app', action: 'connect-app' }])]
 })
 export const noStartLine = 'Declar couldn’t start keeping versions in this folder.'

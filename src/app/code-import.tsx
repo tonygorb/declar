@@ -39,7 +39,7 @@ export function CodeImportDialog({ initial, close, onImport }: { initial?: Repo;
     {scan?.js?.state === 'failed' && <p className="isum jerr"><Icon name="x-circle" size={14} /><span>Couldn’t read {scan.js.name}: {scan.js.reason}.</span></p>}
     {/* No summary line and no helper note (build questions 23:35, 23:50): only what needs you. The next step lists everything */}
     {scan?.js?.state === 'missing' ? <p className="isum">{scan.js.name} isn’t installed yet.</p>
-      : scan && !scan.file && !scan.js && <Banner icon="warning" text={scan.tailwind ? scan.tailwind + ' isn’t read yet. Declar reads colors, sizes and fonts from CSS variables and tokens files.' : 'Declar found no colors, sizes or fonts to bring in from this repo.'} action="Choose another way" onAction={close} />}
+      : scan && !scan.file && !scan.js && <Banner icon="warning" text={scan.tailwind ? 'Declar can’t read this app’s colors yet: ' + scan.tailwind + '.' : 'Declar found no colors, sizes or fonts to bring in from this repo.'} action="Choose another way" onAction={close} />}
     {/* Only a part of the look is in the stylesheets (sc-code-import-partial): Import stays on, and the person knows what it leaves out */}
     {!!scan?.unset && <Banner icon="warning" text={'This app’s stylesheets set only ' + plural(scan.tokens, 'token') + '. Its styles also read ' + plural(scan.unset.length, 'variable') + ' that are set somewhere else, such as ' + scan.unset.slice(0, 2).join(' and ') + '.'} action="Choose another way" onAction={close} />}
     {/* Nothing new (sc-code-import-uptodate): the dialog's red line, as D097's */}

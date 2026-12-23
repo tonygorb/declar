@@ -4,7 +4,7 @@
 // pair is a row of the change; what isn't paired comes in under its own name ("Added"), and the app's other tokens stay as they
 // are ("Left as they are"). Nothing is deleted. This file is passes 1 and 2 and the sorting; the agent's pass adds to `pairs`.
 import { isAlias, valueText } from './tokens.ts'
-import { cssName, modesOf, valueIn, type System, type Token } from './system.ts'
+import { classEnd, cssName, modesOf, themePath, valueIn, type System, type Token } from './system.ts'
 
 export type PairBy = 'name' | 'value' | 'role'
 export type Pair = { app: string; incoming: string; by: PairBy; reason?: string }
@@ -93,6 +93,15 @@ const retargetToken = (token: Token, rename: Map<string, string>): Token =>
  *  - Use the incoming one's: the app's token goes, the incoming token comes in under its name with its value, and every app
  *    token that pointed at the old name points at the new one (the code's uses are the caller's edits);
  *  - every unpaired incoming token comes in under its own name. Nothing of the app's is deleted except a renamed token's old name. */
+/** A token as it arrives: where the other app's Tailwind 3 config held it means nothing here, and a color of the same name keeps
+ *  its place in this app's */
+function arriving(token: Token, here?: Token): Token {
+  const home = themePath(here) ? here!.extensions!['org.declar.code'] : undefined
+  if (!home && !themePath(token)) return token
+  const { 'org.declar.code': _, ...rest } = token.extensions ?? {}, extensions = { ...rest, ...(home ? { 'org.declar.code': home } : {}) }
+  const { extensions: _was, ...bare } = token
+  return (Object.keys(extensions).length ? { ...bare, extensions } : bare) as Token
+}
 export function mergeChanges(app: System, incoming: System, pairs: PickedPair[], added: string[]) {
   const changes: { kind: 'token' | 'modes'; id: string; value: unknown }[] = []
   const appModes = modesOf(app), newModes = modesOf(incoming).filter(mode => !appModes.includes(mode))
@@ -102,16 +111,19 @@ export function mergeChanges(app: System, incoming: System, pairs: PickedPair[],
   const appTo = new Map(pairs.filter(pair => pair.pick === 'use').map(pair => [pair.app, pair.incoming]))
   for (const pair of pairs.filter(item => item.pick === 'use')) {
     changes.push({ kind: 'token', id: pair.app, value: null })
-    changes.push({ kind: 'token', id: pair.incoming, value: retargetToken(incoming.tokens[pair.incoming], incomingTo) })
+    changes.push({ kind: 'token', id: pair.incoming, value: arriving(retargetToken(incoming.tokens[pair.incoming], incomingTo), pair.app === pair.incoming ? app.tokens[pair.app] : undefined) })
   }
   for (const [id, token] of Object.entries(app.tokens)) {
     if (appTo.has(id)) continue
     const moved = retargetToken(token, appTo)
     if (JSON.stringify(moved) !== JSON.stringify(token)) changes.push({ kind: 'token', id, value: moved })
   }
-  for (const id of added) changes.push({ kind: 'token', id, value: retargetToken(incoming.tokens[id], incomingTo) })
+  for (const id of added) changes.push({ kind: 'token', id, value: arriving(retargetToken(incoming.tokens[id], incomingTo)) })
   return changes
 }
+
+/** A color Tailwind 3 holds is read by its class's name, which a rename in the system can't follow */
+export const keepsName = (id: string, token: Token) => id + ' keeps its name: classes such as bg-' + classEnd(token) + ' read it from Tailwind by that name. Nothing was changed.'
 
 /** A renamed token's uses in the code (design answer, 13 Dec): Declar edits every `--old-name` CSS variable itself, line by line, as
  *  Check's fixes do. `elsewhere` lists the files that name it some other way (`surface.canvas` in a script, `bg-surface-canvas`

@@ -383,7 +383,7 @@ export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'be
 }
 
 // ---------- Revert: the opposite change
-function reverseOne(change: Change, before: Change['value']): Change {
+export function reverseOne(change: Change, before: Change['value']): Change {
   // An edit that turns one line into several (the variables a change defines) moves the lines after it: the undo names them where they now are
   if (change.kind === 'code') return { kind: 'code', id: change.id, value: change.value ? { edits: change.value.edits.map(edit => ({
     line: edit.line + change.value!.edits.filter(other => other.line < edit.line).reduce((sum, other) => sum + other.after.split('\n').length - other.before.split('\n').length, 0), before: edit.after, after: edit.before })) } : null }
@@ -472,10 +472,10 @@ export function importLine(changes: Change[], lead = 'from the file') {
 
 /** What Declar's message about an import says, saved with the run so the message is written from it each time the run is
  *  read: a run saved by an earlier version reads in today's words (usability recheck-02fd62c) */
-export type SummaryFacts = { kind: string; /** D096: another version of the system, found and left out, in one line */ leftOut?: string; /** A JavaScript tokens package, named in the summary (D097), and the themes the app imports from it */ source?: string; used?: string[]; colors: number; other: number; modes: string[]; matching: number; replaced: number; moded: number; newModes: string[]; clashes: number; added: number; kept: number; questions: number; tokens: number }
+export type SummaryFacts = { kind: string; /** Some of these are in a Tailwind 3 config or its classes, not in a stylesheet */ config?: true; /** D096: another version of the system, found and left out, in one line */ leftOut?: string; /** A JavaScript tokens package, named in the summary (D097), and the themes the app imports from it */ source?: string; used?: string[]; colors: number; other: number; modes: string[]; matching: number; replaced: number; moded: number; newModes: string[]; clashes: number; added: number; kept: number; questions: number; tokens: number }
 export function summaryText(f: SummaryFacts) {
   const known = f.replaced + f.moded + f.matching + f.clashes
-  const lead = (f.kind === 'css' ? 'Your CSS defines ' : f.kind === 'js' ? (f.source ?? 'The package') + ' holds ' : 'Your tokens file holds ') + plural(f.colors, 'color') + (f.other ? ' and ' + plural(f.other, 'other token') : '') + (f.modes.length > 1 ? (f.kind === 'js' ? ', in ' + f.modes.length + ' themes' + (f.used?.length ? ', ' + f.used.length + ' used by your app (' + f.used.join(', ') + ')' : '') : ', in ' + f.modes.join(' and ')) : '') + '.'
+  const lead = (f.kind === 'css' ? (f.config ? 'Your styles hold ' : 'Your CSS defines ') : f.kind === 'js' ? (f.source ?? 'The package') + ' holds ' : 'Your tokens file holds ') + plural(f.colors, 'color') + (f.other ? ' and ' + plural(f.other, 'other token') : '') + (f.modes.length > 1 ? (f.kind === 'js' ? ', in ' + f.modes.length + ' themes' + (f.used?.length ? ', ' + f.used.length + ' used by your app (' + f.used.join(', ') + ')' : '') : ', in ' + f.modes.join(' and ')) : '') + '.'
   // Same name, other value: said outright, never "updates the rest" (bug 2). Design's words (design questions, 02fd62c
   // labels): "326 of them are already tokens: 191 match, 6 get new values, 129 get a brand_b_light value. It adds 26."
   const parts = [f.matching && f.matching + (f.matching === 1 ? ' matches' : ' match'),

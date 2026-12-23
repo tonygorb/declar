@@ -334,7 +334,9 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   // The token's own CSS variable where the import recorded one (figma/sds: --sds-typography-scale-03), else Declar's
   const bareIn = new Map(sources.filter(source => /\.css$/.test(source.path)).flatMap(({ text }) => [...text.matchAll(/(--[\w-]+)\s*:\s*(?:(-?[\d.]+(?:deg)?\s+[\d.]+%\s+[\d.]+%)|\d{1,3}[\s,]+\d{1,3}[\s,]+\d{1,3})\s*(?:\/[^;}]*)?[;}]/g)].map(m => [m[1], m[2] ? 'hsl' : 'rgb'] as const)))
   const variable = (key: string) => { const code = system.tokens[key].extensions?.['org.declar.code'] as { variable?: unknown } | undefined; return typeof code?.variable === 'string' && /^--[A-Za-z0-9_-]+$/.test(code.variable) ? code.variable : cssName(key) }
-  const available = (key: string) => runtime || defs.has(cssName(key)) || used.has(cssName(key)) || defs.has(variable(key)) || used.has(variable(key))
+  // A Tailwind 3 color is a class name (bg-blue-600) with no variable behind it: var() would paint nothing there
+  const classOnly = (key: string) => typeof (system.tokens[key].extensions?.['org.declar.code'] as { theme?: unknown } | undefined)?.theme === 'string'
+  const available = (key: string) => !classOnly(key) && (runtime || defs.has(cssName(key)) || used.has(cssName(key)) || defs.has(variable(key)) || used.has(variable(key)))
   // Tokens other tokens point at (a palette's steps) come first, then the ones the code reads most
   const pointedAt = new Map<string, number>()
   for (const token of Object.values(system.tokens)) for (const mode of [undefined, ...modes.slice(1)]) JSON.stringify(valueIn(token, mode)).replace(/\{([\w.-]+)\}/g, (_, key) => { pointedAt.set(key, (pointedAt.get(key) ?? 0) + 1); return '' })

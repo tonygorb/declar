@@ -3,7 +3,8 @@
 // app with its dev script, captures its pages and marks what each uses. It asks only where it can't decide: a mode the system
 // doesn't have yet. It never suggests merging values, near-identical or not: those are Check's findings (D092). Everything Declar keeps about a run sits in its data folder.
 import { componentsOf } from './standard.ts'
-import { tailwindConfigs } from './tailwind.ts'
+import { tailwind3Colors, tailwindConfigs, usesTailwind3 } from './tailwind.ts'
+import { configDocument, configIssues, configTheme } from './tailwind-colors.ts'
 import { loadedSheets, pageScheme, repoFiles, unsetVariables } from './loaded.ts'
 import { selectorByName, selectorOf, styledClasses } from './found.ts'
 import { previewOf, type Preview } from '../shared/preview.ts'
@@ -17,7 +18,7 @@ import { check, typeSizesIn, type Finding } from '../shared/check.ts'
 import { typeScaleDraft } from '../shared/code-tokens.ts'
 import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
 import { cssToResolver, hasPair, readColor, spacedStyles } from '../shared/css-tokens.ts'
-import { applyChanges, cssName, exportName, importPlan, importTokens, type ImportPlan, modesOf, resolveToken, tokenValue, type Change, type System, type Token, keptWhole } from '../shared/system.ts'
+import { applyChanges, cssName, exportName, importPlan, importTokens, type ImportPlan, modesOf, resolveToken, themePath, tokenValue, type Change, type System, type Token, keptWhole } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
 import { codeNames } from '../shared/generated.ts'
@@ -42,8 +43,12 @@ const sourcePatterns = ['*.css', '*.scss', '*.tsx', '*.jsx', '*.ts', '*.js', '*.
 export function sources(repo: Repo) {
   return repoFiles(repo, sourcePatterns, 1_000_000).filter(file => !/\.(test|spec|d)\.[jt]sx?$|\.config\.[jt]s$/.test(file)).map(path => ({ path, text: readFileSync(join(repo.path, path), 'utf8') }))
 }
-/** What Check reads: the sources, and tailwind.config, where a Tailwind 3 app reads its variables */
-export const checked = (repo: Repo) => [...sources(repo), ...tailwindConfigs(repo)]
+/** What a Tailwind 3 app's classes can name, as the @theme block Tailwind 4 would write: so bg-blue-600 counts as a use of its token */
+const themeOf3 = (repo: Repo) => { const config = tailwind3Colors(repo); return config?.colors.length ? [{ path: config.path + '.css', text: configTheme(config.colors) }] : [] }
+/** The files a rename edits: the sources, and tailwind.config, where a Tailwind 3 app reads its variables */
+export const written = (repo: Repo) => [...sources(repo), ...tailwindConfigs(repo)]
+/** What Check reads: those, and the colors a Tailwind 3 app's classes can name */
+export const checked = (repo: Repo) => [...written(repo), ...themeOf3(repo)]
 
 // ---------- Where the styles are
 // Every stylesheet with custom properties and every DTCG / Tokens Studio file is read (bug 4 in the design's
@@ -127,6 +132,9 @@ function read(repo: Repo, js: () => (JsRead & { files?: string[] })[] = () => js
   // A tokens file leads over stylesheets: CSS made from it repeats its tokens, so the source's values win (build questions,
   // 13 Dec 11:55: import the source, never its generated output). Then the biggest first.
   parts.sort((a, b) => Number(a.kind === 'css') - Number(b.kind === 'css') || b.count - a.count || a.file.localeCompare(b.file))
+  // A Tailwind 3 app's colors are in its config and in Tailwind itself. They come after what the app's own files declare
+  const config = tailwind3Colors(repo)
+  if (config?.colors.length) parts.push({ file: config.path, kind: 'css', document: configDocument(config.colors, config.path), modes: [], issues: configIssues(config.path, config.text, config.files), count: config.colors.length, text: configTheme(config.colors) })
   return parts.length ? { ...parts[0], parts } : undefined
 }
 
@@ -205,7 +213,8 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
         // A font family's fallback list is code's own: kept as the stylesheet writes it, on this record only
         const given = own.find(([key]) => key === cssId)?.[1]
         const written = given?.type === 'fontFamily' && !(typeof given.value === 'string' && /^\{[^{}]+\}$/.test(given.value)) ? declared(part.text ?? '', cssName(cssId)) : undefined
-        const code = { 'org.declar.code': { variable: cssName(cssId), file: part.file, ...(written ? { value: written } : {}) } }
+        // A color a Tailwind 3 config holds is reached by its place there, never by a variable
+        const code = { 'org.declar.code': themePath(given) ? given!.extensions!['org.declar.code'] : { variable: cssName(cssId), file: part.file, ...(written ? { value: written } : {}) } }
         const kept = merged.unread?.[sourceId]
         if (kept) { merged.unread![sourceId] = { ...kept, extensions: { ...kept.extensions, ...code } }; continue }
         named.set(cssId, sourceId)
@@ -246,10 +255,15 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
 export const comeIn = (result: { tokens: Record<string, unknown>; unread?: Record<string, unknown> }) => Object.keys(result.tokens).length + Object.keys(result.unread ?? {}).filter(key => !(key in result.tokens)).length
 export type Scan = { /** The variables the app's styles read and nothing in the repo sets, when they outnumber the tokens found: the import is only a part (sc-code-import-partial) */ unset?: string[]
   /** A JavaScript tokens package and how its read went (D097): the dialog's sentence, or its red line with Try again */ js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string }
-  /** A Tailwind 3 config at the repo's root, when nothing else is read (D110) */ tailwind?: string
+  /** Why the colors in the app's Tailwind config aren't read, when nothing else is either (D110): what follows "I can't read its colors yet:" */ tailwind?: string
   file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string; /** The other files read, after the source */ files?: string[]
   /** What Check finds once the import is applied, for the first run's result (sc-first-run-done: "2 findings to look at in the project") */ findings?: number
   /** Every color value the source writes, each theme's too: the way step's "holds 39 colors" and the result's "Read <file> · 39 colors" */ colorValues?: number }
+function unreadConfig(repo: Repo) {
+  const configs = tailwindConfigs(repo)
+  if (configs.length > 1 && usesTailwind3(repo)) return 'this app has ' + configs.length + ' Tailwind configs, and nothing says which one a page uses'
+  return configs[0] && configIssues(configs[0].path, configs[0].text, sources(repo)).length ? configs[0].path + ' works them out or brings them in from other files, which only running it would show' : undefined
+}
 export function scan(repo: Repo): Scan {
   let memo: (JsRead & { files?: string[] })[] | undefined
   const js = () => memo ??= jsReads(repo)
@@ -260,8 +274,8 @@ export function scan(repo: Repo): Scan {
   const missing = tried.find(item => !item.installed), failed = tried.find(item => item.installed && 'error' in item)
   const state: Scan['js'] = best?.kind === 'js' ? { name: best.js!.name, state: 'read' } : failed && failed.installed && 'error' in failed ? { name: failed.name, state: 'failed', reason: failed.error }
     : missing && !best ? { name: missing.name, state: 'missing' } : undefined
-  // D110: a Tailwind 3 config isn't read yet; when nothing else is, the dialog names the file
-  const tailwind = best || state ? undefined : ['js', 'ts', 'cjs', 'mjs'].map(ext => 'tailwind.config.' + ext).find(name => existsSync(join(repo.path, name)))
+  // D110: when nothing is read and a Tailwind config holds colors Declar can't follow, the dialog says so and why
+  const tailwind = best || state ? undefined : unreadConfig(repo)
   if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev, ...(tailwind ? { tailwind } : {}), ...(state ? { js: state } : {}), ...(state?.state === 'missing' ? { summary: 'Found ' + state.name + ', but it isn’t installed yet. Declar asks before installing it.' } : {}) }
   const { result } = importRead(best, {})
   // Stylesheets whose every value Declar can't read bring nothing in, so the app says it found nothing it can read (23 Dec)
@@ -502,7 +516,7 @@ function summaryFacts(best: Read, result: ReturnType<typeof importTokens>, impor
   const colors = tokens.filter(([, token]) => token.type === 'color').length
   // D072 (design questions, bug 93): nothing is dropped; what Declar can't read yet comes in as written, counted with the
   // same count the change's card and page show (shared importCounts)
-  return { kind: best.kind, ...(best.leftOut ? { leftOut: best.leftOut } : {}), ...(best.js ? { source: best.js.name, used: best.js.used } : {}), colors, other: tokens.length - colors, modes: result.modes ?? [], matching: imported.matching, replaced: imported.replaced.length, moded: imported.moded.length, newModes: imported.newModes, clashes: imported.clashes.length, added: imported.added.length, kept: importCounts(imported.changes).kept, questions: questions.length, tokens: tokens.length }
+  return { kind: best.kind, ...(best.parts.some(part => part.kind === 'css' && !/\.(css|scss|sass|less|pcss)$/.test(part.file)) ? { config: true as const } : {}), ...(best.leftOut ? { leftOut: best.leftOut } : {}), ...(best.js ? { source: best.js.name, used: best.js.used } : {}), colors, other: tokens.length - colors, modes: result.modes ?? [], matching: imported.matching, replaced: imported.replaced.length, moded: imported.moded.length, newModes: imported.newModes, clashes: imported.clashes.length, added: imported.added.length, kept: importCounts(imported.changes).kept, questions: questions.length, tokens: tokens.length }
 }
 
 /** Capture again sets the screens aside, and brings them back when it takes none: a capture that failed left Screens empty (test

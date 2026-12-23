@@ -1,7 +1,7 @@
 // Import from Figma or a tokens file, on the server (D019, D043): the dropped files are read here, on this computer, and become
 // one pending change in the repo with the conversation that explains it. A .fig file is recognized but not read (see readUpload).
 import { randomUUID } from 'node:crypto'
-import { modesOf, orderAfter, resolveToken, valueIn, type Change, type Draft, type Proposal, type System, type Token, keptWhole } from '../shared/system.ts'
+import { classEnd, modesOf, orderAfter, resolveToken, valueIn, type Change, type Draft, type Proposal, type System, type Token, keptWhole } from '../shared/system.ts'
 import { isAlias, referencesIn } from '../shared/tokens.ts'
 import { aliasCount, readDropped, summary, type Read, type TokenFile } from '../shared/figma.ts'
 import { versionOf, type ChatMessage, type Provider, type Repo, type Shown, type Thread, type TurnQuestion } from '../shared/workspace.ts'
@@ -9,9 +9,9 @@ import { draftProposal, proposalsOf, readData, readSystem, saveThread, threads, 
 import { figVariables, readCanvas, readFig } from './fig.ts'
 import { isZip, unzip } from './zip.ts'
 import { keepNames, nameRows, useNames, type NameRow } from '../shared/figma-names.ts'
-import { lookOf, renameEdits } from '../shared/merge.ts'
+import { keepsName, lookOf, renameEdits } from '../shared/merge.ts'
 import { howChanged, mergeToken } from '../shared/reimport.ts'
-import { checked } from './adopt.ts'
+import { written } from './adopt.ts'
 
 export type Upload = { name: string; data: string; path?: string }
 export type Ask = 'modes' | 'hidden'
@@ -169,9 +169,9 @@ export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, a
   const thread: Thread = { id: randomUUID(), title: read.kind === 'figma' ? 'Import from Figma' : 'Import ' + read.title, provider, created: new Date().toISOString(), kind: 'figma', messages: [] }
   const { system } = readSystem(repo)
   // D089: the same file again; every name spelled another way starts on Keep the system's
-  const code = checked(repo)
+  const code = written(repo)
   const incoming = { ...system, tokens: stored.tokens, modes: stored.modes }
-  const renames = nameRows(stored, system).map(row => row.kind === 'token' ? { ...row, elsewhere: renameEdits(code, row.current, row.incoming).elsewhere, look: { current: lookOf(system, row.current), incoming: lookOf(incoming, row.incoming) } } : row)
+  const renames = nameRows(stored, system).map(row => row.kind === 'token' ? { ...row, elsewhere: classEnd(system.tokens[row.current]) ? [] : renameEdits(code, row.current, row.incoming).elsewhere, look: { current: lookOf(system, row.current), incoming: lookOf(incoming, row.incoming) } } : row)
   const proposal = draftProposal(repo, draftOf(stored, system, {}, renames, code), author, undefined, { kind: 'figma', thread: thread.id, asks, answers: {}, ...(renames.length ? { names: renames } : {}) })
   writeData(repo, file(proposal.id), stored)
   const settingsRead = Object.entries(read.settings ?? {}).map(([name, setting]) => name + ' (' + list(Object.keys(setting.contexts)) + ')')
@@ -249,7 +249,7 @@ export function answerUpload(repo: Repo, proposalId: string, ask: Ask, value: st
   if (!read) throw new Error('This import’s files are no longer here.')
   const answers = { ...origin.answers, [ask]: value } as Answers
   const { system } = readSystem(repo)
-  const draft = draftOf(read, system, answers, origin.names, checked(repo))
+  const draft = draftOf(read, system, answers, origin.names, written(repo))
   const had = (from: Record<string, unknown> | undefined, id: string) => from && Object.hasOwn(from, id) ? from[id] : null
   const before = draft.changes.map(change => change.kind === 'token' ? had(system.tokens, change.id) : change.kind === 'unread' ? had(system.unread, change.id) : change.kind === 'setting' ? had(system.settings, change.id) : change.kind === 'group' ? had(system.groups, change.id) : change.kind === 'modes' ? system.modes ?? null : change.kind === 'order' ? system.order ?? null : null) as Proposal['before']
   const next = updateProposal(repo, proposalId, item => ({ ...item, changes: draft.changes, rationale: draft.rationale, before, origin: { ...origin, answers } }))
@@ -308,7 +308,10 @@ export function pickUploadName(repo: Repo, proposalId: string, choice: { row?: s
   const origin = proposal.origin
   const rows = origin.names!
   if (choice.row !== undefined && !rows.some(row => row.current === choice.row && (!choice.kind || row.kind === choice.kind))) throw new Error('That name is gone.')
-  const can = (row: NameRow) => choice.pick === 'keep' || !row.elsewhere?.length
+  const { system } = readSystem(repo), held = (row: NameRow) => row.kind === 'token' && row.current !== row.incoming && classEnd(system.tokens[row.current])
+  const can = (row: NameRow) => choice.pick === 'keep' || !held(row) && !row.elsewhere?.length
+  const asked = rows.find(row => choice.pick === 'use' && row.current === choice.row && (!choice.kind || row.kind === choice.kind) && held(row))
+  if (asked) throw new Error(keepsName(asked.current, system.tokens[asked.current]))
   if (choice.row !== undefined && !rows.filter(row => row.current === choice.row && (!choice.kind || row.kind === choice.kind)).every(can)) throw new Error('Renaming needs an agent to edit the code')
   // One row, one collection's variables (its group row), or every row (Set all to); a Use the code can't take stays on Keep
   const chosen = (row: NameRow) => choice.row !== undefined ? row.current === choice.row && (!choice.kind || row.kind === choice.kind) : choice.group !== undefined ? row.kind === 'token' && row.collection === choice.group : true
@@ -316,8 +319,7 @@ export function pickUploadName(repo: Repo, proposalId: string, choice: { row?: s
   const names = rows.map(row => chosen(row) && can(row) ? { ...row, pick: choice.pick } : row)
   const read = readData<Stored | null>(repo, file(proposalId), null)
   if (!read) throw new Error('This import’s files are no longer here.')
-  const { system } = readSystem(repo)
-  const draft = draftOf(read, system, origin.answers, names, checked(repo))
+  const draft = draftOf(read, system, origin.answers, names, written(repo))
   const had = (from: Record<string, unknown> | undefined, id: string) => from && Object.hasOwn(from, id) ? from[id] : null
   const before = draft.changes.map(change => change.kind === 'token' ? had(system.tokens, change.id) : change.kind === 'unread' ? had(system.unread, change.id) : change.kind === 'setting' ? had(system.settings, change.id)
     : change.kind === 'group' ? had(system.groups, change.id) : change.kind === 'modes' ? system.modes ?? null : change.kind === 'order' ? system.order ?? null : null)

@@ -6,17 +6,18 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { applyChanges, beforeOf, cardColors, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
+import { applyChanges, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, initialOf, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
-import { describe, revertDraft, summaryText } from '../shared/changes.ts'
+import { describe, reverseOne, revertDraft, summaryText } from '../shared/changes.ts'
 import { mergeLineEdits, syncAddedLines, writeBack, type Resolve } from '../shared/css-writeback.ts'
 import { hasPair } from '../shared/css-tokens.ts'
 import { loadedSheets, pageScheme } from './loaded.ts'
 import { devScripts } from './capture.ts'
-import { fadedTwice } from './tailwind.ts'
+import { fadedTwice, tailwindConfigs, usesTailwind3 } from './tailwind.ts'
+import { configBack, withEdits } from './tailwind-colors.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
@@ -377,21 +378,51 @@ export const resolver = (system: System, changes: Change[]): Resolve => {
 }
 /** The proposal with the stylesheet lines that hold its tokens edited too, in the file's own notation: a code change per file,
  *  and the lines listed for the change page. Lines the proposal already edits itself stay as it drafted them. */
-export function withStylesheets(repo: Repo, item: Proposal, system: System): Proposal {
-  const out = stylesheetLines(repo, item, system)
+export function withStylesheets(repo: Repo, item: Proposal, system: System, origin = item.origin): Proposal {
+  const out = stylesheetLines(repo, item, system, origin)
   const name = !item.outside && fadedTwice(repo, out.changes)
   if (name) throw new Error(name + ' can’t be see-through in this app. Its code adds the transparency itself, so the color would disappear from your screens. Pick a solid color.')
   return out
 }
-function stylesheetLines(repo: Repo, item: Proposal, system: System): Proposal {
+/** A change's lines in the app's Tailwind 3 config, for the colors that config or Tailwind itself holds (server/tailwind-colors.ts).
+ *  Throws when the app has such a color and the change can't reach it: the system would say one color and the app show another. */
+function configLines(repo: Repo, item: Pick<Proposal, 'changes' | 'before'>, system: System, origin?: Proposal['origin']) {
+  // A renamed token is the one that left: its color is where it was
+  const gone = new Map(item.changes.flatMap((change, i) => { const place = change.kind === 'token' && change.value === null && themePath(item.before[i] as Token); return place ? [[place, item.before[i] as Token] as const] : [] }))
+  // A move can bring the app's own colors in and give one another value in the same change: the config still has the old one
+  const moving = (change: Change) => origin?.kind === 'move-in' && change.kind === 'token' && themePath(change.value as Token | null) ? { ...change.value as Token, value: null } as unknown as Token : null
+  const before = item.changes.map((change, i) => item.before[i] ?? (change.kind === 'token' && gone.get(themePath(change.value as Token) ?? '') || moving(change)))
+  // A color that follows another token changes with it, and the config holds its value, not the link
+  const changes = [...item.changes], ids = new Set(changes.map(change => change.kind === 'token' ? change.id : '')), was = resolver(system, []), will = resolver(system, changes)
+  const known = (resolve: Resolve, id: string, mode?: string) => { try { return JSON.stringify(resolve(id, mode)) } catch { return undefined } }
+  for (const [id, token] of Object.entries(system.tokens)) if (!ids.has(id) && themePath(token) && [undefined, ...modesOf(system)].some(mode => known(was, id, mode) !== known(will, id, mode))) { changes.push({ kind: 'token', id, value: token }); before.push({ ...token, value: null } as unknown as Token) }
+  const moved = changes.filter((change, i) => change.kind === 'token' && change.value && themePath(before[i] as Token | null))
+  if (!moved.length) return undefined
+  const configs = tailwindConfigs(repo)
+  // A system kept apart from its app, or an app on another Tailwind now: no config here holds the color
+  if (!configs.length || !usesTailwind3(repo)) return undefined
+  if (configs.length > 1) throw new Error('This app has ' + configs.length + ' Tailwind configs, so Declar can’t tell which one holds ' + moved[0].id + '. Nothing was changed.')
+  const config = configs[0], own = item.changes.find(change => change.kind === 'code' && change.id === config.path)
+  const back = configBack(config, changes, before, modesOf(system).length ? modesOf(system) : ['Default'], will, own?.kind === 'code' ? own.value?.edits : [])
+  return back && { path: config.path, ...back }
+}
+function stylesheetLines(repo: Repo, item: Proposal, system: System, origin?: Proposal['origin']): Proposal {
   if (item.outside || !item.changes.some(change => change.kind === 'token')) return item
   const sheets = stylesheets(repo)
   const { code, report } = writeBack(sheets, item.changes, item.before, modesOf(system), resolver(system, item.changes), sheets.some(sheet => hasPair(sheet.text)) ? pageScheme(repo) : '')
+  const config = configLines(repo, item, system, origin)
+  if (config) { code.push({ kind: 'code', id: config.path, value: { edits: config.edits } }); report.push({ path: config.path, rows: config.rows, left: [] }) }
   if (!code.length) return item
   const changes = [...item.changes], before = [...item.before], kept: NonNullable<Proposal['writeBack']> = []
   for (const [i, change] of code.entries()) {
     if (change.kind !== 'code' || !change.value) continue
     const own = changes.findIndex(other => other.kind === 'code' && other.id === change.id)
+    // The config's edits already hold the ones the change made there itself
+    if (config && change.id === config.path) {
+      if (own >= 0) changes[own] = change; else { changes.push(change); before.push(null) }
+      if (config.rows.length) kept.push(report[i])
+      continue
+    }
     const mine = own >= 0 ? (changes[own] as Extract<Change, { kind: 'code' }>).value?.edits ?? [] : []
     const edits = change.value.edits.filter(edit => !mine.some(other => other.line === edit.line))
     if (!edits.length) continue
@@ -412,7 +443,7 @@ export function draftProposal(repo: Repo, input: unknown, author: string, base?:
     const source = readSystem(repo)
     // A repo without a system file can take a change too; applying it writes the file (Import from code, first run).
     if (base && source.revision !== base) throw new Error('The system changed. Start a fresh proposal from the current revision.')
-    const item = { ...withStylesheets(repo, makeProposal(input, source.system, source.revision, author), source.system), ...(origin ? { origin } : {}) }
+    const item = { ...withStylesheets(repo, makeProposal(input, source.system, source.revision, author), source.system, origin), ...(origin ? { origin } : {}) }
     write(area(repo, 'proposals.json'), [item, ...proposals(repo)])
     return item
   })
@@ -425,7 +456,7 @@ export function reviseProposal(repo: Repo, id: string, input: unknown, origin?: 
     const index = list.findIndex(item => item.id === id)
     if (index < 0 || list[index].status !== 'pending') throw new Error('This change has already been reviewed.')
     const system = readSystem(repo).system
-    const item = withStylesheets(repo, makeProposal(input, system, list[index].base, list[index].author), system)
+    const item = withStylesheets(repo, makeProposal(input, system, list[index].base, list[index].author), system, origin ?? list[index].origin)
     list[index] = { ...item, id: list[index].id, created: list[index].created, base: list[index].base, ...(origin ?? list[index].origin ? { origin: origin ?? list[index].origin } : {}) }
     write(area(repo, 'proposals.json'), list)
     return list[index]
@@ -573,6 +604,8 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
  *  with no other change applied between, join one version by that person, so many quick tweaks are one version and one pull
  *  request; each token keeps the value from before the version, and a token back at that value leaves it. `undo` is the draft
  *  that puts this save back. */
+/** A code change that adds or takes out lines, so the lines after it have other numbers once it is written */
+const grows = (change: Change) => change.kind === 'code' && !!change.value?.edits.some(edit => edit.before.includes('\n') || edit.after.includes('\n'))
 export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
   return withLock(area(repo, 'system.lock'), () => {
     const source = workspace(repo)
@@ -582,18 +615,24 @@ export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
     const plain = makeProposal(input, source.system, source.revision, author)
     // D117: the app's stylesheet lines that hold these tokens are saved with them, as Apply writes them
     const item = withStylesheets(repo, plain, source.system)
-    const undo = { title: 'Undo ' + plain.title, rationale: 'Put back.', changes: plain.changes.map((change, i) => ({ ...change, value: plain.before[i] })) as Change[] }
+    // Undo takes a line added to a Tailwind config out again, where giving the color its old value would leave the line behind
+    const lines = item.changes.filter(change => change.kind === 'code' && !plain.changes.includes(change) && grows(change))
+    const undo = { title: 'Undo ' + plain.title, rationale: 'Put back.', changes: [...plain.changes.map((change, i) => ({ ...change, value: plain.before[i] })) as Change[], ...lines.map(change => reverseOne(change, null))] }
     const all = proposals(repo)
     const at = (p: Proposal) => p.decided ?? p.created
     const latest = all.filter(p => p.status === 'applied' && p.base !== 'empty').sort((a, b) => at(b).localeCompare(at(a)))[0]
-    const joins = latest?.own && latest.author === author && !latest.published
     const key = (change: Change) => change.kind + '|' + ('id' in change ? change.id : '')
+    // A line added to a Tailwind config moves the ones after it, so the next save is a version of its own, unless it takes back
+    // exactly what this one wrote
+    const takesBack = (change: Change) => { const other = item.changes.find(next => key(next) === key(change)); return !!other && JSON.stringify(reverseOne(change, null).value) === JSON.stringify(other.value) }
+    const joins = latest?.own && latest.author === author && !latest.published && !latest.changes.some(change => grows(change) && !takesBack(change)) && !item.changes.some(change => change.kind === 'code' && change.value?.edits.some(edit => edit.before.includes('\n')) && !latest.changes.some(other => key(other) === key(change) && takesBack(other)))
     const changes: Change[] = joins ? [...latest.changes] : [], before: Proposal['before'] = joins ? [...latest.before] : []
     item.changes.forEach((change, i) => {
       const index = changes.findIndex(other => key(other) === key(change))
       if (index < 0) { changes.push(change); before.push(item.before[i]); return }
       const earlier = changes[index]
       if (change.kind !== 'code' || earlier.kind !== 'code' || !change.value || !earlier.value) { changes[index] = change; return }
+      if (takesBack(earlier)) { changes[index] = { kind: 'code', id: change.id, value: null }; return }
       // The same stylesheet again: each line keeps how it read before the version and takes its newest text; a line back as it was leaves it
       const lines = new Map(earlier.value.edits.map(edit => [edit.line, edit]))
       for (const edit of change.value.edits) { const was = lines.get(edit.line); lines.set(edit.line, { line: edit.line, before: was?.before ?? edit.before, after: edit.after }) }
@@ -612,7 +651,7 @@ export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
     // A rename (13:35) names itself, and lists the code that still uses the old CSS name; Declar edits no app code
     const gone = item.changes.find((change, i) => change.kind === 'token' && change.value === null && item.before[i])
     const titled = gone && 'id' in gone
-      ? { title: joins ? ownTitle(source.system, ...tokensOnly(version)).title : item.title, rationale: [plain.rationale + '\n' + codeUses(repo, gone.id), joins ? latest.rationale : ''].filter(Boolean).join('\n') }
+      ? { title: joins ? ownTitle(source.system, ...tokensOnly(version)).title : item.title, rationale: [plain.rationale + '\n' + codeUses(repo, gone.id, item.before[item.changes.indexOf(gone)] as Token), joins ? latest.rationale : ''].filter(Boolean).join('\n') }
       : ownTitle(source.system, ...tokensOnly(version))
     // The stylesheet lines the version holds, listed for its page (one entry per file, the newest reading of each line)
     const files = new Map<string, NonNullable<Proposal['writeBack']>[number]>()
@@ -635,7 +674,10 @@ export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
 }
 /** Where the repo and the apps connected to it still write var(--<old name>) (13:35): "Code that still uses var(--x):
  *  src/app.css:3, src/Button.tsx:9", or that none does. Read with git grep, tracked and untracked files, no app file changed. */
-function codeUses(repo: Repo, id: string) {
+function codeUses(repo: Repo, id: string, token?: Token) {
+  // A color Tailwind 3 holds has no variable: its classes read it from the config, which still has it
+  const end = classEnd(token)
+  if (end) return 'Classes such as bg-' + end + ' still get their color from Tailwind, so the app looks the same.'
   const name = cssName(id), hits: string[] = []
   const folders = [repo.path, ...readData<{ path: string }[]>(repo, 'apps.json', []).map(link => link.path)]
   for (const folder of [...new Set(folders)]) {
@@ -679,9 +721,10 @@ export function foldIntoDraft(repo: Repo, draftId: string, newerId: string, keep
     // D131 (test round 7, Maya): a follow-up in the conversation adds to the draft and never drops what it held. Her calm colors
     // were lost when "make tokens from the orange classes" took the draft's place whole
     if (add) {
+      const { system } = readSystem(repo), takes = [draft, newer].map(take => ({ ...take }))
       Object.assign(draft, addToDraft(draft, newer, keepTitle))
-      const { system } = readSystem(repo)
       draft.changes = syncAddedLines(stylesheets(repo), draft.changes, modesOf(system), new Set(newer.changes.flatMap(change => change.kind === 'token' ? [change.id] : [])), resolver(system, draft.changes))
+      Object.assign(draft, configOfBoth(repo, draft, takes, system))
       write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
       return draft
     }
@@ -694,6 +737,22 @@ export function foldIntoDraft(repo: Repo, draftId: string, newerId: string, keep
     write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
     return draft
   })
+}
+/** The Tailwind config's edits once two takes are one draft: written again from the tokens the draft now holds, since two takes that
+ *  each add a line at one place can't be merged as text. Lines a take wrote there by hand stay. */
+function configOfBoth(repo: Repo, draft: Proposal, takes: Proposal[], system: System): Pick<Proposal, 'changes' | 'before' | 'writeBack'> {
+  const configs = tailwindConfigs(repo), config = configs[0], same = { changes: draft.changes, before: draft.before, writeBack: draft.writeBack }
+  const editsIn = (item: Pick<Proposal, 'changes'>) => { const own = item.changes.find(change => change.kind === 'code' && change.id === config.path); return own?.kind === 'code' ? own.value?.edits : undefined }
+  const without = <T extends Pick<Proposal, 'changes' | 'before'>>(item: T): T => { const at = item.changes.findIndex(change => change.kind === 'code' && change.id === config.path); return at < 0 ? item : { ...item, changes: item.changes.filter((_, i) => i !== at), before: item.before.filter((_, i) => i !== at) } }
+  if (configs.length !== 1 || !takes.some(editsIn)) return same
+  // A take whose edits are only what its tokens write needs none of them kept
+  const byHand = takes.filter(take => { const edits = editsIn(take); return edits && withEdits(config.text, edits) !== withEdits(config.text, configLines(repo, without(take), system, take.origin)?.edits ?? []) })
+  if (byHand.length > 1) return same
+  const bare = without(draft), base = byHand.length ? { ...bare, changes: [...bare.changes, { kind: 'code' as const, id: config.path, value: { edits: editsIn(byHand[0])! } }], before: [...bare.before, null] } : bare
+  const back = configLines(repo, base, system, draft.origin)
+  const rest = (draft.writeBack ?? []).filter(file => file.path !== config.path)
+  if (!back) return { changes: base.changes, before: base.before, writeBack: rest.length ? rest : undefined }
+  return { changes: [...bare.changes, { kind: 'code', id: back.path, value: { edits: back.edits } }], before: [...bare.before, null], writeBack: [...rest, { path: back.path, rows: back.rows, left: [] }] }
 }
 /** D131: the draft with the follow-up added. A token or file the follow-up drafts again takes its new value (a file's lines
  *  merge, the follow-up's line winning); everything else stays. A token drafted at the value it has now leaves the draft: that is
