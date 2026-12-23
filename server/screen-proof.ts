@@ -172,6 +172,8 @@ const lovable = ['data-lov-id', 'data-lov-name', 'data-component-path', 'data-co
  *  the next time. Never a size, a stroke or a color */
 const drawn = ['d', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'dx', 'dy', 'transform'], longNumber = /\d*\.?\d+e-\d+|\d*\.\d{7,}/g
 const shortNumber = (text: string) => text.replace(longNumber, n => String(Number(Number(n).toFixed(6))))
+/** The tallest window a page is pictured in: Chromium draws no more than 16384 in one piece */
+const tallest = 16000
 export async function look(context: any, base: string, path: string, mode: string, size: { width: number; height: number }, file: string, attr: string, /** Read for what each value became: then no class is in the markup, since values are what they hold */ values = false): Promise<Shot | undefined> {
   const page = await context.newPage()
   try {
@@ -192,12 +194,27 @@ export async function look(context: any, base: string, path: string, mode: strin
     })
     if (broken) return undefined
     await page.waitForTimeout(300)
-    const shot = () => page.screenshot({ type: 'png', fullPage: true, animations: 'disabled', caret: 'hide' }) as Promise<Buffer>
-    // Read only once it stands still: the same picture and the same markup twice in a row. A chart that draws itself in moves both, and
-    // no setting stops it (Recharts on a public app, 23 Dec). One that never does is read as it is
+    // The window is made as tall as the page, and pictured as it is. A picture of more than the window makes Chromium resize the page
+    // while it is taken, and a chart draws itself in again at each one, so it never stood still (Recharts on a public app, 23 Dec)
+    const tall = () => page.evaluate(() => document.documentElement.scrollHeight) as Promise<number>
+    let high = await tall()
+    for (let i = 0; i < 8; i++) { await page.waitForTimeout(250); const now = await tall(); if (now === high) break; high = now }
+    let whole = high > size.height
+    if (whole && high <= tallest) {
+      await page.setViewportSize({ width: size.width, height: high }); await page.waitForTimeout(100)
+      // One that grows with its window (a 100vh cover on a longer page) has no height that fits: it is pictured from its own size
+      if (await tall() === high) whole = false; else await page.setViewportSize(size)
+    }
+    const shot = () => page.screenshot({ type: 'png', fullPage: whole, animations: 'disabled', caret: 'hide' }) as Promise<Buffer>
+    // Read only once it stands still: the same picture and the same markup twice in a row. One that never does is read as it is
     const markup = () => page.evaluate(() => document.documentElement.outerHTML) as Promise<string>
     let last = await shot(), text = await markup(), still = false
-    for (let i = 0; i < 8 && !still; i++) { await page.waitForTimeout(500); const next = await shot(), now = await markup(); still = next.equals(last) && now === text; last = next; text = now }
+    for (let i = 0; i < 8 && !still; i++) {
+      await page.waitForTimeout(500)
+      // More came on it since: all of it is pictured
+      if (!whole && await tall() > Math.max(high, size.height)) whole = true
+      const next = await shot(), now = await markup(); still = next.equals(last) && now === text; last = next; text = now
+    }
     writeFileSync(file, last)
     const read = await page.evaluate(({ attr, counted, values, lovable, drawn, longNumber }: { attr: string; counted: string; values: boolean; lovable: string[]; drawn: string[]; longNumber: string }) => {
       const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), dressed: string[] = [], order = new Map<string, number>()
