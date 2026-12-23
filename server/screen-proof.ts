@@ -1,7 +1,7 @@
 // A part is only offered once the app itself showed that nothing moved (component cleanup, 23 Dec). In a temporary copy, with none
 // of the app's secrets and nothing of the person's account in reach, the app is checked and built with the change, then opened
 // before and after it: the same pages, the same markup, the same picture. The person's own folder is only read.
-import { constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync, copyFileSync, symlinkSync } from 'node:fs'
+import { constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync, copyFileSync, symlinkSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -10,7 +10,7 @@ import type { Repo } from '../shared/workspace.ts'
 import type { PartAsk, PartProof } from '../shared/part-change.ts'
 import { browser, captureDir, devScript, freePort, routes, startApp, type Running } from './capture.ts'
 import { diffBox, readPng } from './compare.ts'
-import { launch, stopTree, which } from './platform.ts'
+import { endsWithDeclar, launch, stopTree, which } from './platform.ts'
 import { box, canBox, fontDoor, type Box } from './box.ts'
 import { repoFiles } from './adopt.ts'
 import { keepParts, makePart, readParts, type MadePart } from './parts.ts'
@@ -58,6 +58,7 @@ function run(file: string, args: string[], cwd: string, env: Record<string, stri
     const start = launch(file, args)
     const at = shut.wrap(start)
     const child = spawn(at.file, at.args, { ...start.options, cwd, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
+    endsWithDeclar(child)
     let output = '', over = false
     const end = (code: number) => { if (over) return; over = true; clearTimeout(timer); signal.removeEventListener('abort', stop); done({ code, output }) }
     const stop = () => { stopTree(child); end(1) }
@@ -67,6 +68,15 @@ function run(file: string, args: string[], cwd: string, env: Record<string, stri
     child.stdout!.on('data', read); child.stderr!.on('data', read)
     child.once('error', () => end(1)); child.once('close', code => end(code ?? 1))
   })
+}
+/** Copies a Declar that was closed in the middle of a check left behind: their names start with the number of the program that made them */
+export function clearLeft(runtime: string) {
+  for (const name of existsSync(runtime) ? readdirSync(runtime) : []) {
+    const pid = Number(/^parts-(\d+)-[\da-f]{8}-/.exec(name)?.[1])
+    if (!pid) continue
+    try { process.kill(pid, 0); continue } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') continue }
+    try { rmSync(join(runtime, name), { recursive: true, force: true }) } catch { /* the next check tries again */ }
+  }
 }
 /** A build script that only builds. One that also migrates a database or deploys is never run */
 const plainBuild = /^(?:(?:NODE_ENV=production|NODE_OPTIONS=\S+|cross-env)\s+)*(?:(?:vue-)?tsc(?:\s+-b|\s+--build|\s+--noEmit|\s+-p\s+[\w./-]+)*\s*&&\s*)?(?:next|vite|astro|react-scripts|react-router|remix(?:\s+vite:)?)\s*build(?:\s+--(?:turbopack|webpack|no-lint|emptyOutDir|mode[ =]\w+|sourcemap|debug))*$/
@@ -176,12 +186,13 @@ export function commandsFor(repo: Repo, ask: PartAsk) {
 
 export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, step: Step = () => undefined): Promise<{ made: MadePart; proof: PartProof }> {
   const made = makePart(repo, ask)
-  const id = randomUUID(), dir = join(dataPath, 'runtime', 'parts-' + id), home = join(dir + '-home'), walls = dir + '-box'
+  const id = process.pid + '-' + randomUUID(), dir = join(dataPath, 'runtime', 'parts-' + id), home = join(dir + '-home'), walls = dir + '-box'
   if (!canBox()) throw new Unproven('I can only run a copy of your app safely on a Mac for now')
   let door: Awaited<ReturnType<typeof fontDoor>> | undefined
   let app: Running | undefined, instance: Awaited<ReturnType<typeof browser>> | undefined
   const stopped = () => { if (signal.aborted) throw new Error('Stopped') }
   try {
+    clearLeft(join(dataPath, 'runtime'))
     mkdirSync(dir, { recursive: true }); mkdirSync(home, { recursive: true })
     const how = howItRuns(repo, made.root)
     if (!how) throw new Unproven('I couldn’t run your app')

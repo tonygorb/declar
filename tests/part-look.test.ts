@@ -1,7 +1,11 @@
 // What two looks at one page may differ in without the change being the reason (server/screen-proof.ts).
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { countedIds, movesAlone, withoutPort } from '../server/screen-proof.ts'
+import { clearLeft, countedIds, movesAlone, withoutPort } from '../server/screen-proof.ts'
 
 const rule = (port: number, rest = '/static/media/checked.1a2b.svg') => 'input::before { content: url("http://localhost:' + port + rest + '"); }'
 const seen = (port: number, text: string) => withoutPort(text, 'http://localhost:' + port + '/')
@@ -23,4 +27,16 @@ test('only ids React and Recharts count up read the same', () => {
   const id = (text: string) => text.replace(countedIds, 'ID')
   for (const [a, b] of [[':r1:', ':r2v:'], [':R1:', ':R1aH2:'], ['«r1»', '«r9»'], ['«R1»', '«R1H2»'], ['_r_1_', '_r_1k_'], ['_R_1_', '_R_9H1_'], ['radix-_r_1_-trigger', 'radix-_r_2_-trigger'], ['url(#recharts33-clip)', 'url(#recharts65-clip)']]) assert.equal(id(a), id(b), a)
   for (const [a, b] of [['/a_red_b', '/a_rose_b'], ['/_row_', '/_red_'], ['/x_r_1_', '/x_r_2_'], ['/recharts1', '/recharts2']]) assert.notEqual(id(a), id(b), a)
+})
+test('a copy a closed Declar left behind goes; one in use, anything else and what it links to stay', { skip: process.platform === 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'declar-left-')), runtime = join(root, 'runtime'), id = '-3f2a1b4c-0000-4000-8000-000000000000'
+  try {
+    const gone = spawnSync(process.execPath, ['-e', '']).pid
+    for (const name of ['parts-' + gone + id, 'parts-' + gone + id + '-home', 'parts-' + process.pid + id, 'parts' + id, 'turn-' + gone, 'claude-' + gone + id]) mkdirSync(join(runtime, name), { recursive: true })
+    mkdirSync(join(root, 'app')); writeFileSync(join(root, 'app', 'page.tsx'), 'mine'); symlinkSync(join(root, 'app'), join(runtime, 'parts-' + gone + id, 'app'))
+    clearLeft(runtime); clearLeft(join(root, 'none'))
+    assert.ok(!existsSync(join(runtime, 'parts-' + gone + id)) && !existsSync(join(runtime, 'parts-' + gone + id + '-home')), 'its owner is gone')
+    for (const name of ['parts-' + process.pid + id, 'parts' + id, 'turn-' + gone, 'claude-' + gone + id]) assert.ok(existsSync(join(runtime, name)), name)
+    assert.ok(existsSync(join(root, 'app', 'page.tsx')), 'what a link pointed to is untouched')
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })
