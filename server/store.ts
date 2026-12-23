@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
 import { applyChanges, wholeFile, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
-import { defaultProfile, initialOf, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { defaultProfile, initialOf, noGitLine, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, reverseOne, revertDraft, summaryText } from '../shared/changes.ts'
@@ -30,8 +30,10 @@ export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', a
 export function getRepo(path: string): Repo {
   let root: string
   // A pasted ~/Projects/app is the home folder's, as in a terminal
-  try { root = realpathSync(gitSync(resolve(path.replace(/^~(?=[\\/]|$)/, homedir())), 'rev-parse', '--show-toplevel')) }
-  catch { throw new Error('Choose an existing Git repository folder.') }
+  const folder = resolve(path.replace(/^~(?=[\\/]|$)/, homedir()))
+  try { root = realpathSync(gitSync(folder, 'rev-parse', '--show-toplevel')) }
+  // An app's own folder without Git, such as a downloaded zip: it is the right folder, so the line says the one step missing
+  catch { throw new Error(existsSync(join(folder, 'package.json')) && !existsSync(join(folder, '.git')) ? noGitLine(basename(folder)) : 'Choose an existing Git repository folder.') }
   let branch: string
   try { branch = gitSync(root, 'symbolic-ref', '--quiet', '--short', 'HEAD') }
   catch { branch = 'detached @ ' + gitSync(root, 'rev-parse', '--short', 'HEAD') }

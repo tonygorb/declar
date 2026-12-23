@@ -95,11 +95,13 @@ type KeptApp = { path?: string; picked?: string; skipped?: boolean }
 const keepApp = (kept: KeptApp) => { try { sessionStorage.setItem('declar.firstrun.app', JSON.stringify(kept)) } catch { /* private mode: a reload asks again */ } }
 const keptApp = (): KeptApp | undefined => { try { return JSON.parse(sessionStorage.getItem('declar.firstrun.app') || 'null') ?? undefined } catch { return undefined } }
 
-export function FirstRun({ connections, provider, onProvider, you, onName, onEnd, at, go, noAgent, onSkipAgent, current, onRecheck, onFiles }: {
+export function FirstRun({ connections, provider, onProvider, you, onName, onEnd, at, go, noAgent, onSkipAgent, current, noGit, onRecheck, onFiles }: {
   /** D101: + > Add files on first run opens a .fig or tokens file as an import, as Home does */ onFiles?: (files: { file: File; path: string }[]) => void
   connections?: Connections; provider: Provider; onProvider: (provider: Provider, model?: string) => void; you: string; onName: (name: string) => unknown
   /** The repo Declar was started in (its id is empty when that folder isn't a Git repo); it is the Best fit */
   current?: Repo
+  /** Declar was started in an app's folder that Git doesn't keep yet: the app question says what to do, as choosing it would */
+  noGit?: string
   /** Reads the agents again: after Install or Sign in, the rows catch up without a reload */
   onRecheck: () => void
   // D068: no step is a gate. The agent can wait for the first message; the repo for the first thing that must be written.
@@ -149,6 +151,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const best = current?.id || styled
+  const shownError = error || (step === 1 && !!agent && !repo && !busy && noGit) || ''
   // Install and Sign in happen outside Declar (Terminal, the agent's own sign-in): the rows read again when the window
   // comes back, and every few seconds while the question is open
   useEffect(() => {
@@ -468,7 +471,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     const apps = step === 1 && versions && <><Pick label={`Apps on ${here}`}>
       {(repos || []).slice(0, 3).map(r => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + (r.stack ? ' · ' + r.stack : '')} right={r.id === best ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
       <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Your app’s project folder" disabled={busy} onClick={() => void choose()} />
-    </Pick><button className="d-btn skip" disabled={busy} onClick={lookAround}>Skip for now, look around first</button></>
+    </Pick><button className="d-btn skip" disabled={busy} onClick={lookAround}>I don’t have an app yet</button></>
     thread.push(<Say key="q2" text={tools ? (agentName ? `${agentName} it is, on your own sign-in. Next, your app` : 'Next, your app') + (onMac ? '. Declar needs Apple’s command line tools to keep versions of it.' : '. Declar needs Git to keep versions of it.') : q2}>{tools ? <Pick label={onMac ? 'Apple’s command line tools' : 'Git'}>
       <Pk mark={<Icon name="terminal-window" />} title={onMac ? 'Command line tools' : 'Git'}
         line={toolsDone ? 'Installed by Apple’s installer' : toolsInstalling ? 'Installing with Apple’s installer · this can take a few minutes' : onMac ? 'Not installed · Apple’s free installer, a few minutes' : 'Not installed · free, from git-scm.com'}
@@ -488,7 +491,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     <div key="as" className="d-you obyou">{sent.items ? <ShownItems items={sent.items} /> : sent.text}</div>
     {sent.line && <Say key="aa" text={sent.line}><div className="d-status-line" role="status"><span className="d-dots"><i /><i /><i /><i /></span><span className="tx">{sent.status}</span></div></Say>}</>
   if (step >= 2 && !repo && skipped) {
-    thread.push(<You key="a2" text="Look around first" onClick={() => { setSkipped(false); back2(); setStep(1) }} />)
+    thread.push(<You key="a2" text="I don’t have an app yet" onClick={() => { setSkipped(false); back2(); setStep(1) }} />)
     thread.push(<Say key="q3s" text={setup || ask || sent ? 'How do you want to start?' : 'No problem, your app can come later. I can still start its design system now, in a new folder of its own, and connect it to your app when you’re ready. How do you want to start?'}>
       {!setup && !ask && !sent && <><Pick label="Pick a start">
         {(['blank', 'library', 'figma', 'references'] as const).map((way, i) => <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={way === 'blank' ? 'Describe the look you want; I draft it as one change' : starts[way].line}
@@ -567,8 +570,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     onDrop={event => { if (!((ask && !sent) || ways)) return; event.preventDefault(); const list = [...event.dataTransfer.files]; if (list.length) take(list.map(file => ({ file, path: file.name }))) }}>
     <i className="obp" style={{ width: pct + '%' }} />
     <div className="top"><span className="mark"><Logo size={14} /></span><span className="sp" style={{ flex: 1 }} /></div>
-    <div className="th2" ref={box} onScroll={onScroll} role="log" aria-live="polite" aria-label="First run">{sequenced(thread)}{error && (setup && handoff && !busy ? <div className="d-banner" role="alert"><Icon name="x-circle" size={14} /><span>{error}</span><span className="sp" /><button className="d-btn on-window" onClick={() => retry.current?.()}>Try again</button></div>
-      : <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{error}</span></div></div>)}</div>
+    <div className="th2" ref={box} onScroll={onScroll} role="log" aria-live="polite" aria-label="First run">{sequenced(thread)}{shownError && (setup && handoff && !busy ? <div className="d-banner" role="alert"><Icon name="x-circle" size={14} /><span>{shownError}</span><span className="sp" /><button className="d-btn on-window" onClick={() => retry.current?.()}>Try again</button></div>
+      : <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{shownError}</span></div></div>)}</div>
     <div className="d-win d-comp cmp2">{ask === 'references' && !sent && <Chips items={held} onRemove={key => setHeld(held.filter(item => item.key !== key))} onClear={() => setHeld([])} />}<div className="ta"><textarea ref={composer} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} maxLength={step === -1 ? 70 : undefined} onChange={e => setText(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!sendOff) send() } }} /></div>
       <div className="bar"><PlusMenu onFiles={pick} disabled={!onFiles && !ask} off={plusOff} />
