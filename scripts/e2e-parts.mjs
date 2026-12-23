@@ -11,6 +11,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { look } from '../server/screen-proof.ts'
 import { sized } from './e2e-size.mjs'
 
 if (process.platform !== 'darwin') { console.log('Skipped: an app is only run on a Mac'); process.exit(0) }
@@ -55,7 +56,24 @@ const post = (url, path, body) => fetch(url + path, { method: 'POST', headers: {
 const get = (url, path) => fetch(url + path).then(r => r.json())
 
 let shot
+/** How the check reads a style: its spelling doesn't count, everything in it does */
+async function styles() {
+  const pages = ['color:transparent;width:auto;--x:1', 'color: transparent; width: auto; --x: 1;', 'color:transparent;width:10px;--x:1', 'color:transparent;--x:1', 'color:transparent;width:auto;--x:2']
+  const site = createServer((req, res) => { const [, tag, i] = req.url.split('/'), style = pages[i]; res.setHeader('content-type', 'text/html'); res.end(style ? '<!doctype html><title>t</title><body>' + (tag === 'svg' ? '<svg width="20" height="20" style="' + style + '"></svg>' : '<p style="' + style + '">Hi</p>') : '') })
+  await new Promise(done => site.listen(0, '127.0.0.1', done))
+  const context = await browser.newContext(), base = 'http://127.0.0.1:' + site.address().port
+  for (const tag of ['p', 'svg']) {
+    const doms = []
+    for (const i of pages.keys()) doms.push((await look(context, base, '/' + tag + '/' + i, 'Light', { width: 390, height: 844 }, join(temp, 'style.png'), 'data-n'))?.dom)
+    expect(doms.every(Boolean), 'the check opened every ' + tag + ' style page')
+    expect(doms[0] === doms[1], 'one ' + tag + ' style spelled two ways reads the same')
+    for (const [i, what] of [[2, 'a changed value'], [3, 'a missing declaration'], [4, 'a changed custom property']]) expect(doms[0] !== doms[i], what + ' in a ' + tag + ' style still counts')
+  }
+  await context.close(); site.close(); site.closeAllConnections()
+}
+
 try {
+  await styles()
   for (const width of [1440, 390]) {
     const at = what => what + ' at ' + width, url = await serve(), path = app('shop-' + width)
     const id = (await post(url, '/api/workspace/open', { path })).repo.id

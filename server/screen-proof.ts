@@ -95,7 +95,7 @@ export const withoutPort = (text: string, base: string) => text.replace(new RegE
 export const countedIds = /(?<![\da-zA-Z])(?::(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?):|«(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?)»|_(?:r_[\da-v]+|R_[\da-v]+(?:H[\da-v]+)?)_)(?![\da-zA-Z])|\brecharts\d+-/g
 
 /** One page as it is: its markup in a form that two runs share, its rules, its picture */
-async function look(context: any, base: string, path: string, mode: string, size: { width: number; height: number }, file: string, attr: string): Promise<Shot | undefined> {
+export async function look(context: any, base: string, path: string, mode: string, size: { width: number; height: number }, file: string, attr: string): Promise<Shot | undefined> {
   const page = await context.newPage()
   try {
     await page.setViewportSize(size)
@@ -126,6 +126,10 @@ async function look(context: any, base: string, path: string, mode: string, size
         const attrs = [...el.attributes].flatMap(a => {
           if (a.name === 'nonce') return []
           if (a.name === attr) { const r = el.getBoundingClientRect(); if (r.width || r.height) marks.push(Number(a.value)); return ['place=' + a.value] }
+          // One style is spelled two ways: as the server wrote it, and as the browser does once React sets it. The browser's own
+          // spelling of what it took keeps every value, custom property and order
+          const style = a.name === 'style' && (el as Partial<HTMLElement>).style
+          if (style) return ['style=' + id(style.cssText)]
           return [a.name + '=' + (a.name === 'class' ? [...new Set(a.value.split(/\s+/).filter(Boolean))].sort().join(' ') : id(a.value))]
         }).sort()
         const kids = [...(el.shadowRoot?.childNodes ?? []), ...el.childNodes].map(n => n.nodeType === 1 ? form(n as Element) : n.nodeType === 3 ? n.textContent : '').join('')
