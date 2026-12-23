@@ -141,6 +141,12 @@ export const withoutPort = (text: string, base: string) => text.replace(new RegE
 export const countedIds = /(?<![\da-zA-Z])(?::(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?):|«(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?)»|_(?:r_[\da-v]+|R_[\da-v]+(?:H[\da-v]+)?)_)(?![\da-zA-Z])|\brecharts\d+-|\bSvgjs[A-Z][A-Za-z]*\d+\b/g
 
 /** One page as it is: its markup in a form that two runs share, its rules, its picture */
+/** What Lovable's plugin (lovable-tagger) writes into the page while an app is developed: each element's own file and line. One added
+ *  import moves them all, and nobody sees them. These names exactly, never a pattern: any other data- attribute may be the app's */
+const lovable = ['data-lov-id', 'data-lov-name', 'data-component-path', 'data-component-line', 'data-component-file', 'data-component-name', 'data-component-content']
+/** Where an SVG's lines and points are. A chart works them out as it draws, so the same point is 127.11 once and 127.11000000000001
+ *  the next time. Never a size, a stroke or a color */
+const drawn = ['d', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'dx', 'dy', 'transform'], longNumber = /\d*\.?\d+e-\d+|\d*\.\d{7,}/g
 export async function look(context: any, base: string, path: string, mode: string, size: { width: number; height: number }, file: string, attr: string): Promise<Shot | undefined> {
   const page = await context.newPage()
   try {
@@ -149,7 +155,8 @@ export async function look(context: any, base: string, path: string, mode: strin
     const answer = await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: 60000 })
     if (!answer || answer.status() >= 400) return undefined
     await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
-    await page.evaluate((dark: boolean) => { const root = document.documentElement; if (dark) { root.classList.add('dark'); root.dataset.theme = 'dark' } else { root.classList.remove('dark'); if (root.dataset.theme === 'dark') root.dataset.theme = 'light' } }, mode === 'Dark')
+    // Without transitions while the theme is switched: a sidebar that fades from one to the other was pictured on its way (bolt-practices)
+    await page.evaluate((dark: boolean) => { const root = document.documentElement, still = new CSSStyleSheet(), own = [...document.adoptedStyleSheets]; still.replaceSync('*, ::before, ::after { transition: none !important }'); document.adoptedStyleSheets = [...own, still]; if (dark) { root.classList.add('dark'); root.dataset.theme = 'dark' } else { root.classList.remove('dark'); if (root.dataset.theme === 'dark') root.dataset.theme = 'light' }; void root.offsetWidth; for (const el of document.querySelectorAll('*')) void getComputedStyle(el).color; document.adoptedStyleSheets = own; void root.offsetWidth }, mode === 'Dark')
     // Next.js's own badge isn't the app's; its error dialog means the page didn't open
     const broken = await page.evaluate(() => {
       let error = !!document.querySelector('vite-error-overlay')
@@ -162,7 +169,7 @@ export async function look(context: any, base: string, path: string, mode: strin
     let last = await shot()
     for (let i = 0; i < 6; i++) { await page.waitForTimeout(500); const next = await shot(); if (next.equals(last)) break; last = next }
     writeFileSync(file, last)
-    const read = await page.evaluate(({ attr, counted }: { attr: string; counted: string }) => {
+    const read = await page.evaluate(({ attr, counted, lovable, drawn, longNumber }: { attr: string; counted: string; lovable: string[]; drawn: string[]; longNumber: string }) => {
       const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), marks: number[] = [], dressed: string[] = []
       const id = (value: string) => value.replace(new RegExp(counted, 'g'), 'ID')
       const form = (el: Element): string => {
@@ -170,7 +177,8 @@ export async function look(context: any, base: string, path: string, mode: strin
         const box = el.getBoundingClientRect()
         if (box.width && box.height) dressed.push(el.tagName.toLowerCase() + ' ' + (el.getAttribute('class') ?? ''))
         const attrs = [...el.attributes].flatMap(a => {
-          if (a.name === 'nonce') return []
+          if (a.name === 'nonce' || lovable.includes(a.name)) return []
+          if (el.namespaceURI === 'http://www.w3.org/2000/svg' && drawn.includes(a.name)) return [a.name + '=' + a.value.replace(new RegExp(longNumber, 'g'), n => String(Number(Number(n).toFixed(6))))]
           if (a.name === attr) { const r = el.getBoundingClientRect(); if (r.width || r.height) marks.push(Number(a.value)); return ['place=' + a.value] }
           // One style is spelled two ways: as the server wrote it, and as the browser does once React sets it. The browser's own
           // spelling of what it took keeps every value, custom property and order
@@ -186,7 +194,7 @@ export async function look(context: any, base: string, path: string, mode: strin
         // goober (TanStack's developer panel, toasts) adds a rule as each piece first draws, in no set order; one class each, so only which ones there are counts
         if ((sheet.ownerNode as Element | null)?.id === '_goober') css.push(...css.splice(from).sort()) }
       return { dom: form(document.documentElement), css, marks: [...new Set(marks)].sort((a, b) => a - b), title: document.title, dressed: [...new Set(dressed)] }
-    }, { attr, counted: countedIds.source })
+    }, { attr, counted: countedIds.source, lovable, drawn, longNumber: longNumber.source })
     const at = new URL(page.url())
     return { path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }
   } catch { return undefined } finally { await page.close().catch(() => undefined) }
