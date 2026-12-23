@@ -83,3 +83,16 @@ test('with no colors to name the change waits for the check, and Not now says no
   assert.throws(() => makeColorTokens(repo, { clean: true, names: [], questions: [] }, 'Declar', ['make_cleanup']), /Name at least one color/)
   decideProposal(repo, id, 'reject')
 })
+
+test('undoing the last edit of a checked cleanup brings its check back; an edit before it stays', { skip: process.platform !== 'darwin' }, async () => {
+  const { draftProposal, foldIntoDraft, undoRevision } = await import('../server/store.ts')
+  const { id } = draft(), item = now(id), origin = item.origin as Extract<typeof item.origin, { kind: 'color-roles' }>, input = { title: item.title, rationale: item.rationale, changes: item.changes }
+  reviseProposal(repo, id, input, { ...origin, values: { ...origin.values!, state: 'done', proof: { pages: 1, same: 1 } } }, item.changes)
+  const edit = (text: string) => foldIntoDraft(repo, id, draftProposal(repo, { ...input, changes: item.changes.map(c => c.kind === 'token' && c.value ? { ...c, value: { ...c.value, description: text } } : c) }, 'Declar').id)
+  edit('One'); assert.equal(valuesOf(id)!.state, 'edited')
+  undoRevision(repo, id); assert.equal(valuesOf(id)!.state, 'done'); assert.deepEqual(now(id).changes, item.changes)
+  edit('One'); edit('Two'); undoRevision(repo, id)
+  assert.equal(valuesOf(id)!.state, 'edited'); assert.match(JSON.stringify(now(id).changes), /"One"/)
+  assert.throws(() => undoRevision(repo, id), /no revision to undo/)
+  decideProposal(repo, id, 'reject')
+})
