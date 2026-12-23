@@ -123,14 +123,17 @@ export function hoverLost(before: string, after: string) {
   const was = pairs(before), now = pairs(after)
   return now.length > was.length ? now.find(name => !was.includes(name)) : undefined
 }
-export function colorRolesDraft(swapClasses: Swap, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; title?: string; why?: string } & CleanupInput, colors: CodeValue[], sources: Source[], stylesheet: Source | undefined, modes: string[], taken: (name: string) => boolean, colorOf: (name: string, mode?: string) => string | undefined = () => undefined, config?: ConfigHome): { draft: Draft; origin: ColorRoles } {
+export function colorRolesDraft(swapClasses: Swap, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; title?: string; why?: string } & CleanupInput, colors: CodeValue[], sources: Source[], stylesheet: Source | undefined, modes: string[], taken: (name: string) => boolean, colorOf: (name: string, mode?: string) => string | undefined = () => undefined, config?: ConfigHome, /** The system has this color under this name, the same in every mode */ holds: (name: string, css: string) => boolean = () => false): { draft: Draft; origin: ColorRoles } {
   const byKey = new Map(colors.map(c => [c.key, c]))
   const hexOf = (value: string) => { const v = value.trim().toLowerCase(); if (!/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(v)) throw new Error(value + ' isn’t a color typed out as hex, such as #9BDF26.'); return v }
   // `key` is how a class writes the color: [#9bdf26], or blue-600. On Tailwind 3 one of Tailwind's own gets its name the same way a
   // typed one does, in the config or as a variable
+  const has = (n: { value: string; name: string }) => !config && byKey.has(n.value) && holds(n.name, byKey.get(n.value)!.value)
   const typedIn: { value: string; name: string; uses: string; keep?: string[]; key: string; css: string; own?: true }[] = [
     ...(input.typed ?? []).map(t => ({ ...t, key: '[' + hexOf(t.value) + ']', css: hexOf(t.value) })),
-    ...(config ? input.names : []).map(n => ({ ...n, uses: '', key: n.value, css: byKey.has(n.value) ? hexOf(byKey.get(n.value)!.value) : '', own: true as const }))]
+    ...(config ? input.names : []).map(n => ({ ...n, uses: '', key: n.value, css: byKey.has(n.value) ? hexOf(byKey.get(n.value)!.value) : '', own: true as const })),
+    // Tailwind 4: a color the app has a name for already only gets that name in its classes
+    ...input.names.filter(has).map(n => ({ ...n, uses: '', key: n.value, css: byKey.get(n.value)!.value, own: true as const }))]
   const seen = new Set<string>(), reused = new Set<string>()
   const classOf = (id: string) => config ? config.classOf(id) : cssName(id).slice(2)
   const named = (name: string) => {
@@ -149,7 +152,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     // Asked for by the person (a title says so), a color used once can have a name too: "no orange left" stopped at two classes
     // (test round 9, Priya)
     if (color.uses < 3 && !input.title) throw new Error(value + ' is used ' + color.uses + (color.uses === 1 ? ' time' : ' times') + ': a color used once or twice stays a class.')
-    if (!config) named(name)
+    if (!config && !has({ value, name })) named(name)
     if (input.names.filter(n => n.value === value).length > 1) throw new Error(value + ' has two names. Give it one, or ask the person.')
   }
   // Two shades made one, or a last stray class pointed at the brand, when the person asks for it (test round 9: Dana's grays, Theo's
@@ -169,7 +172,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     if (!inClasses(t.key, own.filter(f => !t.keep?.includes(f.path)))) throw new Error(t.value + ' isn’t written in a color class' + (t.keep?.length ? ' outside the files you keep' : '') + '. Leave it out: a color ' + (t.own ? 'used' : 'typed out') + ' anywhere else stays as it is.')
     // The system has this color already: its classes read that name, and nothing is added
     if (colorOf(t.name) !== undefined) {
-      const same = [undefined, ...modes].every(mode => { const has = readValue(colorOf(t.name, mode) ?? ''), own = readValue(hex); return has && own && !('issue' in has) && !('issue' in own) && sameColor(has.value, own.value) })
+      const same = t.own && !config || [undefined, ...modes].every(mode => { const has = readValue(colorOf(t.name, mode) ?? ''), own = readValue(hex); return has && own && !('issue' in has) && !('issue' in own) && sameColor(has.value, own.value) })
       if (!same) throw new Error(t.name + ' isn’t ' + t.value + ' in every mode, so the color would change. Give it a name of its own.')
       if (config ? !config.classOf(t.name) : !new RegExp('(?:^|[\\s;{])--color-' + cssName(t.name).slice(2) + '\\s*:').test(stylesheet!.text)) throw new Error('No class can read ' + t.name + ' yet. Give the color a name of its own.')
       if (seen.has(t.name)) throw new Error(t.name + ' is given twice.')
@@ -182,7 +185,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     throw new Error(q.value + ' isn’t a color in the code only.')
   }
   if (!input.names.length && !mergeIn.length && !typedIn.length) throw new Error('Name at least one color.')
-  const roles: ColorRole[] = (config ? [] : input.names).map(({ value, name }) => ({ name, value, uses: usesText(byKey.get(value)!.kinds), classes: byKey.get(value)!.uses, css: byKey.get(value)!.value }))
+  const roles: ColorRole[] = (config ? [] : input.names.filter(n => !has(n))).map(({ value, name }) => ({ name, value, uses: usesText(byKey.get(value)!.kinds), classes: byKey.get(value)!.uses, css: byKey.get(value)!.value }))
   const asked = new Set(input.questions.map(q => q.value)), namedValues = new Set(input.names.map(n => n.value))
   // Only a color used once or twice stays a class by the rule; one this change doesn't name is just left for later
   const stay = colors.filter(c => !asked.has(c.key) && !namedValues.has(c.key) && !mergeIn.some(m => m.value === c.key) && c.uses < 3).map(c => c.key)

@@ -2,6 +2,7 @@
 // installed Tailwind's theme.css, next/font, and its components where components.json puts them (shadcn's ui alias).
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import type { Repo } from '../shared/workspace.ts'
 import { declaredOf, fontsOf, readStandard, themeOf, type CodeValue, type Standard } from '../shared/standard.ts'
 import { sources, styles } from './adopt.ts'
@@ -13,7 +14,9 @@ import { configBlocked, configColors, configHome, configTheme, usedNames } from 
 import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { colorRolesDraft, type ColorQuestion, type ColorRoles, type CleanupInput } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
-import { resolveToken, type Change, type Draft, type Token } from '../shared/system.ts'
+import { distance, hexOf, toOklch, toRgb, type DtcgColor } from '../shared/color.ts'
+import { readValue } from '../shared/css-tokens.ts'
+import { cssName, resolveToken, type Change, type Draft, type Token } from '../shared/system.ts'
 import { typedColors, type Place } from '../shared/mess.ts'
 import { classSwapper, order, order3 } from './class-colors.ts'
 
@@ -260,6 +263,31 @@ function unusedAfter(repo: Repo, tokens: Record<string, Token>, draft: Draft, or
   })
 }
 /** "Make tokens from them" (sc-std-change): the agent's role names as one change, or that change revised (same id) */
+/** The app's own color names, and which of them already hold a color its classes write: `sameAs` exactly, `looksLike` closer than a
+ *  person can tell apart (nearColors), in every mode. Without it an agent made ink-muted beside a muted-foreground (Validate, 23 Dec) */
+export function ownNames(repo: Repo) {
+  const { system } = readSystem(repo), modes = [undefined, ...(system.modes ?? []).slice(1)]
+  const names = Object.keys(system.tokens).filter(name => system.tokens[name].type === 'color' && !tailwindShade.test(name))
+  const at = (name: string, mode?: string) => { try { return resolveToken(system.tokens, name, mode).value as DtcgColor } catch { return undefined } }
+  const near = (css: string, limit: number) => {
+    const read = readValue(css), value = read && !('issue' in read) && read.type === 'color' ? read.value as DtcgColor : undefined, rgb = value && toRgb(value)
+    // A color past sRGB is cut to fit it here, so only the same numbers count as the same
+    const cut = !!value && value.colorSpace === 'oklch' && !!rgb && Math.abs(toOklch(rgb).c - Number(value.components[1])) > 0.004
+    const far = (name: string) => Math.max(...modes.map(mode => {
+      const own = at(name, mode), other = own && toRgb(own)
+      if (!own || !other || !rgb) return 1
+      if (isDeepStrictEqual([own.colorSpace, own.components.map(Number), own.alpha ?? 1], [value.colorSpace, value.components.map(Number), value.alpha ?? 1])) return 0
+      return hexOf(rgb) === hexOf(other) && rgb.a === other.a && !cut ? 0 : Math.max(distance(rgb, other), 1e-6)
+    }))
+    return names.map(name => ({ name, d: far(name) })).filter(({ d }) => d <= limit).sort((a, b) => a.d - b.d)
+  }
+  // As a class writes it: muted.foreground is text-muted-foreground
+  const word = (name: string) => cssName(name.replace(/^color\./, '')).slice(2)
+  return { names: names.map(word), holds: (name: string, css: string) => near(css, 0).some(n => n.name === name),
+    /** The token a name stands for, when it holds this color */ idOf: (name: string, css: string) => near(css, 0).find(n => n.name === name || word(n.name) === name)?.name ?? name,
+    match: (css: string) => { const found = near(css, 0.012), same = found.filter(n => !n.d).map(n => word(n.name)); return same.length ? { sameAs: same.slice(0, 3) } : found.length ? { looksLike: found.slice(0, 3).map(n => word(n.name)) } : {} } }
+}
+const tailwindShade = /^(?:color[.-])?(?:[a-z]+-(?:50|[1-9]00|950)|white|black)$/
 export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
   const blocked = namesBlocked(repo)
   if (blocked) throw new Error(blocked)
@@ -272,7 +300,9 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   const tokenAt = (name: string, mode?: string) => { try { const token = resolveToken(system.tokens, name, mode); return token.type === 'color' ? token : undefined } catch { return undefined } }
   // A page that loads another stylesheet wouldn't have the variable: with two, the color itself goes in the config
   const home = three ? configHome(tailwindConfigs(repo)[0], files.filter(f => styles(repo).includes(f.path) && startsTailwind(f)).length > 1 ? undefined : stylesheet?.text, files, id => { const token = tokenAt(id); return token && { token: system.tokens[id], value: token.value } }) : undefined
-  const { draft, origin } = colorRolesDraft(classSwapper(files, three ? order3 : order), input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home)
+  const names = ownNames(repo), css = new Map(colors.map(c => [c.key, c.value]))
+  input = { ...input, names: input.names.map(n => css.has(n.value) ? { ...n, name: names.idOf(n.name, css.get(n.value)!) } : n), ...(input.typed ? { typed: input.typed.map(t => ({ ...t, name: names.idOf(t.name, t.value) })) } : {}) }
+  const { draft, origin } = colorRolesDraft(classSwapper(files, three ? order3 : order), input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home, names.holds)
   if (three) draft.changes.push(...unusedAfter(repo, system.tokens, draft, origin, files))
   const kept = [...new Set(input.keep ?? [])]
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
