@@ -601,24 +601,26 @@ export function codeContext(repo: Repo, id: string) {
   })
 }
 /** Next's dev server goes on with the old stylesheet when it changes together with many files, even after a restart: the new sizes were
- *  missing on screen each time (an app we tested on's demo, Next 16.2.4, 23 Dec). With the stylesheet 1.5 seconds after the rest they were there each
- *  time; right after the rest was too soon. Only where that server has run: .next/dev is its folder */
+ *  missing on screen each time (an app we tested on's demo, Next 16.2.4, 23 Dec). Changed once more a moment later, it is read. So everything is written
+ *  at once, the stylesheet with an empty line at its end, and that line goes 1.5 seconds later: stopped in between, the app is whole.
+ *  Only where that server has run: .next/dev is its folder */
 const nextDevRan = (path: string): boolean => { const dir = dirname(path); return dir !== path && (existsSync(join(dir, '.next/dev')) || !existsSync(join(dir, '.git')) && nextDevRan(dir)) }
+/** Whatever was written there since stays */
+const again = (path: string, text: string) => { setTimeout(() => { try { if (readFileSync(path, 'utf8') === text + '\n') writeFileSync(path, text) } catch { /* gone or locked: the empty line does no harm */ } }, 1500) }
 /** Writes a change's files, all of them or none: when one can't be written, the ones before it go back as they were (23 Dec: a
  *  read-only file left an app half changed). null takes a file away; one that wasn't there is made, never over whatever took its place. `then` is what must hold with them, the system file: when it fails, they go back too */
 export function putCode(files: Map<string, string | null>, then?: () => void) {
-  const done: [string, Buffer | undefined][] = []
+  const done: [string, Buffer | undefined][] = [], twice = new Set(files.size > 1 ? [...files].flatMap(([path, text]) => text !== null && path.endsWith('.css') && existsSync(path) && nextDevRan(path) ? [path] : []) : [])
   try {
-    const sheets = [...files].filter(([path]) => path.endsWith('.css')), rest = [...files].filter(([path]) => !path.endsWith('.css'))
-    for (const [path, text] of [...rest, ...sheets]) {
-      if (rest.length && path === sheets[0]?.[0] && nextDevRan(path)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)
+    for (const [path, text] of files) {
       const was = existsSync(path) ? readFileSync(path) : undefined
       if (text === null) { rmSync(path); done.push([path, was]); continue }
       if (!was) mkdirSync(dirname(path), { recursive: true })
       // Listed first: a write that stops halfway, as on a full disk, is put back too
-      if (was) { done.push([path, was]); writeFileSync(path, text) } else { writeFileSync(path, text, { flag: 'wx' }); done.push([path, undefined]) }
+      if (was) { done.push([path, was]); writeFileSync(path, twice.has(path) ? text + '\n' : text) } else { writeFileSync(path, text, { flag: 'wx' }); done.push([path, undefined]) }
     }
     then?.()
+    for (const path of twice) again(path, files.get(path)!)
   } catch (error) {
     for (const [path, was] of done.reverse()) try { if (was) { if (!existsSync(path) || !readFileSync(path).equals(was)) writeFileSync(path, was) } else rmSync(path, { force: true }) } catch { /* the reason below says what stopped it */ }
     const { code, path } = error as NodeJS.ErrnoException
