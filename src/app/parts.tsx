@@ -11,7 +11,7 @@ import { DiffCode } from './code-block.tsx'
 import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { plural } from './model.ts'
-import { checkedRows, kindTiles, linesLine, looksOf, partAnswers, partAsks, partExplains, partFiles, partLine, partOf, partQuestion, partRuns, partUnchecked, runsLine, placesLine, shortNames, undoneLine, valuesAsk, valuesOf, type PartAnswer } from './part-words.ts'
+import { checkedRows, kindTiles, linesLine, looksOf, partAnswers, partAsks, partExplains, partFiles, partLine, partOf, partQuestion, partRuns, partUnchecked, runsLine, placesLine, shortNames, undoneLine, valuesAsk, valuesEdited, valuesOf, type PartAnswer } from './part-words.ts'
 import { cx, toast, useCompact } from './shell.tsx'
 
 /** What a part's page and its turn ask of the app: the answer, sent as the person's message, and Undo right after Apply */
@@ -101,7 +101,7 @@ function PartPage({ actions, ...page }: { actions: PartActions } & Omit<Componen
 /** One change's page: a component cleanup's has its own body, every other is the change page as it is */
 export const PartOrChange = ({ parts, ...page }: { parts: PartActions } & Omit<ComponentProps<typeof ChangePage>, 'own'>) => partOf(page.proposal) ? <PartPage actions={parts} {...page} />
   // A cleanup whose values wait for the check: Run them in place of Apply (sc-clean-change-run)
-  : valuesAsk(page.proposal) ? <ChangePage {...page} acts={<><button className="d-btn quiet" disabled={parts.busy} onClick={() => void page.onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={parts.busy} onClick={() => parts.answer(page.proposal.id, 'check', runLabel(page.proposal))}>{runLabel(page.proposal)}</button></>} /> : <ChangePage {...page} />
+  : valuesAsk(page.proposal) || valuesEdited(page.proposal) ? <ChangePage {...page} acts={<><button className="d-btn quiet" disabled={parts.busy} onClick={() => void page.onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={parts.busy} onClick={() => parts.answer(page.proposal.id, 'check', valuesEdited(page.proposal) ? 'Check again' : runLabel(page.proposal))}>{valuesEdited(page.proposal) ? 'Check again' : runLabel(page.proposal)}</button></>} /> : <ChangePage {...page} />
 
 // ---------- In the conversation: the question's two answers, or the change's card
 /** The open question, asked again under Declar's latest turn when that turn's own next steps don't hold its answers (D108) */

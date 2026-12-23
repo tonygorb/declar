@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cornerReader, lineReader, nameCorners, nameLines, nameSpaces, pixelsOf, shadowNameWrong, shadowReader, spaceReader, variablesIn } from '../server/class-steps.ts'
 import { sizeSwapper, typedSizes } from '../server/class-sizes.ts'
-import { stepDraft, withSizes } from '../server/size-draft.ts'
+import { stepDraft, typedAgain, withSizes } from '../server/size-draft.ts'
 import { withEdits } from '../server/tailwind-colors.ts'
 import { cssValue } from '../shared/system.ts'
 import { ruleBack, valuesDiffer } from '../server/value-proof.ts'
@@ -142,4 +142,14 @@ test('a line height read back: Tailwind 4 keeps it in a variable too, written wi
   const before = seen('leading-[24px]', '24px', '24px')
   assert.equal(valuesDiffer(before, seen('leading-6', names[0].written, 'calc(0.25rem * 6)'), names), undefined)
   assert.ok(valuesDiffer(before, seen('leading-6', names[0].written, 'calc(0.25rem * 7)'), names))
+})
+test('an edited cleanup typed out again: the edit stays, the names go back to what they stand for now', () => {
+  const css = four(), files = [page(el('hover:text-[11px] border-b-[1px] border bg-[#fff]', 3)), css], draft = withSizes(files, [], { sheet: css.path }, never)!
+  const edits = new Map(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : [])), page1 = edits.get('src/a.tsx')!
+  const edited = new Map(edits).set('src/a.tsx', page1.map(e => ({ ...e, after: e.after.replaceAll('bg-[#fff]', 'bg-[#eee]') })))
+  const again = typedAgain(files, edited, draft.named, id => id === 'text.2xs' ? '12px' : undefined)!, a = again.files.find(f => f.path === 'src/a.tsx')!
+  assert.equal(a.before, page(el('hover:text-[12px] border-b-[1px] border bg-[#eee]', 3)).text)
+  assert.equal(a.after, page(el('hover:text-2xs border-b border bg-[#eee]', 3)).text)
+  assert.ok(again.named.some(n => n.from === 'text-[12px]' && n.to === 'text-2xs' && n.value === '12px'))
+  assert.equal(typedAgain(files, new Map(edits).set('src/a.tsx', page1.map(e => ({ ...e, after: e.after.replace('hover:text-2xs', 'mt-2 hover:text-2xs') }))), draft.named, () => undefined), undefined)
 })

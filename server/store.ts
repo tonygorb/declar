@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
 import { applyChanges, wholeFile, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token } from '../shared/system.ts'
+import { editedLine } from '../shared/color-roles.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, initialOf, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
@@ -444,12 +445,13 @@ function stylesheetLines(repo: Repo, item: Proposal, system: System, origin?: Pr
   return { ...item, changes, before, writeBack: kept, rationale: item.rationale.includes(note) ? item.rationale : item.rationale.trimEnd() + ' ' + note }
 }
 
+const waitsForCheck = (origin?: Proposal['origin']) => origin?.kind === 'color-roles' && origin.values?.state === 'ask'
 export function draftProposal(repo: Repo, input: unknown, author: string, base?: string, origin?: Proposal['origin']) {
   return withLock(area(repo, 'system.lock'), () => {
     const source = readSystem(repo)
     // A repo without a system file can take a change too; applying it writes the file (Import from code, first run).
     if (base && source.revision !== base) throw new Error('The system changed in the meantime. Start again from the current version.')
-    const item = { ...withStylesheets(repo, makeProposal(input, source.system, source.revision, author), source.system, origin), ...(origin ? { origin } : {}) }
+    const item = { ...withStylesheets(repo, makeProposal(input, source.system, source.revision, author, waitsForCheck(origin)), source.system, origin), ...(origin ? { origin } : {}) }
     write(area(repo, 'proposals.json'), [item, ...proposals(repo)])
     return item
   })
@@ -473,7 +475,7 @@ export function reviseProposal(repo: Repo, id: string, input: unknown, origin?: 
     if (index < 0 || list[index].status !== 'pending') throw new Error('This change has already been reviewed.')
     if (from && digestOf(from) !== digestOf(list[index].changes)) throw new Error('This change was edited meanwhile.')
     const system = readSystem(repo).system
-    const item = withStylesheets(repo, makeProposal(input, system, list[index].base, list[index].author), system, origin ?? list[index].origin)
+    const item = withStylesheets(repo, makeProposal(input, system, list[index].base, list[index].author, waitsForCheck(origin ?? list[index].origin)), system, origin ?? list[index].origin)
     list[index] = { ...item, id: list[index].id, created: list[index].created, base: list[index].base, ...(origin ?? list[index].origin ? { origin: origin ?? list[index].origin } : {}) }
     const o = list[index].origin
     // Only the check itself gives the changes it was made from: its proof is for exactly what is written here
@@ -635,7 +637,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       if ('copies' in item.origin) throw new Error('This cleanup was drafted by an older version that could also rewrite buttons and links. Reject it, then ask for a new one.')
       if (item.origin.questions.length) throw new Error('Answer the questions first.')
       if (item.origin.values?.state === 'ask') throw new Error('This hasn’t been checked in your app yet, so it can’t be applied.')
-      if (stillChecked(item) !== item) throw new Error('This changed after it was checked in your app. Reject it, then ask for a new one.')
+      if (item.origin.values?.state === 'edited' || stillChecked(item) !== item) throw new Error(editedLine('Declar'))
       // A token whose value changed since would repaint the classes pointed at it
       assertNoOutsideEdit(repo)
       if (source.revision !== item.base) throw new Error('The system changed since this was drafted. Reject it, then ask for it again.')

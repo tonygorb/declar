@@ -3,13 +3,14 @@
 // built and opened with them, so the change can always be applied as it stands. The words are Declar's, not the agent's.
 import { existsSync } from 'node:fs'
 import { join, posix } from 'node:path'
-import { colorsWhy, typedKinds, valuesWhy, type ColorRoles, type TypedName, type TypedValues } from '../shared/color-roles.ts'
-import type { Change, Proposal } from '../shared/system.ts'
+import { colorsWhy, editedLine, typedKinds, valuesWhy, type ColorRoles, type TypedName, type TypedValues } from '../shared/color-roles.ts'
+import { cssValue, type Change, type Proposal, type Token } from '../shared/system.ts'
+import type { Named } from './value-proof.ts'
 import { sources, styles } from './adopt.ts'
 import { keepParts, keptParts } from './parts.ts'
 import { trusted, type Said } from './part-turn.ts'
 import { commandsAt, proveValues, Unproven } from './screen-proof.ts'
-import { withSizes } from './size-draft.ts'
+import { typedAgain, withSizes } from './size-draft.ts'
 import { namesBlocked, valuesSheet } from './standard.ts'
 import { proposalsOf, readSystem, reviseProposal, updateProposal } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
@@ -58,9 +59,11 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
   const origin = cleanup(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
   if (!origin) throw new Error('This change was already reviewed or removed.')
   if (origin.questions.length) throw new Error('Answer the questions first.')
-  if (origin.values.state === 'edited') return { text: 'This changed after it was checked, so look at it before you publish.', next: [{ icon: 'eye', label: 'Review change', action: 'review:' + id }] }
+  if (origin.values.state === 'edited') return answer === 'check' || answer === 'always' ? checkEdited(repo, id, signal, step) : { text: editedLine('I'), next: again(id, 'Check again') }
   if (origin.values.state === 'done') return { text: 'It’s checked and waits for your review.', next: [{ icon: 'eye', label: 'Review change', action: 'review:' + id }] }
-  if (answer === 'later') { revise(repo, id, { state: 'later' }, colorsWhy); return { text: 'Only the colors are named. The rest needs a check in your app first.', next: again(id, 'Check my app') } }
+  const none = !origin.roles.length
+  // With no colors to name there is nothing to apply without the check: the change waits for it (sc-clean-change-none)
+  if (answer === 'later') { revise(repo, id, { state: none ? 'ask' : 'later' }, none ? undefined : colorsWhy); return { text: none ? 'Nothing is named yet. That needs a check in your app first.' : 'Only the colors are named. The rest needs a check in your app first.', next: again(id, 'Check my app') } }
   const n = origin.roles.length + origin.values.names.length, intro = count(n, 'value') + (n === 1 ? ' gets a name.' : ' get names.')
   if (answer === 'review' && !trusted(repo)) { revise(repo, id, { asked: true }); return { text: intro + ' First I’d like to check it in your app.' } }
   if (answer === 'always') keepParts(repo, kept => ({ ...kept, told: true }))
@@ -74,17 +77,46 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
     const { draft } = make(), item = proposalsOf(repo).find(p => p.id === id && p.status === 'pending'), now = cleanup(item)
     if (!item || !now) return { text: 'This change was reviewed or removed meanwhile. Nothing was added to it.' }
     const { asked: _, ...values } = now.values
-    if (JSON.stringify(item.changes) !== JSON.stringify(colors)) { revise(repo, id, { state: 'ask' }); return { text: 'This change was edited while I checked it, so that check doesn’t count.', next: again(id, 'Check again') } }
+    if (JSON.stringify(item.changes) !== JSON.stringify(colors)) { revise(repo, id, { state: 'ask' }); return { text: editedLine('I'), next: again(id, 'Check again') } }
     // Written only onto the colors that were checked, asked again under the lock
     reviseProposal(repo, id, { title: item.title, rationale: item.rationale, changes: draft.changes }, { ...now, blocks: [...new Set([...(now.blocks ?? []), ...draft.blocks])], ...(draft.config && draft.changes.some(c => c.id === draft.config) ? { config: draft.config } : {}),
-      values: { ...values, names: draft.names, left: draft.left, state: 'done', proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length } } }, colors)
+      values: { ...values, names: draft.names, named: inUse(draft.named, draft.changes), left: draft.left, state: 'done', proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length } } }, colors)
     return { text: (answer === 'review' ? intro + ' ' : '') + (proof.built ? 'I built a copy of your app and' : 'I opened a copy of your app and') + ' compared ' + count(proof.pages.length, 'page') + ' before and after. ' + (proof.pages.length === 1 ? 'It looks' : 'They look') + ' the same.\n\nNothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) { revise(repo, id, { state: 'ask' }); return { text: 'Stopped before the check was done. Nothing was changed.', next: again(id, 'Check again') } }
     const e = error as Error & { detail?: string }
     keepParts(repo, kept => ({ ...kept, refused: [...(kept.refused ?? []), 'cleanup: ' + (error instanceof Unproven ? '' : 'error, ') + e.message + ' | ' + String(e.detail ?? '').slice(-1500)].slice(-10) }))
-    try { revise(repo, id, { state: 'failed' }, colorsWhy) } catch { return { text: 'This change was reviewed or removed meanwhile. Nothing was added to it.' } }
-    return { text: 'I couldn’t check your app, so I named only the colors.', next: again(id, 'Check again') }
+    try { revise(repo, id, { state: none ? 'ask' : 'failed' }, none ? undefined : colorsWhy) } catch { return { text: 'This change was reviewed or removed meanwhile. Nothing was added to it.' } }
+    return { text: none ? 'I couldn’t check your app, so nothing is named yet.' : 'I couldn’t check your app, so I named only the colors.', next: again(id, 'Check again') }
+  }
+}
+
+/** The names a change's classes really use */
+const inUse = (named: Named[], changes: Change[]) => { const words = new Set([...editsOf(changes).values()].flatMap(edits => edits.flatMap(e => e.after.split(/[\s"'`]+/).map(w => /^(?:.*:)?!?(.+?)!?$/.exec(w)?.[1] ?? '')))); return named.filter(n => words.has(n.to)) }
+/** A checked cleanup that was edited since, checked as it is now: opened once with its values typed out and once with their names. The
+ *  person's edit is in both, so it stays, whatever it does to the page */
+async function checkEdited(repo: Repo, id: string, signal: AbortSignal, step: (text: string, done?: boolean) => void): Promise<Said> {
+  const changes = proposalsOf(repo).find(item => item.id === id)!.changes
+  try {
+    const make = () => {
+      const item = proposalsOf(repo).find(p => p.id === id && p.status === 'pending'), o = cleanup(item), code = sources(repo), config = o?.config ? tailwindConfigs(repo).find(f => f.path === o.config) : undefined
+      const tokens = new Map(changes.flatMap(c => c.kind === 'token' && c.value ? [[c.id, cssValue(c.value as Token)] as const] : []))
+      const sheet = valuesSheet(repo, code), typed = o?.values.named && sheet && typedAgain(config ? [...code.filter(f => f.path !== config.path), config] : code, editsOf(changes), o.values.named, key => tokens.get(key))
+      if (!typed) throw new Unproven('this cleanup was rewritten, so its names couldn’t be told apart')
+      return { ...typed, sheet: sheet.path }
+    }
+    const proof = await proveValues(repo, rootOf(repo, make().sheet), make, signal, step), item = proposalsOf(repo).find(p => p.id === id && p.status === 'pending'), now = cleanup(item)
+    if (!item || !now) return { text: 'This change was reviewed or removed meanwhile. Nothing was added to it.' }
+    if (JSON.stringify(item.changes) !== JSON.stringify(changes)) return { text: editedLine('I'), next: again(id, 'Check again') }
+    const value = new Map(item.changes.flatMap(c => c.kind === 'token' && c.value ? [[c.id, cssValue(c.value as Token)] as const] : []))
+    reviseProposal(repo, id, { title: item.title, rationale: item.rationale, changes: item.changes }, { ...now, values: { ...now.values, state: 'done', names: now.values.names.map(n => ({ ...n, value: n.id && value.get(n.id) || n.value })), named: make().named,
+      proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length } } }, changes)
+    return { text: (proof.built ? 'I built a copy of your app and' : 'I opened a copy of your app and') + ' compared ' + count(proof.pages.length, 'page') + ' before and after. ' + (proof.pages.length === 1 ? 'It looks' : 'They look') + ' the same.\n\nNothing changes until you apply it.' }
+  } catch (error) {
+    if (signal.aborted) return { text: 'Stopped before the check was done. Nothing was changed.', next: again(id, 'Check again') }
+    const e = error as Error & { detail?: string }
+    keepParts(repo, kept => ({ ...kept, refused: [...(kept.refused ?? []), 'cleanup, edited: ' + e.message + ' | ' + String(e.detail ?? '').slice(-1500)].slice(-10) }))
+    return { text: editedLine('I'), next: again(id, 'Check again') }
   }
 }
 

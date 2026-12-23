@@ -32,11 +32,13 @@ const configKeys = { text: 'fontSize', radius: 'borderRadius', shadow: 'boxShado
 /** Where a Tailwind 3 config holds the names a cleanup adds: theme.extend.fontSize */
 export const configPlaces = (names: TypedName[]) => Object.entries(configKeys).filter(([key]) => names.some(name => name.id && new RegExp('^' + key.replaceAll('-', '[-.]') + '[-.][^-.]+$').test(name.id))).map(([, key]) => 'theme.extend.' + key)
 /** ask: Declar would like to check them in the app first. later, failed: only the colors are in the change. done: all of it is */
-export type TypedValues = { names: TypedName[]; /** The shadow names the agent gave, by purpose */ shadows?: { value: string; name: string }[]; /** Values of these kinds that stay typed */ left: number; /** Kinds that stay typed because the app's sizes grow with the screen */ grows?: TypedKind[]; state: 'ask' | 'later' | 'failed' | 'done' | /** Checked, then the change itself was edited: what was checked is no longer what it holds */ 'edited'; /** What the check runs: "npm run build and npm run dev" */ runs: string; /** The question is open in the conversation */ asked?: true; proof?: { built?: true; /** Pages opened, and those that look the same */ pages: number; same: number; /** The changes it was made with, as a digest (store.ts) */ of?: string } }
+export type TypedValues = { names: TypedName[]; /** What each name in the change stands for, kept for a second check once it was edited (server/value-proof.ts) */ named?: { from: string; to: string; variable?: string; value?: string; written?: string }[]; /** The shadow names the agent gave, by purpose */ shadows?: { value: string; name: string }[]; /** Values of these kinds that stay typed */ left: number; /** Kinds that stay typed because the app's sizes grow with the screen */ grows?: TypedKind[]; state: 'ask' | 'later' | 'failed' | 'done' | /** Checked, then the change itself was edited: what was checked is no longer what it holds */ 'edited'; /** What the check runs: "npm run build and npm run dev" */ runs: string; /** The question is open in the conversation */ asked?: true; proof?: { built?: true; /** Pages opened, and those that look the same */ pages: number; same: number; /** The changes it was made with, as a digest (store.ts) */ of?: string } }
 /** Its names are in the change itself, not only listed */
 export const namesIn = (values: TypedValues) => values.state === 'done' || values.state === 'edited'
 /** Why a cleanup names what it names: its colors alone, or every kind of value */
 export const colorsWhy = 'Some of your colors are written by hand, so each new screen makes them up again. This gives them names and one home, at the same values.'
+/** Said when a cleanup was edited after its check, or while it ran (sc-clean-change-edited) */
+export const editedLine = (who: string) => 'This cleanup was edited, so ' + (who === 'I' ? 'I need' : who + ' needs') + ' to check it again before you apply it.'
 export const valuesWhy = 'Some of your values are typed by hand, so each new screen makes them up again. This gives them names, and the values stay the same.'
 export type Source = { path: string; text: string }
 
@@ -200,7 +202,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     if (/^#/.test(q.value) && inClasses('[' + hexOf(q.value) + ']')) continue
     throw new Error(q.value + ' isn’t a color in the code only.')
   }
-  if (!input.names.length && !mergeIn.length && !typedIn.length) throw new Error('Name at least one color.')
+  if (!input.names.length && !mergeIn.length && !typedIn.length && !input.clean) throw new Error('Name at least one color.')
   const roles: ColorRole[] = (config ? [] : input.names).map(({ value, name }) => ({ name, value, uses: usesText(byKey.get(value)!.kinds), classes: byKey.get(value)!.uses, css: byKey.get(value)!.value }))
   const asked = new Set(input.questions.map(q => q.value)), namedValues = new Set(input.names.map(n => n.value))
   // Only a color used once or twice stays a class by the rule; one this change doesn't name is just left for later

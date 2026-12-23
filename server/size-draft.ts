@@ -126,6 +126,35 @@ function shadowToken(css: string, description: string) {
   const read = readValue(css) as { type: 'shadow'; value: unknown }
   return { type: 'shadow', value: read.value, description, extensions: { 'org.declar.source': { $value: css, read: read.value } } } as Token
 }
+/** An edited cleanup with its names typed out again, for its second check: every class that got a name reads the value the name has
+ *  now, so the person's edit stays and only the names are compared. edits: the change's, by file; valueOf: what a token is in the edited
+ *  change. Undefined where a line was rewritten so that its names can't be told from its other classes */
+export function typedAgain(files: Source[], edits: Map<string, { line: number; before: string; after: string }[]>, named: Named[], valueOf: (id: string) => string | undefined): { files: { path: string; before: string; after: string }[]; named: Named[] } | undefined {
+  const now = new Map<Named, Named>()
+  const nowOf = (name: Named) => { const own = now.get(name); if (own) return own
+    const value = name.variable && !name.written ? valueOf(tokenKey(name.variable)) ?? name.value! : name.value!, at = name.from.indexOf('[')
+    const next = value === name.value ? name : { ...name, value, from: name.from.slice(0, at) + '[' + value.replaceAll(' ', '_') + ']' }
+    now.set(name, next); return next }
+  const parts = (line: string) => line.split(/([\s"'`]+)/), core = /^((?:.*:)?!?)(.+?)(!?)$/, out: { path: string; before: string; after: string }[] = []
+  for (const [path, own] of edits) {
+    const source = files.find(f => f.path === path), after = source && withEdits(source.text, own)
+    if (!source || after === undefined) return undefined
+    const back: typeof own = []
+    for (const edit of own) {
+      const was = parts(edit.before), is = parts(edit.after), names = (words: string[]) => words.some(w => { const m = core.exec(w); return !!m && named.some(n => n.to === m[2]) })
+      if (/\.(css|scss)$/.test(path) || !was.some(w => w.includes('-[')) ) { back.push(edit); continue }
+      if (was.length !== is.length) { if (names(is)) return undefined; back.push(edit); continue }
+      back.push({ ...edit, after: is.map((word, i) => {
+        const a = core.exec(was[i]), b = core.exec(word)
+        if (!a || !b || word === was[i]) return word
+        const typed = a[2].replace('-[length:', '-['), name = named.find(n => n.to === b[2] && n.from === typed)
+        return name ? b[1] + nowOf(name).from + b[3] : word
+      }).join('') })
+    }
+    out.push({ path, before: withEdits(source.text, back)!, after })
+  }
+  return now.size ? { files: out, named: named.map(nowOf) } : undefined
+}
 const escapedPattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export type ValuesDraft = { names: (SizeName & { kind: TypedKind })[]; changes: Change[]; named: Named[]; leftValues: number; /** Kinds that stay typed because the app's sizes grow with the screen */ grows: TypedKind[]; blocks: string[] }

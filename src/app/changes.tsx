@@ -7,7 +7,7 @@ import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, systemAt, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
-import { blocksOf, holdsExact, configPlaces, listed, typedKinds, utility, type ColorRoles, type TypedKind, type TypedName } from '../../shared/color-roles.ts'
+import { blocksOf, holdsExact, configPlaces, editedLine, listed, typedKinds, utility, type ColorRoles, type TypedKind, type TypedName } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import type { System } from '../../shared/system.ts'
@@ -18,7 +18,7 @@ import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, writesNote, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
-import { partOf, placesLine, runsLine, valuesAsk, valuesOf } from './part-words.ts'
+import { partOf, placesLine, runsLine, valuesAsk, valuesEdited, valuesOf } from './part-words.ts'
 import { href } from './route.ts'
 import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
 import { ModePick, copy } from './areas-parts.tsx'
@@ -473,7 +473,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? !own && ((workspace.initialized ? wroteNote : writesNote)(proposal)) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={valuesEdited(proposal) && !stale ? editedLine('Declar') : !undone && !stale ? !own && ((workspace.initialized ? wroteNote : writesNote)(proposal)) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">

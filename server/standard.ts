@@ -305,6 +305,7 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     if (wrong) throw new Error('The shadow name ' + name + ' can’t be used: ' + wrong + '.')
   }
   const values = input.clean && !calls && !origin.merged ? valuesFor(repo, draft.changes, shadows) : undefined
+  if (!values && !origin.roles.length && !origin.merged?.length) throw new Error('Name at least one color.')
   if (values) { draft.rationale = draft.rationale === colorsWhy ? valuesWhy : draft.rationale }
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
   const full = { ...origin, ...(values ? { values } : {}), ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }
