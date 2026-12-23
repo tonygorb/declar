@@ -30,18 +30,18 @@ test('the sentence: one component, its looks when it has more than one, and past
 
 const works = 'Works the same · clicks, links, labels and conditions · 6 of 6', builds = 'Your app builds · with its own build command · Yes'
 test('what was checked: how it looks counts the places that showed, never the pages', () => {
-  assert.deepEqual(said(part({ proof: proof() })), [works, builds, 'Looks the same · the places that showed on the 3 pages I opened, in Light and Dark · 6 of 6', 'Not checked · hover, and other browsers'])
+  assert.deepEqual(said(part({ proof: proof() })), [works, builds, 'Looks the same · the places that showed on the 3 pages I compared, in Light and Dark · 6 of 6', 'Not checked · hover, and other browsers'])
   assert.deepEqual(unseenPlaces(part({ proof: proof() })), [])
   assert.deepEqual(said(part()), [])
 })
 
 test('a place that never showed is counted first and named, and never reads as checked', () => {
   const some = part({ proof: proof({ built: undefined, typed: true, pages: ['/'], modes: ['Light'], seen: [1, 2, 4, 6] }) })
-  assert.deepEqual(said(some), [works, 'Your types check · nothing new is wrong · Yes', 'Looks the same · the places that showed on the 1 page I opened, in Light · 4 of 6',
+  assert.deepEqual(said(some), [works, 'Your types check · nothing new is wrong · Yes', 'Looks the same · the places that showed on the 1 page I compared, in Light · 4 of 6',
     'Not checked · 2 places that didn’t show on that page, its build, hover, and other browsers'])
   assert.deepEqual(checkedRows(some).at(-1)!.places, ['b.tsx:4', 'c.tsx:1'])
   const none = part({ proof: proof({ seen: [] }) })
-  assert.deepEqual(said(none), [works, builds, 'Looks the same · none of them showed on the 3 pages I opened · Not checked', 'Not checked · 6 places that didn’t show on those pages, hover, and other browsers'])
+  assert.deepEqual(said(none), [works, builds, 'Looks the same · none of them showed on the 3 pages I compared · Not checked', 'Not checked · 6 places that didn’t show on those pages, hover, and other browsers'])
   assert.deepEqual(checkedRows(none).map(r => !!r.missed), [false, false, true, true])
   assert.equal(checkedRows(none).at(-1)!.places!.length, 6)
   assert.equal(said(part({ proof: proof({ pages: [], modes: [], seen: [] }) })).at(-1), 'Not checked · how 6 places look, hover, and other browsers')

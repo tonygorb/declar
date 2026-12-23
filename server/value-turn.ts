@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import { colorsWhy, editedLine, jobsLine, typedKinds, valuesWhy, type ColorRoles, type TypedName, type TypedValues } from '../shared/color-roles.ts'
 import { cssValue, type Change, type Proposal, type Token } from '../shared/system.ts'
+import { leftLine } from '../shared/left-colors.ts'
 import type { Named } from './value-proof.ts'
 import { sources, styles } from './adopt.ts'
 import { keepParts, keptParts } from './parts.ts'
@@ -103,7 +104,7 @@ export function unseenNames(o: ColorRoles, names: TypedName[], shown: string[]) 
   return [...o.roles.flatMap((r, i) => shown.includes(colors[i]) ? [] : [r.name]), ...names.filter(v => !seen(v)).map(v => v.name)]
 }
 /** sc-clean-change-unseen */
-const unseenLine = (n: number, all: number) => n ? '\n\n' + n + ' of the ' + all + ' names didn’t show on a page I could open, so I haven’t compared how ' + (n === 1 ? 'it looks.' : 'they look.') : ''
+const unseenLine = (n: number, all: number) => n ? '\n\n' + n + ' of the ' + all + ' names didn’t show on a page I could compare, so I haven’t checked how ' + (n === 1 ? 'it looks.' : 'they look.') : ''
 
 /** The names a change's classes really use */
 const inUse = (named: Named[], changes: Change[]) => { const words = new Set([...editsOf(changes).values()].flatMap(edits => edits.flatMap(e => e.after.split(/[\s"'`]+/).map(w => /^(?:.*:)?!?(.+?)!?$/.exec(w)?.[1] ?? '')))); return named.filter(n => words.has(n.to)) }
@@ -177,10 +178,12 @@ export function reportOf(repo: Repo, item: Proposal) {
   const kinds = [...(fresh ? [fresh === 1 ? 'a color' : 'colors'] : []), ...typedKinds.flatMap(kind => { const k = named.filter(v => v.kind === kind).length; return !k ? [] : [k === 1 ? one[kind] : words[kind]] })]
   const top = [...o.roles.map(r => ({ places: r.classes, say: r.value })), ...named.map(v => ({ places: v.places, say: said(v) }))].sort((a, b) => b.places - a.places)[0]
   if (!top) return undefined
-  const jobs = o.jobs ? jobsLine(o.jobs) + '\n\n' : ''
+  const by = o.leftBy, left = by ? leftLine(by, 'reply') : o.jobs ? jobsLine(o.jobs) : '', jobs = left && left + '\n\n'
   if (!named.length && o.roles.every(r => !r.typed)) return 'Read ' + repo.name + '. ' + (colors ? 'It has names for ' + count(colors, 'color') + ', but it also' : 'It') + ' uses Tailwind’s own colors, like ' + top.say + ', again and again.\n\n'
-    + 'I can name ' + n + ' of them by what ' + (n === 1 ? 'it’s' : 'they’re') + ' for. Of these, you use ' + top.say + ' most, in ' + count(top.places, 'place') + '.\n\n' + jobs + 'It’s one change, and every color stays the same.'
+    + (n === 1 ? 'I can give 1 of them a name: ' + top.say : 'I can name ' + n + ' of them by what they’re for. Of these, you use ' + top.say + ' most') + ', in ' + count(top.places, 'place') + '.\n\n' + jobs + 'It’s one change, and every color stays the same.'
   return 'Read ' + repo.name + '. ' + (colors ? 'It has names for ' + count(colors, 'color') + ', but many other' : 'Many') + ' values are typed by hand, again and again.\n\n'
-    + 'I can give ' + n + ' of them a name: ' + (kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' : '') + kinds.at(-1) + '. The one you repeat most is ' + top.say + ', in ' + count(top.places, 'place') + '.\n\n'
+    + (n === 1 ? 'I can give 1 of them a name: ' + top.say + ', in ' + count(top.places, 'place') + '.'
+      : !named.length ? 'I can give ' + n + ' colors a name. The one you repeat most is ' + top.say + ', in ' + count(top.places, 'place') + '.'
+      : 'I can give ' + n + ' of them a name: ' + (kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' : '') + kinds.at(-1) + '. The one you repeat most is ' + top.say + ', in ' + count(top.places, 'place') + '.') + '\n\n'
     + jobs + 'It’s one change, and every value stays the same.'
 }

@@ -11,10 +11,10 @@ import { installedTheme, lockedTailwind, tailwind3, tailwindConfigs } from './ta
 import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
 import { notInstalled } from './capture.ts'
 import { valuesFor } from './value-turn.ts'
-import { configBlocked, configColors, configHome, configTheme, usedNames } from './tailwind-colors.ts'
-import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
+import { configBlocked, configColors, configHome, configTheme, usedNames, withEdits } from './tailwind-colors.ts'
+import { resolver, draftProposal, proposalsOf, readData, readSystem, reviseProposal, writeData } from './store.ts'
 import { colorRolesDraft, colorsWhy, notColor, valuesWhy, type ColorQuestion, type ColorRoles, type CleanupInput, type Read, jobOf, jobsLine, leftFor, leftWhy, looksFor, manyJobs, utility } from '../shared/color-roles.ts'
-import type { LeftBy } from '../shared/left-colors.ts'
+import { leftLine, placesLeft, type LeftBy } from '../shared/left-colors.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
 import { distance, hexOf, toOklch, toRgb, type DtcgColor } from '../shared/color.ts'
 import { readValue } from '../shared/css-tokens.ts'
@@ -405,6 +405,12 @@ export function leftBy(repo: Repo, named: string[] = [], refused: string[] = [])
   }
   return { ...by, ...(modes.size === 1 ? { all: [...modes][0] } : {}) }
 }
+/** The reply when Declar's agent tried a cleanup since then and no color could get a name (sc-clean-colors-nothing) */
+export function nothingNamed(repo: Repo, since: number) {
+  const { at, refused } = readData<{ at: number; refused: string[] }>(repo, 'cleanup-none.json', { at: 0, refused: [] })
+  if (at < since) return undefined
+  return ['I looked for colors in your code that need a name, but none can get a clear one. Nothing was changed.', leftLine(leftBy(repo, [], refused), 'reply'), 'There’s nothing you need to do.'].filter(Boolean).join('\n\n')
+}
 /** The code finds one of the color's classes by its name, so a new name would break it */
 const lookedFor = (files: { path: string; text: string }[], key: string) => [...new Set(files.flatMap(f => f.text.match(new RegExp(utility + '-' + key + '(?![\\w-])', 'g')) ?? []))].some(cls => files.some(f => looksFor(f.text, cls)))
 export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
@@ -464,6 +470,7 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   if (out.length) origin.out = out
   if (jobs) origin.jobs = jobs
   if (input.clean) origin.leftBy = leftBy(repo, [...ready.names.map(n => n.value), ...(input.merge ?? []).map(m => known(m.value).key ?? m.value)], out.map(o => o.value))
+  if (input.clean) { const after = new Map(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : [])), rest = placesLeft(files.map(f => ({ path: f.path, text: withEdits(f.text, after.get(f.path) ?? []) ?? f.text })), origin.roles.map(r => r.value)); if (rest.length) origin.rest = rest }
   if (three) draft.changes.push(...unusedAfter(repo, system.tokens, draft, origin, files))
   const kept = [...new Set(input.keep ?? [])]
   // Its text sizes too, listed until the app itself was checked with them. A cleanup with a merge moves colors on purpose
@@ -476,7 +483,10 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   }
   const values = input.clean && !calls && !origin.merged ? valuesFor(repo, draft.changes, shadows) : undefined
   // With no color to name, a cleanup goes on when it has other values to name, and keeps why each color was left
-  if (!values && !draft.changes.length) throw new Error(reasons() || 'Name at least one color.')
+  if (!values && !draft.changes.length) {
+    if (input.clean && !calls) writeData(repo, 'cleanup-none.json', { at: Date.now(), refused: out.map(o => o.value) })
+    throw new Error(reasons() || 'Name at least one color.')
+  }
   if (values) { draft.rationale = draft.rationale === colorsWhy ? valuesWhy : draft.rationale }
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
   const full = { ...origin, ...(values ? { values } : {}), ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }

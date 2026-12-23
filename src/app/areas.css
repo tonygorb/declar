@@ -526,6 +526,9 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .std .mo:hover { color: var(--ink); }
 .std .unrun { margin-bottom: var(--space-10); } .std .unrun .ovs { margin-top: 0; }
 .std .cnote p { font: var(--type-label); color: var(--ink-3); margin: 0; }
+/* sc-clean-change-left: the places a new name doesn't reach yet, by file */
+.std .cnote + .cnote { margin-top: var(--space-4); }
+.std .cfiles { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); font: var(--type-label); color: var(--ink-2); overflow-wrap: anywhere; }
 .std .cdiff { margin-top: var(--space-3); }
 /* D134 (sc-phone-clean-change-row-open): on a phone a colors change's or a cleanup's file row keeps one line, its count */
 .phone .std .pfl .pf small .w { display: none; }

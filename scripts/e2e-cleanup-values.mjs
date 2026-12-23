@@ -112,7 +112,7 @@ try {
     await page.waitForTimeout(2500)
     const why = () => execFileSync('sh', ['-c', 'cat "$0"/data-*/workspaces/*/parts.json 2>/dev/null || true', temp], { encoding: 'utf8' }).slice(-900)
     // The page looks the same because none of the names can be seen on it: opened, never compared
-    if (shows && !wrong) expect(why().includes('none of them showed on a page I could open'), at('refused for another reason: ' + why()))
+    if (shows && !wrong) expect(why().includes('none of them showed on a page I could compare'), at('refused for another reason: ' + why()))
     if (wrong || shows) {
       // The names come out as another size, or nobody can see them: refused, and the colors stay (sc-clean-change-colors)
       expect((await last())?.text === 'I couldn’t check your app, so I named only the colors.' && (await last()).next?.[0]?.label === 'Check again', at('sc-clean-change-colors: ' + JSON.stringify(await last())))
