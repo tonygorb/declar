@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,6 +22,7 @@ for (const [how, signal, code] of [['Ctrl+C', 'SIGINT', 130], ['a kill', 'SIGTER
 const repo = { id: 'x', name: 'x', path: ${JSON.stringify(app)}, branch: 'main' }
 // What the browser an import opens does: it hears the signal and doesn't leave
 for (const s of ['SIGTERM', 'SIGHUP']) process.on(s, () => {})
+process.stdout.isTTY = true
 await startApp(repo, devScript(repo), new AbortController().signal)
 ${signal ? "console.log('up'); setInterval(() => {}, 1000)" : 'process.exit(0)'}\n`)
     const declar = spawn(process.execPath, [join(app, 'declar.mjs')], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, DECLAR_DATA_DIR: join(root, 'data') }, stdio: ['ignore', 'pipe', 'inherit'] })
@@ -32,3 +33,11 @@ ${signal ? "console.log('up'); setInterval(() => {}, 1000)" : 'process.exit(0)'}
     assert.ok(await until(() => !alive(pid)), 'the app’s server is gone')
   })
 }
+
+test('started with nohup, Declar outlives its terminal', { skip: process.platform === 'win32' }, () => {
+  const script = `import { endsWithDeclar } from ${JSON.stringify(new URL('../server/platform.ts', import.meta.url).href)}
+import { spawn } from 'node:child_process'
+endsWithDeclar(spawn(process.execPath, ['-e', ''], { detached: true }))
+console.log(process.listenerCount('SIGHUP'), process.listenerCount('SIGTERM'))`
+  assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' }).trim(), '0 1')
+})
