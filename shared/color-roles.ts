@@ -88,6 +88,7 @@ const linesIn = (spot: Spot, lines: string[]): Insert[] => {
 /** The one change: tokens, the stylesheet's new lines and the class swaps. Throws, in words the agent can act on, when a name breaks the rules. */
 export type CodeEdit = { path: string; line: number; before: string; after: string }
 export type CleanupInput = {
+  /** The app's main color, which Declar finds itself (mainColor in server/standard.ts) */ main?: string
   clean?: true
   /** Colors typed out in classes (bg-[#9BDF26]), each with its role, its uses in words, and files left as they are */
   typed?: { value: string; name: string; uses: string; keep?: string[] }[]
@@ -109,7 +110,7 @@ export function leftWhy(value: string, uses: number, read: Read) {
 /** What a color's name says it paints, when it says: muted-foreground is text, border is a line. Any other name can paint anything */
 export const jobOf = (name: string) => /(^|-)(foreground|text|ink|fg)(-|$)/.test(name) ? 'text' : /(^|-)(border|input|ring|line|outline|divider|stroke)(-|$)/.test(name) ? 'line' : /^(background|card|popover)$/.test(name) ? 'fill' : undefined
 /** Points the color classes of one file at their names (server/class-colors.ts): only where a class is a class */
-export type Swap = (source: Source, names: Map<string, string>) => { text: string; swapped: Map<string, Read> }
+export type Swap = (source: Source, names: Map<string, string>, /** A place to leave as it is */ skip?: (value: string, line: number) => boolean) => { text: string; swapped: Map<string, Read> }
 /** Where a Tailwind 3 app keeps its names: its config (server/tailwind-colors.ts). Tailwind 3 skips @theme */
 export type ConfigHome = Source & {
   /** The config reads its colors from the stylesheet's variables, so a new one is a variable too; otherwise its value goes in the config */ variables: boolean
@@ -218,7 +219,8 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   let classEdits = 0
   for (const source of own) {
     const typedHere = typedIn.filter(t => !t.keep?.includes(source.path)).map(t => [t.key, reused.has(t.name) ? classOf(t.name)! : cssName(t.name).slice(2)] as const)
-    const { text, swapped } = swapClasses(source, new Map([...[...names].filter(([value]) => !input.names.some(n => n.value === value && n.keep?.includes(source.path))), ...typedHere]))
+    const keptLines = new Map([...input.names, ...typedIn.map(t => ({ ...t, value: t.key }))].map(n => [n.value, new Set(n.keep)] as const))
+    const { text, swapped } = swapClasses(source, new Map([...[...names].filter(([value]) => !input.names.some(n => n.value === value && n.keep?.includes(source.path))), ...typedHere]), (value, line) => !!keptLines.get(value)?.has(source.path + ':' + line))
     for (const [value, n] of swapped) { const was = counted.get(value); counted.set(value, { classes: (was?.classes ?? 0) + n.classes, kinds: Object.entries(n.kinds).reduce((all, [k, c]) => ({ ...all, [k]: (all[k] ?? 0) + c }), was?.kinds ?? {}), light: (was?.light ?? 0) + (n.light ?? 0), dark: (was?.dark ?? 0) + (n.dark ?? 0) }) }
     const lines = source.text.split(/\r?\n/), next = text.split(/\r?\n/)
     const edits = lines.flatMap((before, i) => before === next[i] ? [] : [{ line: i + 1, before, after: next[i] }])
@@ -236,13 +238,16 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     for (const c of swaps) if (c.kind === 'code' && c.id === f.path && c.value) for (const e of c.value.edits) lines[e.line - 1] = e.after
     return lines.flatMap((line, i) => has.test(line) ? [f.path + ':' + (i + 1)] : [])
   })
-  const stillTyped = [...typedIn, ...input.names.filter(n => !typedIn.some(t => t.key === n.value)).map(n => ({ ...n, key: n.value }))].flatMap(t => { const places = typedAt(t.key).filter(place => !t.keep?.some(file => place.startsWith(file + ':'))); return places.length ? [{ value: t.value, key: t.key, places }] : [] })
+  const stillTyped = [...typedIn, ...input.names.filter(n => !typedIn.some(t => t.key === n.value)).map(n => ({ ...n, key: n.value }))].flatMap(t => { const places = typedAt(t.key).filter(place => !t.keep?.some(kept => place === kept || place.startsWith(kept + ':'))); return places.length ? [{ value: t.value, key: t.key, places }] : [] })
   const unread = [...names.keys(), ...typedIn.map(t => t.key)].filter(value => !counted.has(value))
   if (unread.length) throw new Error(unread.join(', ') + (unread.length === 1 ? ' is' : ' are') + ' used only where a new name could change what shows: in code outside a page’s classes, or beside another color on the same element. ' + (stillTyped.some(t => unread.includes(t.key)) ? 'The classes: ' + stillTyped.filter(t => unread.includes(t.key)).map(t => t.value + ' at ' + t.places.join(', ')).join('; ') + '. ' : '') + 'Leave ' + (unread.length === 1 ? 'it' : 'them') + ' out, or for the second, try a name that sorts next to the color it replaces.')
   if (input.clean) for (const [value, read] of counted) {
     const color = byKey.get(value), shown = value.replace(/^\[|\]$/g, ''), name = names.get(value) ?? typedIn.find(t => t.key === value)!.name
     // A brand color typed out can be a fill and text and still be the brand; one of Tailwind's own says nothing about why
-    if (color && manyJobs(color)) throw new Error(shown + ' is used for different jobs: ' + usesText(color.kinds) + '. One name can’t say what it is for, so it was left as it is.')
+    if (color && value === input.main) {
+      // One job across fills, text and lines: what a person clicks (23 Dec)
+      if (/^(info|success|warning|danger|error|destructive|status)(-|$)/.test(name)) throw new Error(name + ' says it is a status, and ' + shown + ' is the app’s main color, on its buttons and links. Pick another name, such as brand.')
+    } else if (color && manyJobs(color)) throw new Error(shown + ' is used for different jobs: ' + usesText(color.kinds) + '. One name can’t say what it is for, so it was left as it is.')
     const why = leftWhy(shown, color?.uses ?? own.reduce((n, f) => n + (f.text.match(new RegExp(shown + '(?![\\w-])', 'gi'))?.length ?? 0), 0), read)
     if (why) throw new Error(why)
     const job = /(^|-)(border|input|ring|foreground)$|^(background|card|popover)$/.test(name) && !reused.has(name) ? jobOf(name) : undefined

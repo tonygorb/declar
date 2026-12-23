@@ -11,7 +11,7 @@ import { appliedLine, checkedLine, checkReply, fixAllTurn, keepSizesTurn, runChe
 import { listed, versionOf, type Repo, type Thread } from '../shared/workspace.ts'
 import { approveAll } from './review.ts'
 import { afterImportApplied, answerImport, checked, importRun, markCleanup, sources } from './adopt.ts'
-import { writesByHand } from './standard.ts'
+import { nothingRepeats, paletteLeft, writesByHand } from './standard.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
 
 export type { CheckEvent, CheckRun } from '../shared/check-run.ts'
@@ -34,6 +34,8 @@ function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckR
   const run = yield* runSteps({ system, code: checked(repo), shadcn: existsSync(join(repo.path, 'components.json')), revision, version: versionOf(ws.proposals), proposals: ws.proposals, previous }, options)
   // A component whose source file is gone is a finding too (design answer, 14 Dec 09:45); a path outside the repo counts as gone
   run.findings.push(...missingSources(system, path => { const at = resolve(repo.path, path); return at.startsWith(resolve(repo.path) + sep) && existsSync(at) }))
+  const palette = paletteLeft(repo)
+  if (palette) run.palette = palette
   // Said against the last Check when it ran in the conversation this one goes into
   const inThread = !!options.thread && !!previous?.thread && threads(repo).some(t => t.id === previous.thread)
   // Its day shows once it is from an earlier one: "36 findings" from eight days before read as today's beside a new count (22 Dec)
@@ -167,7 +169,7 @@ export function draftCodeTokens(repo: Repo, area: CodeArea) {
 }
 
 /** D100 (card 13 Dec 22:31): every applied import ends with a Check of the new version, in the import's own reply: one
- *  line, "Checked it: …", with See findings and Publish version N, or "Checked it: nothing to fix." with Publish alone. */
+ *  line, "Checked it: …", with See findings and Publish version N, or "Checked it: nothing to fix in your tokens and stylesheets." with Publish alone. */
 export function checkAfterImport(repo: Repo, id: string) {
   const proposal = workspace(repo).proposals.find(item => item.id === id)
   if (!proposal || proposal.status !== 'applied') return
@@ -183,14 +185,16 @@ export function checkAfterImport(repo: Repo, id: string) {
   if (!thread) return
   let line: string, findings = 0
   try { const run = runCheck(repo); findings = run.findings.length; line = checkedLine(run.findings, run.modes, run.oracle) } catch { return }
+  // D124: an app whose code writes its styles by hand gets the cleanup next, from Declar's agent (sc-clean-report). One where
+  // nothing repeats hears so here (sc-clean-report-nothing)
+  const first = fromCode && !imported.cleanup, due = first && writesByHand(repo), nothing = first && !due ? nothingRepeats(repo) : ''
   const version = versionOf(workspace(repo).proposals)
   const next = [...(findings ? [{ icon: 'list-checks', label: 'See findings', action: 'findings' }] : []), { icon: 'git-pull-request', label: 'Publish version ' + version, action: 'publish' },
     ...(closed ? [{ icon: 'app-window', label: 'Capture screens', action: 'capture' }] : []), ...(version === 1 ? useItStep(thread.provider) : [])]
   const messages = [...thread.messages]
   const last = messages.map(message => message.role).lastIndexOf('assistant')
   if (last < 0) return
-  messages[last] = { ...messages[last], text: messages[last].text + '\n\n' + line, next }
+  messages[last] = { ...messages[last], text: messages[last].text + '\n\n' + (nothing ? nothing + '\n\n' : '') + line, next }
   saveThread(repo, { ...thread, messages })
-  // D124 (sc-clean-report): an app whose code writes its styles by hand gets the cleanup next, from Declar's agent
-  if (fromCode && !imported.cleanup && writesByHand(repo)) markCleanup(repo, 'due')
+  if (due) markCleanup(repo, 'due')
 }

@@ -281,3 +281,36 @@ test('the agent sees where a color sits: the element, the file and its line', ()
   const { facts } = pageOf('examples', pageWith(lines(3, 'mt-2 bg-gray-900 p-4', 'pre')))
   assert.deepEqual(facts().find(v => v.key === 'gray-900')!.examples, ['app/(dashboard)/page.tsx:2 <pre> <pre className="mt-2 bg-gray-900 p-4">x</pre>'])
 })
+
+const btn = (n: number, cls: string, words = 'Go') => ('  <button className="' + cls + '">' + words + '</button>\n').repeat(n)
+test('the main color is the one the buttons are filled with, or none when that isn’t clear', async () => {
+  const { mainColor } = await import('../server/standard.ts')
+  const uses = (...keys: string[]) => keys.map(key => ({ key, value: '#000', uses: 9 })) as never
+  const main = (text: string, more: { path: string; text: string }[] = []) => mainColor([{ path: 'app/page.tsx', text: pageWith(text) }, ...more], uses('blue-500', 'blue-600', 'red-600', 'pink-500', 'pink-600', 'gray-900', 'blue-100'))
+  // The buttons' blue, not the more used one of the borders; a hover is another color
+  assert.equal(main(btn(3, 'bg-blue-600 hover:bg-red-600') + lines(9, 'border-blue-500')), 'blue-600')
+  assert.equal(main(btn(3, 'bg-gradient-to-r from-pink-500 to-blue-600')), 'pink-500')
+  assert.equal(main('  <Link className="bg-blue-600">Go</Link>\n'.repeat(3)), 'blue-600')
+  // Too few, a tie, only on delete buttons, a gray, a tint, and boxes that aren't clicked
+  assert.equal(main(btn(2, 'bg-blue-600')), undefined)
+  assert.equal(main(btn(4, 'bg-pink-600') + btn(4, 'bg-pink-500')), undefined)
+  assert.equal(main(btn(5, 'bg-red-600', 'Delete')), undefined)
+  assert.equal(main(btn(5, 'bg-gray-900') + btn(5, 'bg-blue-100')), undefined)
+  assert.equal(main(lines(9, 'bg-blue-600')), undefined)
+  // The app's own color leads, whatever it is called; an unused primary doesn't count
+  for (const own of ['primary', 'ark-600', '[#7c3aed]']) assert.equal(main(btn(4, 'bg-blue-600') + btn(4, 'bg-' + own)), undefined)
+  const button = { path: 'components/ui/button.tsx', text: 'const v = { variants: { default: "bg-primary text-white" } }\n' }
+  assert.equal(main(btn(3, 'bg-blue-600'), [button]), 'blue-600')
+  assert.equal(main(btn(3, 'bg-blue-600') + '  <Button>Go</Button>\n'.repeat(3), [button]), undefined)
+})
+test('the main color gets one name for fills, text and lines; a place kept by file and line stays, and it isn’t counted as left', () => {
+  const body = [btn(4, 'bg-orange-500'), lines(2, 'text-orange-500', 'a'), lines(1, 'border-orange-500', 'input'), lines(1, 'bg-orange-500', 'Chart'), lines(2, 'bg-white'), lines(1, 'text-white')]
+  const { repo, clean, facts } = pageOf('main-color', pageWith(...body))
+  const fact = facts().find(v => v.key === 'orange-500') as unknown as { left?: string; main?: true; elsewhere: string[] }
+  assert.deepEqual([fact.left, fact.main, fact.elsewhere.map(p => p.split(' <')[0])], [undefined, true, ['app/(dashboard)/page.tsx:8', 'app/(dashboard)/page.tsx:9']])
+  assert.throws(() => clean([{ value: 'orange-500', name: 'warning' }]), /warning says it is a status, and orange-500 is the app’s main color/)
+  const made = clean([{ value: 'orange-500', name: 'brand', keep: ['app/(dashboard)/page.tsx:9'] }])
+  assert.deepEqual([made.roles, made.differentJobs], [1, 1])
+  store.decideProposal(repo, made.id, 'apply')
+  assert.equal(readFileSync(join(repo.path, 'app/(dashboard)/page.tsx'), 'utf8'), pageWith(...body.map((b, i) => i < 3 ? b.replaceAll('orange-500', 'brand') : b)))
+})

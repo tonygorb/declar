@@ -12,7 +12,7 @@ import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
 import { notInstalled } from './capture.ts'
 import { configBlocked, configColors, configHome, configTheme, usedNames } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
-import { colorRolesDraft, type ColorQuestion, type ColorRoles, type CleanupInput, type Read, jobOf, jobsLine, leftWhy, manyJobs } from '../shared/color-roles.ts'
+import { colorRolesDraft, notColor, type ColorQuestion, type ColorRoles, type CleanupInput, type Read, jobOf, jobsLine, leftWhy, manyJobs } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
 import { distance, hexOf, toOklch, toRgb, type DtcgColor } from '../shared/color.ts'
 import { readValue } from '../shared/css-tokens.ts'
@@ -197,23 +197,57 @@ function classReads(files: { path: string; text: string }[], values: string[]) {
   }
   return reads
 }
+const tagAt = (text: string, at: number) => [...text.slice(Math.max(0, at - 900), at).matchAll(/(?<!\w)<([A-Za-z][\w.]*)(?=[\s>])/g)].at(-1)?.[1]
+const clicked = (tag = '') => /(^|\.)(button|a)$|(Button|Link)$/.test(tag)
+const removes = /delete|remove|danger|destructive|discard|log ?out|sign ?out|reject|error|trash/i
+/** Names that say a quiet surface or a status, never an app's main color */
+const quiet = /^(?:white|black|transparent|current|inherit|opacity-.*|gradient-.*|(?:slate|gray|zinc|neutral|stone)-\d+|(?:background|foreground|card|popover|secondary|muted|accent|border|input|ring|destructive|danger|error|success|warning|info|sidebar|surface)(?:-.*)?)$/
+/** The app's main color: the one of Tailwind's own that its buttons and links are filled with (23 Dec: it gets one name, for
+ *  buttons, links and borders, while charts and status colors stay separate). One per app, or none when it isn't clear, because a
+ *  wrong one is worse than none: 3 filled buttons or more, and twice as many as any other color, the app's own primary included.
+ *  A gradient counts by the color it starts from. A hover's fill is another color, a button that deletes doesn't count, and a tint is never it. What a Button component is filled
+ *  with counts once for each place that uses the component */
+export function mainColor(files: { path: string; text: string }[], colors: CodeValue[]): string | undefined {
+  const pages = files.filter(f => /\.(tsx|jsx|vue|svelte|astro|html)$/.test(f.path)), fills = new Map<string, number>()
+  const add = (name: string, n: number) => fills.set(name, (fills.get(name) ?? 0) + n)
+  const buttons = pages.reduce((n, f) => n + [...f.text.matchAll(/<Button(?=[\s>])(?:(?!variant=|>)[\s\S]){0,300}/g)].filter(m => f.text[m.index + m[0].length] === '>').length, 0)
+  for (const { path, text } of pages) for (const m of text.matchAll(/(?<![\w:/.-])(?:bg|from)-([a-z][\w-]*|\[#[\da-fA-F]{3,8}\])(?![\w/-])/g)) {
+    if (quiet.test(m[1]) || notColor(m[1])) continue
+    const before = text.slice(Math.max(0, m.index - 300), m.index)
+    if (/(?:^|\/)button\.\w+$/i.test(path) && /\b(?:primary|default)['"]?\s*:\s*[^,:]{0,120}$/i.test(before)) add(m[1], buttons)
+    else if (clicked(tagAt(text, m.index)) && !removes.test(text.slice(Math.max(0, m.index - 120), m.index + 320))) add(m[1], 1)
+  }
+  const [[key, n] = ['', 0], [, next] = ['', 0]] = [...fills].sort((a, b) => b[1] - a[1])
+  return n >= 3 && n >= 2 * next && /-(?:[4-9]00|950)$/.test(key) && colors.some(c => c.key === key && c.uses >= 3) ? key : undefined
+}
+/** Where the main color sits on something that isn't clicked: the agent looks at these for a chart, a status or a drawing */
+function elsewhere(files: { path: string; text: string }[], key: string) {
+  const all = files.flatMap(({ path, text }) => [...text.matchAll(new RegExp('[^\\s"\'`]*-' + key + '(?![\\w-])', 'g'))].flatMap(m => {
+    const tag = tagAt(text, m.index)
+    if (clicked(tag) || /focus/.test(m[0]) || !/\.(tsx|jsx|vue|svelte|astro|html)$/.test(path)) return []
+    const line = text.slice(text.lastIndexOf('\n', m.index) + 1).split('\n')[0].trim()
+    return [path + ':' + text.slice(0, m.index).split('\n').length + ' ' + (tag ? '<' + tag + '> ' : '') + line.slice(0, 140)]
+  }))
+  const places = [...new Set(all)]
+  return { elsewhere: places.slice(0, 60), ...(places.length > 60 ? { elsewhereMore: places.length - 60 } : {}) }
+}
 /** What the agent needs beside each of Tailwind's own colors used 3 times or more: why a cleanup leaves it, when it does, and where
  *  it sits (Validate, 23 Dec: two of three runs named nothing, one for a reason that wasn't true) */
 export function colorFacts(repo: Repo, colors: CodeValue[]) {
-  const files = sources(repo), often = colors.filter(c => c.uses >= 3), reads = classReads(files, often.map(c => c.key))
+  const files = sources(repo), often = colors.filter(c => c.uses >= 3), reads = classReads(files, often.map(c => c.key)), main = mainColor(files, colors)
   return new Map(often.map(c => {
     const read = reads.get(c.key) ?? { classes: 0, kinds: {} }
-    const left = manyJobs(c) ? 'It does different jobs: Declar leaves it and counts it.' : leftWhy(c.key, c.uses, read)
+    const left = manyJobs(c) && c.key !== main ? 'It does different jobs: Declar leaves it and counts it.' : leftWhy(c.key, c.uses, read)
     const cls = new RegExp('-' + c.key + '(?![\\w-])'), seen = new Map<string, string>()
     for (const f of files.filter(f => c.files.includes(f.path))) {
       const at = cls.exec(f.text)
       if (!at) continue
-      const tag = [...f.text.slice(Math.max(0, at.index - 400), at.index).matchAll(/(?<!\w)<([A-Za-z][\w.]*)(?=[\s>])/g)].at(-1)?.[1]
+      const tag = tagAt(f.text, at.index)
       const line = f.text.slice(f.text.lastIndexOf('\n', at.index) + 1).split('\n')[0].trim(), from = Math.max(0, line.search(cls) - 90)
       if (!seen.has(tag ?? '')) seen.set(tag ?? '', f.path + ':' + f.text.slice(0, at.index).split('\n').length + (tag ? ' <' + tag + '>' : '') + ' ' + line.slice(from, from + 160))
       if (seen.size === 3) break
     }
-    return [c.key, { ...(left ? { left } : {}), examples: [...seen.values()] }] as const
+    return [c.key, { ...(left ? { left } : {}), ...(c.key === main && !left ? { main: true as const, ...elsewhere(files, c.key) } : {}), examples: [...seen.values()] }] as const
   }))
 }
 /** D124 (sc-clean-report): the colors the app types out, for the person's agent to sort: which literal is content is the agent's
@@ -235,8 +269,24 @@ export function writesByHand(repo: Repo) {
   if (namesBlocked(repo)) return false
   if (handWrittenOf(repo).literals.some(l => l.classes >= 3)) return true
   // White and black do many jobs in any app, so they never start it
-  const often = paletteOf(repo).filter(color => color.uses >= 10 && !manyJobs(color) && !/^(white|black)$/.test(color.key)), reads = classReads(sources(repo), often.map(color => color.key))
+  const colors = paletteOf(repo), main = mainColor(sources(repo), colors)
+  const often = colors.filter(color => color.uses >= 10 && (color.key === main || !manyJobs(color)) && !/^(white|black)$/.test(color.key)), reads = classReads(sources(repo), often.map(color => color.key))
   return often.some(({ key, uses }) => { const read = reads.get(key); return !!read && read.classes >= 3 && !leftWhy(key, uses, read) })
+}
+/** What an import from code says when there is nothing to clean up: true only when nothing repeats. A color that repeats and can't be
+ *  named, white and black included, isn't nothing, so then this says nothing at all */
+export function nothingRepeats(repo: Repo) {
+  // Colors it can't read, or couldn't name, might repeat too
+  if (namesBlocked(repo) || (!tailwind3(repo, styles(repo)) && !themeCssOf(repo))) return ''
+  const names = ownNames(repo).names.length
+  if (!names || handWrittenOf(repo).literals.some(l => l.uses >= 3) || paletteOf(repo).some(c => c.uses >= 10)) return ''
+  return 'Read ' + repo.name + '. It has names for ' + names.toLocaleString('en-US') + (names === 1 ? ' color' : ' colors') + ', and nothing else repeats often enough to need a name.'
+}
+/** Tailwind's own colors the classes use and the system doesn't hold, by name or by value: how many, and the most used one */
+export function paletteLeft(repo: Repo) {
+  const { system } = readSystem(repo), own = ownNames(repo)
+  const left = paletteOf(repo).filter(c => c.uses && !system.tokens[c.key] && !system.tokens['color.' + c.key] && !own.match(c.value).sameAs).sort((a, b) => b.uses - a.uses)
+  return left.length ? { count: left.length, top: left[0].key } : undefined
 }
 /** Tailwind's own colors in the app's classes, on either version */
 export const paletteOf = (repo: Repo) => tailwind3(repo, styles(repo)) ? tailwindColors(repo) : standardOf(repo).parts.find(p => p.part === 'Color')?.groups.flatMap(g => g.values) ?? []
@@ -347,10 +397,11 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   for (const t of input.typed ?? []) { const why = double(t.value, t.value); if (why) out.push({ value: t.value, why }); else ready.typed.push({ ...t, name: names.idOf(t.name, t.value) }) }
   // 23 Dec: in a cleanup a color that does different jobs is left as it is and counted, never asked about. Counted from the
   // classes: the agent's own list had 6 where the code had 1, and 10 where it had 8 (Validate, 23 Dec)
-  const jobs = input.clean ? colors.filter(manyJobs).length : 0
+  const main = input.clean ? mainColor(files, colors) : undefined
+  const jobs = input.clean ? colors.filter(c => manyJobs(c) && c.key !== main).length : 0
   const reasons = () => [...new Set([...out.map(o => o.why), ...(jobs ? [jobsLine(jobs)] : [])])].join(' ')
   if (out.length && !input.clean) throw new Error(reasons())
-  const draftOf = (part: Pick<typeof ready, 'names' | 'typed'>) => colorRolesDraft(classSwapper(files, three ? order3 : order), { ...input, ...(input.merge ? { merge: input.merge.map(m => ({ ...m, value: known(m.value).key ?? m.value })) } : {}), names: part.names, ...(input.typed ? { typed: part.typed } : {}) }, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home, names.holds)
+  const draftOf = (part: Pick<typeof ready, 'names' | 'typed'>) => colorRolesDraft(classSwapper(files, three ? order3 : order), { ...input, ...(main ? { main } : {}), ...(input.merge ? { merge: input.merge.map(m => ({ ...m, value: known(m.value).key ?? m.value })) } : {}), names: part.names, ...(input.typed ? { typed: part.typed } : {}) }, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home, names.holds)
   const drafted = () => {
     try { return draftOf(ready) } catch (error) {
       // One color that can't have a name never costs the others theirs. A name that doesn't fit is the agent's to change
