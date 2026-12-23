@@ -100,9 +100,9 @@ type Kept = { /** Why the last checks said no, in full: which page, and what dif
 export const keptParts = (repo: Repo): Kept => readData<Kept>(repo, 'parts.json', { separate: [], left: [] })
 export const keepParts = (repo: Repo, revise: (kept: Kept) => Kept) => writeData(repo, 'parts.json', revise(keptParts(repo)))
 
-export type PartsRead = { groups: (Group & { root: string; alike: string[]; /** Pages with an address of their own that draw some of them: what the check can open */ pages: string[] })[]; /** Written out twice only, or held where they are */ few: number; held: number; /** On pages Declar couldn't open */ hidden: number; unread: string[]; /** Why nothing here can be read */ unsupported?: string; names: string[] }
+export type PartsRead = { groups: (Group & { root: string; alike: string[]; /** Pages with an address of their own that draw some of them: what the check can open */ pages: string[] })[]; /** Written out twice only, or held where they are */ few: number; held: number; /** On pages Declar couldn't open */ hidden: number; /** Of those, the ones a check looked for and saw on none of the pages it opened */ unseen: number; unread: string[]; /** Why nothing here can be read */ unsupported?: string; names: string[] }
 export function readParts(repo: Repo, all = false): PartsRead {
-  const out: PartsRead = { groups: [], few: 0, held: 0, hidden: 0, unread: [], names: [] }
+  const out: PartsRead = { groups: [], few: 0, held: 0, hidden: 0, unseen: 0, unread: [], names: [] }
   const read = apps(repo).filter(app => app.uses === 'react')
   if (!read.length) return { ...out, unsupported: 'I can’t read this kind of code yet' }
   const kept = keptParts(repo), skip = new Set(all ? [] : [...kept.separate, ...kept.left]), unseen = new Set(all ? [] : kept.unseen)
@@ -133,7 +133,7 @@ export function readParts(repo: Repo, all = false): PartsRead {
       const from = /^[a-z][^.]*$/.test(look.tag) ? '' : app.imports(first, parseCode(first.path, first.text)!).get(base) ?? ''
       const id = idOf(app.root, look, from)
       if (skip.has(id)) continue
-      if (unseen.has(id)) { out.hidden++; continue }
+      if (unseen.has(id)) { out.hidden++; out.unseen++; continue }
       mine.push({ ...look, id, root: app.root, alike: [], pages: on, files: new Set(free.map(c => c.file)).size, places: free.map((c, i) => ({ ...c, n: i + 1 })) })
     }
     // The same tag with most of the same classes: maybe one part in two looks. Only listed; the agent judges what they are for

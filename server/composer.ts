@@ -1,7 +1,7 @@
 import { useItStep } from './agents.ts'
 import type { PartOrigin } from '../shared/part-change.ts'
 import { jobsLine, type ColorRoles } from '../shared/color-roles.ts'
-import { answerPart, followPart } from './part-turn.ts'
+import { answerPart, followPart, leftOut } from './part-turn.ts'
 import { answerValues, askedKinds, reportOf } from './value-turn.ts'
 import { finishRedo, failRedo, redoBrief } from './redo.ts'
 import { importRun, markCleanup, repoFiles, update } from './adopt.ts'
@@ -31,7 +31,7 @@ import { lastCheck } from './check.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
 import { closeProcess, command, jsonProcess } from './process.ts'
-import { asApplied, ownTools, rulesOf, stepOf, systemTool } from './tools.ts'
+import { asApplied, ownTools, partsRead, rulesOf, stepOf, systemTool } from './tools.ts'
 
 // Source runs server/cli.ts; the published package runs the bundled dist-cli/cli.js
 const cliPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url))
@@ -931,7 +931,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     } catch { /* no system file yet */ }
     if (contrastMoved.length && answer.proposals.length) answer.text = answer.text.trimEnd() + '\n\n' + contrastLine(contrastMoved)
     if (part) {
-      const said = await followPart(repo, part, checking(), (text, done) => { if (done) logStep({ label: text }); else emit({ type: 'activity', text }) }, !thread.messages.some(message => message.proposals?.length && message.role === 'assistant' && /written out more than once/.test(message.text)) ? 'first' : 'next')
+      const said = await followPart(repo, part, checking(), (text, done) => { if (done) logStep({ label: text }); else emit({ type: 'activity', text }) }, !thread.messages.some(message => message.proposals?.length && message.role === 'assistant' && /written out more than once|I can still check/.test(message.text)) ? 'first' : 'next')
       settlePart(said, part)
       return
     }
@@ -957,6 +957,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text
     const choice = closingChoice(answer.text)
     if (choice) { answer.text = choice.text; answer.next = choice.next }
+    // It read the repeated parts and drafted none: the ones it wasn't offered are said too, once, in Declar's own words
+    const others = !answer.proposals.length && !answer.error && answer.log.some(step => step.label === partsRead) ? leftOut(repo) : undefined
+    if (others && !answer.text.replaceAll("'", '’').includes(others)) answer.text = answer.text.trimEnd() + '\n\n' + others
     // A references draft is measured like any change: the reply names the pairs that fail contrast (build questions, 13 Dec 11:55)
     if (references && answer.proposals.length) {
       const draft = proposalsOf(repo).find(item => item.id === answer.proposals[answer.proposals.length - 1])
