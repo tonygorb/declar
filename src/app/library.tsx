@@ -140,7 +140,9 @@ export function turnExtras({ workspace, onAnswer, onNext, publish }: {
     // beside Applied) the change they act on is no longer pending (journey sims round 4, Maya: they stayed after
     // the change was applied from its page)
     const settled = !!message.proposals?.length && !message.proposals.some(id => workspace.proposals.find(item => item.id === id)?.status === 'pending')
-    const next = message.next?.filter(item => (item.action !== 'publish' || publish) && !(settled && (item.action === 'apply' || item.action === 'undo-revision' || /^ask:(apply|keep|leave|wait)\b|pending|until applied/i.test(item.action))))
+    // Review goes with them: the change it opens is decided, and is under Changes
+    const decided = (id: string) => (workspace.proposals.find(item => item.id === id)?.status ?? 'pending') !== 'pending'
+    const next = message.next?.filter(item => (item.action !== 'publish' || publish) && !(item.action.startsWith('review:') && decided(item.action.slice(7))) && !(settled && (item.action === 'apply' || item.action === 'undo-revision' || /^ask:(apply|keep|leave|wait)\b|pending|until applied/i.test(item.action))))
     const lead = message.next?.[0]?.action
     return <>
       {question && <QuestionCard workspace={workspace} question={question} onAnswer={onAnswer} asked={message.asked} />}

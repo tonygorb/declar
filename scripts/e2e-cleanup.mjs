@@ -119,6 +119,11 @@ try {
     expect(share === before.replaceAll('[#9BDF26]', 'brand') && /<Logo color="#9BDF26" \/>/.test(share), at('applied, only the color classes changed: ' + share))
     const css = readFileSync(join(path, 'src/app/globals.css'), 'utf8')
     expect(/--brand: #9BDF26;/.test(css) && /--color-brand: var\(--brand\);/.test(css), at('applied, the stylesheet has the new lines: ' + css))
+    // Decided, the reply stops offering its review
+    if (width === 390) await page.getByRole('tab', { name: 'Conversation' }).first().click()
+    await page.waitForTimeout(500)
+    expect(await page.getByRole('button', { name: 'Review the cleanup' }).count() === 0, at('applied, the reply no longer offers Review the cleanup'))
+    expect(await page.getByRole('button', { name: 'Use it in Claude Code' }).count() > 0, at('applied, the reply keeps its other step'))
     await page.close()
   }
 } catch (error) {
