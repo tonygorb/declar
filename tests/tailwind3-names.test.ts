@@ -121,7 +121,7 @@ test('a config Declar can’t edit safely is refused with the reason, and nothin
   refuses('preset', plain.replace('  plugins', "  presets: [require('./preset')],\n  plugins"), /because it brings in settings from another file/)
   refuses('spread', plain.replace('extend: {}', 'extend: { colors: { ...palette } }'), /because it brings in settings from another file/)
   refuses('function', plain.replace('extend: {}', 'extend: { colors: palette() }'), /because code that Declar doesn’t run puts the file together/)
-  refuses('arrow', plain.replace('extend: {},', "extend: {},\n    colors: () => ({ ink: '#111111' }),"), /because code that Declar doesn’t run puts the file together/)
+  refuses('arrow', plain.replace('extend: {},', "extend: {},\n    colors: ({ theme }) => ({ ink: theme('ink') }),"), /because code that Declar doesn’t run puts the file together/)
   refuses('built', 'module.exports = make()\n', /because code that Declar doesn’t run puts the file together/)
   refuses('prefix', plain.replace('  plugins', "  prefix: 'tw-',\n  plugins"), /because it puts a prefix on every class/)
   refuses('prefix-code', plain.replace('  plugins', '  prefix: process.env.PREFIX,\n  plugins'), /because it puts a prefix on every class/)
@@ -251,7 +251,7 @@ test('each reason an agent can fix comes with a request that names the real file
   const ask = (...configs: [string, string][]) => configBlocked(configs.map(([path, text]) => ({ path, text })))?.request
   assert.match(ask()!, /^This app uses Tailwind 3 but has no Tailwind config file\. Find where/)
   assert.match(ask(['tailwind.config.js', plain], ['old/tailwind.config.js', plain])!, /: tailwind\.config\.js and old\/tailwind\.config\.js\. Find out which one the app builds with\. If nothing uses the other one, delete it\. If both are used, change nothing/)
-  assert.match(ask(['a.ts', plain.replace('extend: {}', 'extend: { colors: () => ({}) }')])!, /^In a\.ts, code works out some of the settings/)
+  assert.match(ask(['a.ts', plain.replace('extend: {}', 'extend: { colors: ({ theme }) => ({ ink: theme("ink") }) }')])!, /^In a\.ts, code works out some of the settings/)
   assert.match(ask(['a.ts', plain.replace('  plugins', "  presets: [require('./p')],\n  plugins")])!, /^a\.ts brings in settings from another file/)
   assert.match(ask(['a.ts', plain.replace('extend: {}', "textColor: { ink: '#111' }")])!, /^In a\.ts, move textColor from theme to theme\.extend, so text classes/)
   const prefix = configBlocked([{ path: 'a.ts', text: plain.replace('  theme', "  prefix: 'tw-',\n  theme") }])!

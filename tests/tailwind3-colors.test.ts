@@ -200,3 +200,22 @@ test('a color that follows another one changes in the config with it', () => {
   store.decideProposal(repo, store.draftRevert(repo, link.id, 'Declar').id, 'apply')
   assert.equal(now(), text)
 })
+
+test('colors in a function that only returns them are read, changed and named like the plain object; the function stays', () => {
+  // Horizon UI's free templates, 23 Dec: "Declar found no colors" over a full palette
+  const made = (colors: string) => "module.exports = {\n  content: ['./src/**/*.tsx'],\n  theme: {\n    extend: {\n      colors: " + colors + ",\n    },\n  },\n}\n"
+  const own = "({\n        navy: { 700: '#1b254b' },\n        paper: '#f4f7fe',\n      })"
+  for (const [name, start, end] of [['arrow', '() => ', ''], ['unused', '({ theme }) => ', ''], ['block', 'function () { return ', ' }']]) {
+    const { repo, config: now } = code('made-' + name, made(start + own + end))
+    importIt(repo)
+    assert.ok(store.readSystem(repo).system.tokens['color.navy-700'], name)
+    const draft = store.draftProposal(repo, recolor(repo, 'color.paper', teal), 'Declar')
+    store.decideProposal(repo, draft.id, 'apply')
+    assert.equal(now(), made(start + own.replace('#f4f7fe', '#0d9488') + end))
+    const blue = store.draftProposal(repo, recolor(repo, 'color.blue-600', violet), 'Declar')
+    store.decideProposal(repo, blue.id, 'apply')
+    assert.match(now(), /paper: '#0d9488',\n\s+blue: \{ 600: '#7c3aed' \},\n\s+\}\)/)
+  }
+  // What Tailwind hands the function, or work done before it returns, is still not read
+  for (const [name, colors] of [['theme', "({ theme }) => ({ ink: theme('ink') })"], ['first', "() => { const ink = '#111111'; return { ink } }"], ['args', "function () { return { ink: arguments[0].ink } }"]]) assert.equal(scan(app('left-' + name, made(colors)).repo).colors, 0, name)
+})
