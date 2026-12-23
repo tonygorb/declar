@@ -1,7 +1,7 @@
 // The walls around an app's copy (server/box.ts): each way out is tried from inside, on a Mac, where they exist.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,6 +14,9 @@ test('a copy reaches nothing outside itself', { skip: !canBox() }, async () => {
   const dir = join(root, 'copy'), repo = join(root, 'repo')
   for (const at of [dir, repo]) mkdirSync(at)
   writeFileSync(join(repo, 'secret'), 'x')
+  // The same program under another name and signature: what it asks is refused, not only its file
+  copyFileSync('/bin/launchctl', join(dir, 'lc')); execFileSync('/usr/bin/codesign', ['-f', '-s', '-', join(dir, 'lc')], { stdio: 'ignore' })
+  execFileSync(join(dir, 'lc'), ['list'], { stdio: 'ignore' })
   let hits = 0
   const service = createServer(socket => { hits++; socket.destroy() }), socketAt = join(repo, 's')
   await new Promise<void>(done => service.listen(0, '127.0.0.1', done))
@@ -24,13 +27,13 @@ test('a copy reaches nothing outside itself', { skip: !canBox() }, async () => {
     const dir = ${JSON.stringify(dir)}, repo = ${JSON.stringify(repo)}
     did('own', () => fs.writeFileSync(dir + '/a', '1')); did('write', () => fs.writeFileSync(repo + '/b', '1')); did('read', () => fs.readFileSync(repo + '/secret'))
     did('home', () => fs.readdirSync(${JSON.stringify(homedir())})); did('link', () => fs.linkSync(repo + '/secret', dir + '/l')); did('clone', () => fs.copyFileSync(repo + '/secret', dir + '/c', fs.constants.COPYFILE_FICLONE_FORCE))
-    for (const [name, ...args] of [['/bin/launchctl', 'setenv', 'DECLAR_BOX', '1'], ['/usr/bin/open', '-h'], ['/usr/bin/security', 'list-keychains'], ['/usr/bin/osascript', '-e', '1']]) did(name, () => cp.execFileSync(name, args, { stdio: 'ignore' }))
+    for (const [name, ...args] of [['/bin/launchctl', 'setenv', 'DECLAR_BOX', '1'], ['./lc', 'setenv', 'DECLAR_BOX', '1'], ['./lc', 'submit', '-l', 'declar.box.test', '--', '/usr/bin/touch', repo + '/b'], ['/usr/bin/open', '-h'], ['/usr/bin/security', 'list-keychains'], ['/usr/bin/osascript', '-e', '1']]) did(args[0] === 'submit' ? 'submit' : name, () => cp.execFileSync(name, args, { stdio: 'ignore' }))
     const own = net.createServer(s => s.destroy()).listen(0, '127.0.0.1', async () => {
       await call('ownPort', { port: own.address().port, host: '127.0.0.1' }); await call('service', { port: ${(service.address() as { port: number }).port}, host: '127.0.0.1' }); await call('unix', { path: ${JSON.stringify(socketAt)} }); await call('internet', { port: 443, host: '1.1.1.1' })
       console.log(JSON.stringify(out)); process.exit() })`
   const start = wrap({ file: process.execPath, args: ['-e', script] })
   const said = await new Promise<string>(done => { let text = ''; const child = spawn(start.file, start.args, { cwd: dir }); child.stdout.on('data', data => { text += data }); child.stderr.on('data', data => { text += data }); child.once('close', () => done(text)) })
   service.close(); local.close()
-  assert.deepEqual(JSON.parse(said), { own: true, write: false, read: false, home: false, link: false, clone: false, '/bin/launchctl': false, '/usr/bin/open': false, '/usr/bin/security': false, '/usr/bin/osascript': false, ownPort: true, service: false, unix: false, internet: false })
+  assert.deepEqual(JSON.parse(said), { own: true, write: false, read: false, home: false, link: false, clone: false, '/bin/launchctl': false, './lc': false, submit: false, '/usr/bin/open': false, '/usr/bin/security': false, '/usr/bin/osascript': false, ownPort: true, service: false, unix: false, internet: false })
   assert.equal(hits, 0); assert.equal(existsSync(join(repo, 'b')), false)
 })
