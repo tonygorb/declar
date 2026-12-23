@@ -16,7 +16,7 @@ process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + '
 const store = await import('../server/store.ts')
 const { partsForAgent, draftPart, answerPart, followPart, decidedPart } = await import('../server/part-turn.ts')
 const { canBox } = await import('../server/box.ts')
-const { proveInApp } = await import('../server/screen-proof.ts')
+const { proveInApp, commandsFor } = await import('../server/screen-proof.ts')
 const { keepParts } = await import('../server/parts.ts')
 const { systemTool, ownOnly } = await import('../server/tools.ts')
 const { previewPublish, publish } = await import('../server/publish.ts')
@@ -134,7 +134,7 @@ test('a kind of app the check isn’t proven on is told so before anything is dr
     assert.equal(store.proposalsOf(repo).length, 0)
     if (canBox()) await assert.rejects(proveInApp(repo, ask, never, () => assert.fail(dev + ': nothing is built')), /I can only clean up components in apps made with Next\.js, Vite, or Create React App for now/)
   }
-  for (const [dev, packages] of [['next dev'], ['next dev --turbopack'], ['vite'], ['vite dev --port 4000'], ['NODE_ENV=development vite'], ['react-scripts start'], ['node server.js', { next: '15' }]] as [string, object?][]) { set(path, dev, packages); assert.ok(group(repo, 'p'), dev) }
+  for (const [dev, packages] of [['next dev'], ['next'], ['next -p 4000'], ['next dev --turbopack'], ['vite'], ['vite dev --port 4000'], ['NODE_ENV=development vite'], ['react-scripts start'], ['node server.js', { next: '15' }]] as [string, object?][]) { set(path, dev, packages); assert.ok(group(repo, 'p'), dev) }
   // A draft from before, in an app that now runs something else: dropped, and the part isn't marked as turned down
   set(path, 'vite'); const draft = errors(repo); set(path, 'astro dev')
   if (canBox()) { assert.ok((await answerPart(repo, draft.id, 'check', never, () => undefined)).text.endsWith(said)); set(path, 'vite'); assert.ok(group(repo, 'p')) }
@@ -160,6 +160,23 @@ test('TanStack Router: a part is looked for on the pages that draw it, by the ad
   for (const [file, text] of Object.entries(added)) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
   const { readParts } = await import('../server/parts.ts')
   assert.deepEqual(readParts(repo).groups.find(g => g.tag === 'p')!.pages, ['/b', '/sign-in'])
+})
+
+test('a copy that doesn’t build either way is said once, and no part is tried again until the app changes', { skip: !canBox() }, async () => {
+  // No vite is installed here, so its build script fails with the change and without it
+  const { repo, path } = app(), draft = errors(repo), said = 'I left these as they are, because a copy of your app doesn’t build, with or without this change. Nothing was changed.'
+  const answer = await answerPart(repo, draft.id, 'check', never, () => undefined)
+  assert.ok(answer.text.endsWith(said), answer.text)
+  assert.equal(answer.next, undefined)
+  assert.deepEqual(partsForAgent(repo), { groups: [], say: said })
+  writeFileSync(join(path, 'src/c.tsx'), readFileSync(join(path, 'src/c.tsx'), 'utf8') + '\n')
+  assert.ok(group(repo, 'p'), 'an edit asks afresh')
+})
+test('a dev script that is only next runs as next dev', { skip: !canBox() }, () => {
+  const { repo, path } = app(), ask = { title: 'Error message', name: 'ErrorMessage', purpose: 'Says what went wrong', looks: [{ id: group(repo, 'p').id }] }
+  const runs = (dev: string) => { writeFileSync(join(path, 'package.json'), JSON.stringify({ scripts: { dev, build: 'next build' }, dependencies: { react: '19.0.0', next: '15' } })); return commandsFor(repo, ask) }
+  for (const dev of ['next', 'next --turbo', 'next dev']) assert.match(runs(dev)!, /run build and \w+ run dev$/, dev)
+  for (const dev of ['next start', 'next build', 'next && node seed.js']) assert.equal(runs(dev), undefined, dev)
 })
 
 test('a link the app left in its copy is never written through', async () => {
