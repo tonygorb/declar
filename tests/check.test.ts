@@ -367,6 +367,32 @@ test('Import from code into a system says which tokens it replaces, leads with t
   adopt.stopImport(repo)
 })
 
+// An applied import keeps its own numbers: a clean-up after it made "27 color tokens" read "35", "8 already tokens"
+test('an applied import counts against the system it was applied to, whatever later versions add, change or remove', async () => {
+  const { totalsAfter } = await import('../src/app/model.ts')
+  const { systemAt } = await import('../shared/changes.ts')
+  const repo = shadcnRepo('kept-counts')
+  store.rememberRepo(repo)
+  const run = adopt.startImport(repo)
+  adopt.answerImport(repo, { choice: 'skip' })
+  store.decideProposal(repo, run.proposal!, 'apply')
+  const read = () => { const ws = store.workspace(repo), item = ws.proposals.find(p => p.id === run.proposal)!, detail = adopt.importDetail(repo)!; return { counts: detail.counts, newModes: detail.newModes, rows: detail.areas.map(a => [a.area, a.rows.map(r => [r.key, r.status, r.values])]), totals: totalsAfter(ws.system, item, ws.proposals) } }
+  const first = read()
+  assert.deepEqual([first.counts.newColors, first.counts.keptColors, first.totals.colors], [31, 0, 31])
+  const css = readFileSync(join(repo.path, 'app/globals.css'), 'utf8').split('\n'), line = css.findIndex(text => text.includes('--background:'))
+  const color = (components: number[]) => ({ type: 'color' as const, value: { colorSpace: 'srgb', components } })
+  const later = store.draftProposal(repo, { title: 'Later', rationale: 'Test.', changes: [
+    { kind: 'token', id: 'brand', value: color([0.6, 0.9, 0.1]) }, { kind: 'token', id: 'primary', value: color([1, 0, 0]) }, { kind: 'token', id: 'chart.1', value: null },
+    { kind: 'code', id: 'app/globals.css', value: { edits: [{ line: line + 1, before: css[line], after: css[line] + '\n  --brand: #99e61a;' }] } }
+  ] } as Parameters<typeof store.draftProposal>[1], 'T')
+  store.decideProposal(repo, later.id, 'apply')
+  assert.deepEqual(read(), first)
+  // The later change starts from the system the import left, and its own page keeps its own total
+  const ws = store.workspace(repo), item = ws.proposals.find(p => p.id === later.id)!
+  assert.equal('brand' in systemAt(ws.system, ws.proposals, item).tokens, false)
+  assert.equal('brand' in systemAt(ws.system, ws.proposals, item, true).tokens, true)
+})
+
 test('Import from code reads every stylesheet, keeps the leading file’s value for a token two files define, and remembers each token’s file', () => {
   const repo = shadcnRepo('files')
   writeFileSync(join(repo.path, 'app/brand.css'), ':root { --brand: #ff5500; --background: #000000; }\n')
@@ -520,7 +546,7 @@ test('Import from code onto a system from the .fig reads the code in the system�
     // The version line and totals cards state the system after apply (sc-adopt-proposal-ready), not the 135 colors touched
     const { totalsAfter } = await import('../src/app/model.ts')
     const proposal = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
-    assert.deepEqual(totalsAfter(store.readSystem(repo).system, proposal), { colors: 236, typography: 38, radius: 6 })
+    assert.deepEqual(totalsAfter(store.readSystem(repo).system, proposal, store.workspace(repo).proposals), { colors: 236, typography: 38, radius: 6 })
     // Declar's message is written from its facts each time it is read: a run and a thread saved in earlier words read in today's
     const { summaryText } = await import('../shared/changes.ts')
     const today = summaryText(adopt.importRun(repo)!.facts!)

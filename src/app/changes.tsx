@@ -5,7 +5,7 @@
 import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
+import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, systemAt, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
 import { blocksOf, holdsExact, listed, utility, type ColorRoles } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
@@ -285,7 +285,8 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   // "version 2 · 32 colors" (sc-std-change): the version this change makes or made, and the colors the system holds with it
   const tracked = workspace?.proposals ?? []
   const version = applied ? versionOf(tracked, proposal.id) : (tracked.filter(p => p.status === 'applied' && p.base !== 'empty').length + 2)
-  const colors = workspace ? Object.values(workspace.system.tokens).filter(t => t.type === 'color').length + (applied ? 0 : o.roles.length) : undefined
+  const held = useMemo(() => { try { return workspace && systemAt(workspace.system, workspace.proposals, proposal, true) } catch { return workspace?.system } }, [workspace, proposal])
+  const colors = held ? Object.values(held.tokens).filter(t => t.type === 'color').length + (applied ? 0 : o.roles.length) : undefined
   // D124 Clean up (sc-clean-change), colors only
   const clean = !!o.clean, fresh = o.roles.filter(r => !r.had).length
   const others = files

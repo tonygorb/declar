@@ -4,6 +4,7 @@ import { applyChanges, cssValue, inOrder, type Proposal, modesOf, resolveToken, 
 import { valueText } from '../../shared/tokens.ts'
 import { versionOf, type ChatMessage, type Workspace } from '../../shared/workspace.ts'
 import type { Area } from './route.ts'
+import { systemAt } from '../../shared/changes.ts'
 import { areaOf as sharedAreaOf } from '../../shared/check.ts'
 
 type Entry = [string, Token]
@@ -53,9 +54,10 @@ export function tokensIn(system: System, area: Area): Entry[] {
 /** The system's totals once a change is applied, as the area pages count them (values kept as written included): what
  *  "Applying makes this version 2: 15 colors" and the import's totals cards state in sc-adopt-proposal-ready (15 = 9 there
  *  + 6 new), never only the tokens the change touches (usability recheck-02fd62c) */
-export function totalsAfter(system: System, proposal: Pick<Proposal, 'status' | 'changes'>) {
+export function totalsAfter(system: System, proposal: Proposal, proposals: Proposal[]) {
   let after = system
-  if (proposal.status === 'pending') try { after = applyChanges(system, proposal.changes) } catch { /* a change that no longer applies: the system as it is */ }
+  // Applied, it keeps the totals of its own version, whatever came after it
+  try { after = proposal.status === 'pending' ? applyChanges(system, proposal.changes) : systemAt(system, proposals, proposal, true) } catch { /* a change that no longer applies: the system as it is */ }
   const all = (area: Area) => tokensIn(after, area).length + keptIn(after, area).length
   return { colors: all('color'), typography: all('typography'), radius: all('radius') }
 }

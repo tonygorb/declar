@@ -6,7 +6,7 @@ import type { TurnShown } from './conversation.tsx'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { LibraryData, LibraryEntry } from '../../server/library.ts'
 import { applyChanges, cssValue, resolveToken, type Proposal, type System, type Token } from '../../shared/system.ts'
-import { aliasCount, receiptLine } from '../../shared/changes.ts'
+import { aliasCount, receiptLine, systemAt } from '../../shared/changes.ts'
 import { previewOf, type Preview } from '../../shared/preview.ts'
 import type { ChatMessage, Repo, Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
@@ -208,7 +208,8 @@ const count = (n: number, one: string) => n.toLocaleString('en-US') + ' ' + (n =
 // leaves it, then one row of totals (values, themes, aliases, round-trip differences), then deprecated and own-type values in a line
 const receiptAreas: Area[] = ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion']
 function Receipt({ workspace, proposal, entry }: { workspace: Workspace; proposal: Proposal; entry: LibraryEntry }) {
-  const system = useMemo<System>(() => { try { return applyChanges(workspace.system, proposal.changes) } catch { return workspace.system } }, [workspace.system, proposal])
+  // Applied, the system as its own version left it, not as later ones did
+  const system = useMemo<System>(() => { try { return applyChanges(systemAt(workspace.system, workspace.proposals, proposal), proposal.changes) } catch { return workspace.system } }, [workspace.system, workspace.proposals, proposal])
   const concept = useMemo<Workspace>(() => ({ ...workspace, system, proposals: [] }), [workspace, system])
   const n = counts(concept)
   const values = Object.keys(system.tokens).length + Object.keys(system.unread ?? {}).length

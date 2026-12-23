@@ -24,7 +24,7 @@ import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
 import { codeNames } from '../shared/generated.ts'
 import { howChanged } from '../shared/reimport.ts'
-import { importCounts, summaryText, type SummaryFacts } from '../shared/changes.ts'
+import { appliedSince, importCounts, summaryText, systemAt, type SummaryFacts } from '../shared/changes.ts'
 import { inSystemNames } from '../shared/figma-names.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
@@ -1112,8 +1112,8 @@ export function importDetail(repo: Repo) {
   const ws = workspace(repo)
   const proposal = ws.proposals.find(p => p.id === run?.proposal)
   if (!run || !proposal) return undefined
-  // Once applied, the system already holds these tokens: count against the system as it was before the change
-  const base = proposal.status === 'applied' ? applyChanges(ws.system, proposal.changes.map((change, i) => ({ ...change, value: proposal.before[i] }) as Change)) : ws.system
+  // Once applied, the system already holds these tokens, and what later versions added: count against the system as it was before the change
+  const base = systemAt(ws.system, ws.proposals, proposal)
   const after = applyChanges(base, proposal.changes)
   const modes = modesOf(after)
   const files = sources(repo)
@@ -1143,7 +1143,12 @@ export function importDetail(repo: Repo) {
   // The colors written in the source file itself: distinct values
   const literals = new Set<string>()
   let text = ''
-  for (const file of run.source.files ?? [run.source.file]) if (file.endsWith('.css')) try { text += readFileSync(join(repo.path, file), 'utf8') + '\n' } catch { /* moved */ }
+  for (const file of run.source.files ?? [run.source.file]) if (file.endsWith('.css')) try {
+    let body = readFileSync(join(repo.path, file), 'utf8')
+    // The lines later versions wrote in it read as they did before them
+    if (proposal.status === 'applied') for (const later of appliedSince(ws.proposals, proposal, true)) for (const change of later.changes) if (change.kind === 'code' && change.id === file) for (const edit of change.value?.edits ?? []) body = body.replace(edit.after, () => edit.before)
+    text += body + '\n'
+  } catch { /* moved */ }
   for (const m of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\([^()]*\)/gi)) { const c = readColor(m[0]); const rgb = c && toRgb(c); if (rgb) literals.add(hexOf(rgb) + rgb.a.toFixed(2)) }
   const sizes = new Set<string>(), radii = new Set<string>()
   for (const { path, text: body } of files) if (/\.(css|scss)$/.test(path)) {

@@ -389,6 +389,18 @@ export function reverseOne(change: Change, before: Change['value']): Change {
     line: edit.line + change.value!.edits.filter(other => other.line < edit.line).reduce((sum, other) => sum + other.after.split('\n').length - other.before.split('\n').length, 0), before: edit.after, after: edit.before })) } : null }
   return { ...change, value: before } as Change
 }
+/** The system as it was just before a change was applied, or with `kept` just after it: the changes applied since are undone, the
+ *  newest first. An applied change's page counts against this, so a later version never rewrites what it says it did. */
+export function systemAt(system: System, proposals: Pick<Proposal, 'id' | 'status' | 'decided' | 'created' | 'changes' | 'before'>[], item: Pick<Proposal, 'id' | 'status' | 'decided' | 'created'>, kept = false): System {
+  if (item.status !== 'applied') return system
+  const undo = appliedSince(proposals, item, kept).flatMap(p => p.changes.map((change, i) => reverseOne(change, p.before[i])).reverse())
+  return undo.length ? applyChanges(system, undo) : system
+}
+/** The changes applied after this one, the newest first, then the change itself unless `kept` */
+export function appliedSince<T extends Pick<Proposal, 'id' | 'status' | 'decided' | 'created'>>(proposals: T[], item: Pick<Proposal, 'id' | 'decided' | 'created'>, kept = false): T[] {
+  const at = (p: Pick<Proposal, 'decided' | 'created'>) => p.decided ?? p.created
+  return proposals.filter(p => p.status === 'applied' && (p.id === item.id ? !kept : at(p) > at(item))).sort((a, b) => a.id === item.id ? 1 : b.id === item.id ? -1 : at(b).localeCompare(at(a)))
+}
 /** A draft that undoes an applied change, in reverse order, for review like any other (D031). */
 export function revertDraft(proposal: Pick<Proposal, 'title' | 'changes' | 'before'>) {
   const changes = proposal.changes.map((change, i) => reverseOne(change, proposal.before[i])).reverse()

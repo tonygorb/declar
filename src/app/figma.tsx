@@ -6,7 +6,7 @@ import { here } from '../../shared/platform.ts'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { modesOf, type Proposal, type Token } from '../../shared/system.ts'
 import { howChanged } from '../../shared/reimport.ts'
-import { importCounts, importLine, statusOf, versionOf as versionAt } from '../../shared/changes.ts'
+import { importCounts, importLine, statusOf, systemAt, versionOf as versionAt } from '../../shared/changes.ts'
 import { ago } from './pages.tsx'
 import type { Repo, Shown, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
@@ -252,9 +252,10 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, onR
   const existing = proposal.changes.filter((change, i) => change.kind === 'token' && change.value && proposal.before[i]).length
   // Only a real difference in value, alias, type or modes counts as changed, not a form or metadata (D072 PRD section 2)
   // The one D091 diff every import path uses: a real value change counts; a value for a mode new to the system is named as that
-  const before = proposal.changes.flatMap((change, i) => change.kind === 'token' && change.value && proposal.before[i] ? [howChanged(proposal.before[i] as Token, change.value as Token, modesOf(workspace.system))] : [])
+  const was = useMemo(() => { try { return modesOf(systemAt(workspace.system, workspace.proposals, proposal)) } catch { return modesOf(workspace.system) } }, [workspace.system, workspace.proposals, proposal])
+  const before = proposal.changes.flatMap((change, i) => change.kind === 'token' && change.value && proposal.before[i] ? [howChanged(proposal.before[i] as Token, change.value as Token, was)] : [])
   const changed = before.filter(how => how === 'value').length, moded = before.filter(how => how === 'mode').length
-  const newModes = modes.filter(mode => !modesOf(workspace.system).includes(mode))
+  const newModes = modes.filter(mode => !was.includes(mode))
   const firstColors = groups.find(([, list]) => list.length >= 3 && list.every(id => tokens[id]?.type === 'color'))?.[0]
   const status = proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'
   const waiting = proposal.status === 'pending' && open.length > 0
