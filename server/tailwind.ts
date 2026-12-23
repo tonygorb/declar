@@ -34,6 +34,27 @@ export function tailwind3(repo: Repo, sheets: string[]) {
   return false
 }
 
+/** The folders whose package.json asks for Tailwind, the repo's own first */
+const tailwindFolders = (repo: Repo) => [...new Set(['.', ...list(repo, 'package.json', '**/package.json').filter(path => {
+  try { const pkg = JSON.parse(text(repo, path)) as Record<string, Record<string, string> | undefined>; return !!(pkg.dependencies?.tailwindcss ?? pkg.devDependencies?.tailwindcss) } catch { return false }
+}).map(path => posix.dirname(path))])]
+/** The one Tailwind version the app's lockfiles name, or its package.json as an exact version. With none, or more than one, undefined:
+ *  a range can install a release that isn't known */
+export function lockedTailwind(repo: Repo) {
+  const found = new Set<string>(), folders = tailwindFolders(repo), all = (body: string, ...patterns: RegExp[]) => { for (const pattern of patterns) for (const m of body.matchAll(pattern)) found.add(m[1]) }
+  for (const at of folders) {
+    const read = (file: string) => text(repo, posix.join(at, file))
+    all(read('package-lock.json'), /"(?:[\w@./-]+\/)?node_modules\/tailwindcss":\s*\{\s*"version":\s*"([^"]+)"/g)
+    all(read('bun.lock'), /"tailwindcss":\s*\["tailwindcss@([^"]+)"/g)
+    all(read('pnpm-lock.yaml'), /\n\s+tailwindcss:\n\s+specifier: [^\n]+\n\s+version: ([^\s(]+)/g)
+    all(read('yarn.lock'), /\n"?tailwindcss@[^\n]*:\n\s+version:? "?([^"\s]+)/g)
+  }
+  if (!found.size) for (const at of folders) try { const pkg = JSON.parse(text(repo, posix.join(at, 'package.json'))) as Record<string, Record<string, string> | undefined>, asked = pkg.dependencies?.tailwindcss ?? pkg.devDependencies?.tailwindcss; if (asked) found.add(asked) } catch { /* not a package.json Declar can read */ }
+  return found.size === 1 ? [...found][0] : undefined
+}
+/** Tailwind 4's installed theme.css, in the repo's folder or the app's own */
+export const installedTheme = (repo: Repo) => tailwindFolders(repo).map(at => text(repo, posix.join(at, 'node_modules/tailwindcss/theme.css'))).find(Boolean) ?? ''
+
 /** The first variable a change would write as a bare color with its own transparency ("0 0% 9% / 0.5") where what reads it adds
  *  one too: hsl(0 0% 9% / 0.5 / 0.8) is no color, so it paints nothing. Tailwind 3 does that for bg-primary/50 (22 Dec) */
 export function fadedTwice(repo: Repo, changes: Change[]) {

@@ -1,4 +1,4 @@
-Tailwind CSS default theme, in the Library, from tailwindcss 4.3.5, and Tailwind 3’s own colors, from tailwindcss 3.4.19 · MIT
+Tailwind CSS default theme, in the Library, from tailwindcss 4.3.5, Tailwind 4’s own colors, from tailwindcss 4.2.2, and Tailwind 3’s own colors, from tailwindcss 3.4.19 · MIT
 MIT License
 
 Copyright (c) Tailwind Labs, Inc.

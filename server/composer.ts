@@ -20,7 +20,8 @@ import { toOklch, toRgb } from '../shared/color.ts'
 import { draftContrastNote, revisionContrastNote } from '../shared/check-run.ts'
 import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Reference, type Repo, type Thread, type TurnStep, providerNames } from '../shared/workspace.ts'
 import { pagesOf } from './pdf.ts'
-import { namesStuck, standardOf } from './standard.ts'
+import { installFirst } from './capture.ts'
+import { colorsUnread, namesStuck, standardOf } from './standard.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, noteReason, dropProposal, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { previewOf } from '../shared/changes.ts'
@@ -934,10 +935,11 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     // sc-clean-fix: the color names have nowhere safe to go. The reply is the reason, then a request the person can hand to their own
     // agent, whatever words this one used
     if (!answer.proposals.length && !answer.error && (cleanup || /\bclean/i.test(input.text) && /colou?rs?\b/i.test(input.text) || /color names[^]*Nothing was changed/.test(answer.text))) {
+      if (colorsUnread(repo)) { Object.assign(answer, installFirst(repo, 'I couldn’t read Tailwind’s own colors', 'Clean up my colors.')); return }
       const stuck = namesStuck(repo)
       if (stuck?.three) {
         answer.text = stuck.why + '\n\n' + (stuck.request ? providerNames[thread.provider] + ' may be able to fix this in your code. Copy the request, paste it there, then check again.' : 'There’s no safe quick fix for this one, so your colors stay as they are.')
-        if (stuck.request) answer.next = [{ icon: 'copy', label: 'Copy request', action: 'copy:' + stuck.request }, { icon: 'arrows-clockwise', label: 'Check again', action: 'clean-colors' }]
+        if (stuck.request) answer.next = [{ icon: 'copy', label: 'Copy request', action: 'copy:' + stuck.request }, { icon: 'arrows-clockwise', label: 'Check again', action: 'again:Clean up my colors.' }]
         return
       }
     }

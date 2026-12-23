@@ -42,6 +42,13 @@ export function managerOf(repo: Repo, pkg: { packageManager?: unknown }) {
 }
 /** The app's packages aren't installed: no node_modules folder next to its package.json */
 export const notInstalled = (repo: Repo) => existsSync(join(repo.path, 'package.json')) && !existsSync(join(repo.path, 'node_modules'))
+/** What a cleanup says when it needs them (sc-clean-packages, sc-clean-group-packages), after the reason, and its one button */
+export function installFirst(repo: Repo, why: string, again: string) {
+  let pkg = {}
+  try { pkg = JSON.parse(readFileSync(join(repo.path, 'package.json'), 'utf8')) as object } catch { /* npm, then */ }
+  return { text: why + ', because your app’s packages aren’t installed yet. Nothing was changed.\n\nRun ' + managerOf(repo, pkg) + ' install in its folder, then try again.',
+    next: [{ icon: 'arrows-clockwise', label: 'Try again', action: 'again:' + again }] }
+}
 
 /** Installs the app's packages with its own manager, in its folder. Rejects with the last error line, and the output. */
 export function installPackages(repo: Repo, manager: string, signal: AbortSignal, timeout = 600000): Promise<void> {

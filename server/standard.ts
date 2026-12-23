@@ -3,10 +3,12 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
-import { declaredOf, fontsOf, readStandard, type CodeValue, type Standard } from '../shared/standard.ts'
+import { declaredOf, fontsOf, readStandard, themeOf, type CodeValue, type Standard } from '../shared/standard.ts'
 import { sources, styles } from './adopt.ts'
 import { resolveIn } from './loaded.ts'
-import { tailwind3, tailwindConfigs } from './tailwind.ts'
+import { installedTheme, lockedTailwind, tailwind3, tailwindConfigs } from './tailwind.ts'
+import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
+import { notInstalled } from './capture.ts'
 import { configBlocked, configColors, configHome, configTheme, usedNames } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { colorRolesDraft, type ColorQuestion, type ColorRoles, type CleanupInput } from '../shared/color-roles.ts'
@@ -22,10 +24,15 @@ export type FoundComponent = { name: string; file: string; parts: number; varian
   /** The tokens its classes read, and the values its classes write that no token holds */ tokens?: string[]; codeOnly?: string[] }
 export type StandardRead = Standard & { components: FoundComponent[]; componentsFrom?: string }
 
-/** The installed Tailwind's own theme, or nothing when the app doesn't have Tailwind 4 installed */
-export function themeCssOf(repo: Repo) {
-  const file = join(repo.path, 'node_modules', 'tailwindcss', 'theme.css')
-  try { return existsSync(file) ? readFileSync(file, 'utf8') : '' } catch { return '' }
+/** The installed Tailwind's own theme. An app that was only cloned has none: then the colors Declar carries, for the releases they were
+ *  checked in, by the version the app's lockfile names (shared/tailwind4-palette.ts); nothing for any other, or on Tailwind 3 */
+export function themeCssOf(repo: Repo) { return installedTheme(repo) || (tailwind3(repo, styles(repo)) ? '' : tailwind4Theme(lockedTailwind(repo) ?? '')) }
+/** The app's classes use Tailwind 4's own colors, and nothing here says what they are: its packages aren't installed, and its version is
+ *  one Declar hasn't checked, or isn't written down */
+export function colorsUnread(repo: Repo) {
+  if (tailwind3(repo, styles(repo)) || themeCssOf(repo) || !notInstalled(repo)) return false
+  const known = themeOf(tailwind4Theme('4.3.5'))
+  return [...usedNames(sources(repo))].some(name => known.has('--color-' + name) && !/^(white|black)$/.test(name))
 }
 
 /** components.json's ui alias ("@/components/ui") as a folder in the repo, when the folder is there */

@@ -196,6 +196,37 @@ try {
     expect(!!await find(), at('Check again drafts the cleanup once the config is plain'))
     await page.close()
   }
+  // sc-clean-packages: Tailwind 4, only cloned, and nothing says which release it is. The reply says to install the packages; Try again asks again
+  for (const width of [1440, 390]) {
+    const at = what => what + ' with no packages at ' + width
+    const url = await serve(), path = app('cloned-' + width)
+    writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'cloned', dependencies: { tailwindcss: '^4.2.1' } }))
+    writeFileSync(join(path, 'src/app/share/page.tsx'), 'export default function Share() {\n  return <p className="bg-blue-600">Shared</p>\n}\n')
+    execFileSync('git', ['add', '-A'], { cwd: path }); execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'cloned'], { cwd: path })
+    const id = (await post(url, '/api/workspace/open', { path })).repo.id
+    await post(url, '/api/workspace/' + id + '/import-start', {})
+    for (let i = 0; i < 50 && !(await get(url, '/api/workspace/' + id + '/import')).run?.proposal; i++) await new Promise(done => setTimeout(done, 200))
+    const run = (await get(url, '/api/workspace/' + id + '/import')).run
+    const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } })
+    page.setDefaultTimeout(20000); shot = page
+    await page.goto(url + '/#/p/' + id + '/changes/all/' + run.proposal); await page.waitForTimeout(1500)
+    await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(2500)
+    await page.goto(url + '/#/p/' + id); await page.waitForTimeout(1500)
+    if (width === 390) await page.getByRole('tab', { name: 'Conversation' }).first().click()
+    await page.locator('textarea').first().fill('Clean up my colors.'); await page.keyboard.press('Enter')
+    const again = page.getByRole('button', { name: 'Try again' })
+    await again.waitFor()
+    const turn = page.locator('.d-turn').last(), reply = (await turn.locator('.d-ans').innerText()).replace(/\s+/g, ' ').trim()
+    expect(reply === 'I couldn’t read Tailwind’s own colors, because your app’s packages aren’t installed yet. Nothing was changed. Run npm install in its folder, then try again.', at('the reply says why and what to run: ' + reply))
+    expect((await turn.locator('.d-next button').allInnerTexts()).join('|') === 'Try again', at('its one button'))
+    await page.screenshot({ path: join(temp, 'packages-' + width + '.png') })
+    expect(!await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), at('the reply fits its width'))
+    const asked = await page.locator('.d-you').count()
+    await again.click()
+    for (let i = 0; i < 40 && await page.locator('.d-you').count() === asked; i++) await page.waitForTimeout(250)
+    expect(await page.locator('.d-you').count() === asked + 1 && (await page.locator('.d-you').last().innerText()).trim() === 'Clean up my colors.', at('Try again sends the same ask'))
+    await page.close()
+  }
 } catch (error) {
   failures.push('Threw: ' + error.message)
   if (shot) await shot.screenshot({ path: join(temp, 'failure.png') }).catch(() => {})
