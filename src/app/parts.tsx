@@ -83,7 +83,7 @@ function PartPage({ actions, ...page }: { actions: PartActions } & Omit<Componen
         <Stage halves={kindTiles(part).map(kind => ({ title: kind.what, sub: plural(kind.places, 'place'), foot: kind.does, shows: kind.picture ? <img src={picture(repo, kind.picture.before)} srcSet={picture(repo, kind.picture.before) + ' 2x'} alt={kind.what} /> : <Words>{kind.says}</Words> }))} /></div>
       {why(partExplains)}{where}</>
     : <>
-      {unchecked && <div className="blk"><h2 className="s">Not checked in your app yet</h2>{partRuns(proposal) && <Words>{runsLine(partRuns(proposal)!)}</Words>}</div>}
+      {unchecked && <div className="blk"><h2 className="s">Not checked in your app yet</h2>{partRuns(proposal) && <div className="why">{runsLine(partRuns(proposal)!)}</div>}</div>}
       {part.proof && <NowAfter repo={repo} part={part} applied={applied} undone={undone} />}
       {why(undone ? undoneLine(files, !!proposal.published) : partLine(part, applied))}
       {!undone && part.proof && <div className="blk"><h2 className="s">What was checked</h2><CheckedRows part={part} /></div>}

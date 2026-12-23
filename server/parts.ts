@@ -188,7 +188,8 @@ export function makePart(repo: Repo, ask: PartAsk, marked?: string): MadePart {
   if (!/^[A-Z][A-Za-z0-9]{1,40}$/.test(ask.name)) throw new Error('A component’s name is in PascalCase, like StatusBadge.')
   if (ask.name in globalThis || /^(React|Fragment|Page|Layout|Component|Suspense|StrictMode|Link|Image)$/.test(ask.name)) throw new Error(ask.name + ' already means something else in code. Name it for what it is for, like StatusBadge.')
   // Words that go into the code or beside it are words only: letters, numbers and plain punctuation
-  if (ask.purpose && !/^[\p{L}\p{N} ,.;:'’"()&%+-]{1,160}$/u.test(ask.purpose)) throw new Error('purpose is one plain sentence, 160 characters at most.')
+  // Only a comment above the component: what doesn't belong in one is left out, and never a reason to turn the part down
+  const purpose = ask.purpose?.replace(/[^\p{L}\p{N} ,.;:'’"“”()&%+–—-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
   if (picked.some(l => l.variant !== undefined && !/^[a-z][A-Za-z0-9]{0,30}$/.test(l.variant))) throw new Error('A variant’s name is one word, like muted or strong.')
   const variants = picked.map(l => ({ name: l.variant, className: l.group!.className, style: l.group!.style, all: l.group!.places, places: l.places ? l.group!.places.filter(p => l.places!.includes(p.n)) : l.group!.places }))
   // Half of a pair that React swaps can't be left behind (readParts keeps only whole pairs, so a pick must too)
@@ -215,7 +216,7 @@ export function makePart(repo: Repo, ask: PartAsk, marked?: string): MadePart {
   // In the temporary copy each place carries its number, so the screens show which ones were really seen
   const files: Marked = marked ? mark(app.files, places, marked) : app.files
   const shift = (p: Place) => files.shifted ? files.shifted(p.file, p.at) : p.at
-  const plan: PartPlan = { name: ask.name, tag: groups[0].tag, purpose: ask.purpose, file, classic: app.classic, specifier: specifierFor(repo, app, file),
+  const plan: PartPlan = { name: ask.name, tag: groups[0].tag, purpose, file, classic: app.classic, specifier: specifierFor(repo, app, file),
     variants: variants.map(({ name, className, style, places }) => ({ ...(variants.length > 1 ? { name } : {}), className, style, places: places.map(p => ({ file: p.file, line: p.line, at: shift(p) })) })) }
   const written = writePart(plan, files)
   return { file, plan, root, title: ask.title, pages: pagesWith(app, touched), places: variants.flatMap(v => v.places.map(p => ({ file: p.file, line: p.line, at: p.at, says: p.says, does: p.does, look: v.name ?? '' }))), ...proven(written, files, app, plan) }

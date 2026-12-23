@@ -16,7 +16,7 @@ const page = (body: string, before = '') => `${before}export function Page({ ite
 const react = (version: string) => ({ dependencies: { react: version } })
 
 /** The changed files by path, or undefined when nothing is offered or it is refused */
-function make(files: Files, { pkg = react('19.0.0') as object, name = 'ZzPart', all = false } = {}): Files | undefined {
+function make(files: Files, { pkg = react('19.0.0') as object, name = 'ZzPart', all = false, purpose = undefined as string | undefined } = {}): Files | undefined {
   const path = mkdtempSync(join(tmpdir(), 'declar-attack-'))
   try {
     for (const [file, text] of Object.entries({ 'package.json': JSON.stringify(pkg), ...files })) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), text) }
@@ -25,7 +25,7 @@ function make(files: Files, { pkg = react('19.0.0') as object, name = 'ZzPart', 
     const groups = readParts(repo).groups
     if (!groups.length) return undefined
     let made
-    try { made = makePart(repo, { name, title: 'Part', looks: (all ? groups : groups.slice(0, 1)).map((g, i) => ({ id: g.id, ...(all ? { variant: 'v' + i } : {}) })) }) } catch { return undefined }
+    try { made = makePart(repo, { name, title: 'Part', purpose, looks: (all ? groups : groups.slice(0, 1)).map((g, i) => ({ id: g.id, ...(all ? { variant: 'v' + i } : {}) })) }) } catch { return undefined }
     return Object.fromEntries(made.files.map(f => [f.path, f.after]))
   } finally { rmSync(path, { recursive: true, force: true }) }
 }
@@ -165,4 +165,8 @@ test('a part never takes a name code already uses', () => { for (const name of [
 test('where a link leads, and what a button does, stay at the place', () => {
   const out = make({ 'components/a.tsx': page(three(`<a href="/buy" title="Buy" className="${L}">Go</a>`)) })!
   assert.doesNotMatch(partOf(out)[1], /\/buy|title=/); assert.equal(out['components/a.tsx'].match(/href="\/buy" title="Buy"/g)?.length, 3)
+})
+test('a purpose with a character that has no place in a comment is cleaned, never a reason to refuse', () => {
+  const out = make({ 'components/a.tsx': page(three(B)) }, { purpose: 'Shows “or” — the label */ alert(1) /* `x`\nof a divider' })!
+  assert.match(partOf(out)[1], /\/\*\* Shows “or” — the label alert\(1\) x of a divider \*\//)
 })
