@@ -532,6 +532,7 @@ main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
 /* The Overview on a repository page's conventions (sc-overview-repo, card 20 Dec): a banner only when something waits,
    the latest change with the count of changes, then every area a tile */
 .ovtop { display: grid; gap: 12px; margin: 0 0 32px; }
+.ovtop > .ovban { margin: 0; } /* the 12px between the banner and the latest change is .ovtop's gap */
 .ovban b { font: var(--type-label-strong); color: var(--ink); }
 .ovlcb { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border-radius: var(--r-object); box-shadow: inset 0 0 0 1px var(--line); font: var(--type-label); color: var(--ink-3); text-decoration: none; min-width: 0; }
 .ovlcb:hover { background: var(--hover); }
