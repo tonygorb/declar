@@ -98,6 +98,7 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
     const why = (error as Error).message, app = /couldn’t run your app|with or without this change/.test(why)
     // When the app doesn't open, no part of it can be checked; any other reason is about this part, which isn't offered again
     if (!app && error instanceof Unproven) keepParts(repo, kept => ({ ...kept, left: [...new Set([...kept.left, ...origin.ask.looks.map(l => l.id)])] }))
+    keepParts(repo, kept => ({ ...kept, refused: [...(kept.refused ?? []), origin.name + ': ' + why + ' | ' + String((error as { detail?: string }).detail ?? '').slice(-1500)].slice(-10) }))
     const reason = error instanceof Unproven ? why : 'the check didn’t finish: ' + why.replace(/\.$/, '')
     return { text: intro + (intro ? '\n\n' : '') + 'I left these as they are, because ' + reason + (/couldn’t run/.test(why) && settings(repo) ? ' without its own settings, and I don’t use those' : '') + '. Nothing was changed.', ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
   }

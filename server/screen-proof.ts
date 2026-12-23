@@ -108,8 +108,8 @@ async function look(context: any, base: string, path: string, mode: string, size
     writeFileSync(file, last)
     const read = await page.evaluate((attr: string) => {
       const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), marks: number[] = [], dressed: string[] = []
-      // React's own ids (useId) are only names: which one a page got says nothing about how it looks
-      const id = (value: string) => value.replace(/[«:_]r[\da-z_]*[»:_]|:R[\da-zA-Z]*:/g, 'ID')
+      // React's own ids (useId) and the ones Recharts counts up are only names: which one a page got says nothing about how it looks
+      const id = (value: string) => value.replace(/[«:_]r[\da-z_]*[»:_]|:R[\da-zA-Z]*:/g, 'ID').replace(/\brecharts\d+-/g, 'recharts-')
       const form = (el: Element): string => {
         if (skip.has(el.tagName.toUpperCase())) return ''
         const box = el.getBoundingClientRect()
@@ -123,7 +123,9 @@ async function look(context: any, base: string, path: string, mode: string, size
         return '<' + el.tagName.toLowerCase() + ' ' + attrs.join(' ') + '>' + kids + '</>'
       }
       const css: string[] = []
-      for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) try { for (const rule of sheet.cssRules) { const inner = (rule as CSSGroupingRule).cssRules; if (inner && !(rule as CSSStyleRule).selectorText) { const at = rule.cssText.slice(0, rule.cssText.indexOf('{')); for (const r of inner) css.push(at + r.cssText) } else css.push(rule.cssText) } } catch { /* another site's sheet */ }
+      for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) { const from = css.length; try { for (const rule of sheet.cssRules) { const inner = (rule as CSSGroupingRule).cssRules; if (inner && !(rule as CSSStyleRule).selectorText) { const at = rule.cssText.slice(0, rule.cssText.indexOf('{')); for (const r of inner) css.push(at + r.cssText) } else css.push(rule.cssText) } } catch { /* another site's sheet */ }
+        // goober (TanStack's developer panel, toasts) adds a rule as each piece first draws, in no set order; one class each, so only which ones there are counts
+        if ((sheet.ownerNode as Element | null)?.id === '_goober') css.push(...css.splice(from).sort()) }
       return { dom: form(document.documentElement), css, marks: [...new Set(marks)].sort((a, b) => a - b), title: document.title, dressed: [...new Set(dressed)] }
     }, attr)
     const at = new URL(page.url())
@@ -288,17 +290,18 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     app = await start()
     const same = (a: Shot, b: Shot) => a.final === b.final && a.dom === b.dom && holds(a.css, b.css) && sameImage(a.image, b.image)
     let three = await all(app.url, jobs, now)
-    const seen = new Set<number>(), differ: { i: number; why: Error }[] = [], good = new Set<string>(), skipped = new Set<string>()
+    const seen = new Set<number>(), differ: { i: number; why: Error }[] = [], good = new Set<string>(), skipped = new Map<string, string>()
     for (const [i, job] of jobs.entries()) {
       const a = one[i], b = two[i]
       // A page that changes by itself can't show whether this changed it
-      if (!a || !b || !same(a, b)) { skipped.add(job.path); continue }
+      if (!a || !b || !same(a, b)) { skipped.set(job.path, a && b ? 'before twice, ' + job.mode + ' ' + job.size.width + ' ' + differs(a, b) : 'before, did not open'); continue }
       let c = three[i]
       if (!c || !same(a, c)) c = (await all(app.url, [job], now))[0]
       // Two looks after it that differ from each other: the page changes by itself, and the two before it agreed by chance
       if (c && !same(a, c)) {
         const more = [three[i], ...await all(app.url, [job], now), ...await all(app.url, [job], now)]
-        if (more.some(m => m && !same(c!, m))) { skipped.add(job.path); continue }
+        const other = more.find(m => m && !same(c!, m))
+        if (other) { skipped.set(job.path, 'after twice, ' + job.mode + ' ' + job.size.width + ' ' + differs(c, other)); continue }
       }
       if (!c || !same(a, c)) { differ.push({ i, why: Object.assign(new Unproven('the pages didn’t look the same after'), { detail: job.path + ' ' + job.mode + ' ' + job.size.width + ' ' + differs(a, c) }) }); continue }
       good.add(job.path)
@@ -310,14 +313,14 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
       put(makePart(repo, ask, was).files, 'before')
       app = await start()
       const again = await all(app.url, differ.map(d => jobs[d.i]), was)
-      for (const [k, d] of differ.entries()) { if (again[k] && !same(one[d.i]!, again[k]!)) skipped.add(jobs[d.i].path); else throw d.why }
+      for (const [k, d] of differ.entries()) { if (again[k] && !same(one[d.i]!, again[k]!)) skipped.set(jobs[d.i].path, 'before, started again, ' + differs(one[d.i]!, again[k]!)); else throw d.why }
       app.stop(); app = undefined
       put(after.files, 'after')
       app = await start()
     }
     // A page that changes by itself, at any size or mode, says nothing about the places on it
     for (const [i, job] of jobs.entries()) if (!skipped.has(job.path)) for (const m of one[i]!.marks) seen.add(m)
-    if (made.plan.variants.some(v => !made.places.some((p, i) => p.look === (v.name ?? '') && seen.has(i + 1)))) throw new Unproven('the page they’re on changes by itself, so I couldn’t compare it')
+    if (made.plan.variants.some(v => !made.places.some((p, i) => p.look === (v.name ?? '') && seen.has(i + 1)))) throw Object.assign(new Unproven('the page they’re on changes by itself, so I couldn’t compare it'), { detail: [...skipped].map(s => s.join(': ')).join('\n') })
     step('Compared them', true)
     await pictures(now, 'after')
     proof.pages = [...good].filter(p => !skipped.has(p)); proof.modes = modes; proof.seen = [...seen].sort((a, b) => a - b)

@@ -91,7 +91,7 @@ const plain = (text: string) => text.replace(/([a-z])([A-Z])/g, '$1 $2').replace
 export const destructive = (place: Pick<Copy, 'says' | 'does'>) => destroys.test(plain(place.says + ' ' + place.does.replace(/\b(type|role)=\S+/g, '')))
 
 const idOf = (root: string, look: Pick<Look, 'tag' | 'className' | 'style'>, from: string) => createHash('sha256').update(JSON.stringify([root, look.tag, from, look.className, look.style ?? null])).digest('hex').slice(0, 10)
-type Kept = { /** Groups the person said are not one thing */ separate: string[]; /** Groups that couldn't be proven, with the code they had */ left: string[]; /** Groups on no page Declar could open, so nothing about them can be shown to be right */ unseen?: string[]; /** The person knows Declar runs their app */ told?: boolean }
+type Kept = { /** Why the last checks said no, in full: which page, and what differed */ refused?: string[]; /** Groups the person said are not one thing */ separate: string[]; /** Groups that couldn't be proven, with the code they had */ left: string[]; /** Groups on no page Declar could open, so nothing about them can be shown to be right */ unseen?: string[]; /** The person knows Declar runs their app */ told?: boolean }
 export const keptParts = (repo: Repo): Kept => readData<Kept>(repo, 'parts.json', { separate: [], left: [] })
 export const keepParts = (repo: Repo, revise: (kept: Kept) => Kept) => writeData(repo, 'parts.json', revise(keptParts(repo)))
 
