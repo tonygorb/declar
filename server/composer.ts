@@ -977,7 +977,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     if (answer.proposals.length && revised && !redoing) {
       // With a question open the change can't be applied, so the chat doesn't offer it either (test round 9, Priya)
       const last = proposalsOf(repo).find(item => item.id === answer.proposals[answer.proposals.length - 1])
-      answer.next = [...(last?.origin?.kind === 'color-roles' && last.origin.questions.length ? [] : [{ icon: 'check', label: 'Apply', action: 'apply' }]), { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
+      const waits = last?.origin?.kind === 'color-roles' && !last.origin.questions.length && ['ask', 'edited'].includes(last.origin.values?.state ?? '')
+      answer.next = [...(waits ? [{ icon: 'sparkle', label: 'Review the cleanup', action: 'review:' + last!.id }] : last?.origin?.kind === 'color-roles' && last.origin.questions.length ? [] : [{ icon: 'check', label: 'Apply', action: 'apply' }]), { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
     }
     else if (references && answer.proposals.length && !(second && secondOf(second))) answer.next = draftNexts
     // A first-run brief's draft reads as a references draft does (sc-first-run-typed-draft): its own title, Apply and the redos
@@ -998,7 +999,15 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     // suggestions under it, the change was nowhere to be found (22 Dec)
     else if (answer.proposals.length && !answer.error) {
       const drafted = proposalsOf(repo).find(item => item.id === answer.proposals[answer.proposals.length - 1])
-      if (drafted?.status === 'pending' && drafted.origin?.kind === 'color-roles') answer.next = [{ icon: 'eye', label: 'Review change', action: 'review:' + drafted.id }, ...(answer.next ?? []).slice(0, 2)]
+      const report = drafted?.status === 'pending' ? reportOf(repo, drafted) : undefined
+      if (drafted?.origin?.kind === 'color-roles' && report) {
+        // A cleanup asked for in the chat names more than the colors its agent drafted, and those wait for the check: the same report
+        // and the same way on as after an import (Validate, 23 Dec)
+        updateProposal(repo, drafted.id, item => ({ ...item, origin: { ...item.origin as ColorRoles, thread: thread.id } }))
+        answer.text = report
+        answer.next = [{ icon: 'sparkle', label: 'Review the cleanup', action: 'review:' + drafted.id }]
+      }
+      else if (drafted?.status === 'pending' && drafted.origin?.kind === 'color-roles') answer.next = [{ icon: 'eye', label: 'Review change', action: 'review:' + drafted.id }, ...(answer.next ?? []).slice(0, 2)]
     }
     // D140: the way on from an answer before the import is applied: review it, and, when a change was asked, ask for it again after
     if (reading && !answer.error) answer.next = [{ icon: 'eye', label: 'Review change', action: 'review:' + reading.id }, ...(/\bonce you apply|\bafter you apply|\bapply (it|the import|that)\b/i.test(answer.text) ? [{ icon: 'arrows-clockwise', label: 'Ask again after Apply', action: 'ask:' + input.text }] : [])]
