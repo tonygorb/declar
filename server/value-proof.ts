@@ -20,12 +20,15 @@ export function classesBack(list: string, names: Named[]) {
     return name ? m[1] + name.from + m[3] : cls
   }))].sort().join(' ')
 }
+/** One character of a variant as a selector writes it: a plain one, an escaped one (has-[>[data-slot=field]]:), or a code, which may
+ *  end in a space (2xl: is .\32 xl\:) */
+const variant = '(?:\\\\[0-9a-fA-F]{1,6}\\s?|\\\\[^0-9a-fA-F\\n]|[^\\s.,>+~{}\\\\])'
 /** A rule read back the same way: its class, the variable it reads, and the line that defines the variable */
 export function ruleBack(text: string, names: Named[]) {
   let out = text, here = false
   for (const name of names) {
     // .text-2xs, .md\:text-2xs, .\!text-2xs, .text-2xs\!: never .text-2xs-wide or .my-text-2xs
-    out = out.replace(new RegExp('(\\.(?:[^\\s.,>+~{}]*\\\\:)?(?:\\\\!)?)' + literal(escaped(name.to)) + '(?![\\w-]|\\\\[^!])', 'g'), (_, before) => { here = true; return before + escaped(name.from) })
+    out = out.replace(new RegExp('(\\.(?:' + variant + '*\\\\:)?(?:\\\\!)?)' + literal(escaped(name.to)) + '(?![\\w-]|\\\\[^!])', 'g'), (_, before) => { here = true; return before + escaped(name.from) })
     if (here && name.written && !name.variable) out = out.replaceAll(name.written, name.value!)
     here = false
     if (name.variable && name.value !== undefined) {
@@ -64,8 +67,9 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   // The browser lists every variable on every element, the new names' own too. Those are left out only with the exact value
   const own = new Set(names.flatMap(n => n.variable ? [n.variable + ': ' + (n.written ?? n.value)] : []))
   // Tailwind 4 keeps a line height in a variable too, as it wrote it: 6 times --spacing
-  const counted = new Map(names.flatMap(n => { const by = /^calc\(var\(--spacing\) \* ([\d.]+)\)$/.exec(n.written ?? '')?.[1]; return by ? [['calc(0.25rem * ' + by + ')', n.value!] as const] : [] }))
-  const lines = (style: string) => [...counted].reduce((text, [is, was]) => text.replaceAll(is, was), style).split('\n').filter(line => !own.has(line)).map(alike).filter(Boolean)
+  const counted = new Map(names.flatMap(n => { const by = /^calc\(var\(--spacing\) \* ([\d.]+)\)$/.exec(n.written ?? '')?.[1]; return by ? [[new RegExp('calc\\(0?\\.25rem \\* ' + literal(by) + '\\)', 'g'), n.value!] as const] : [] })) // a build writes .25rem
+  // ::before stands in front of its first line, which may be a new name's own variable (Horizon, 23 Dec)
+  const lines = (style: string) => [...counted].reduce((text, [is, was]) => text.replace(is, was), style.replace(/^::(?:before|after)/, '$&\n')).split('\n').filter(line => !own.has(line)).map(alike).filter(Boolean)
   for (const [i, style] of before.styles.entries()) if (style !== after.styles[i]) {
     const a = lines(style), b = lines(after.styles[i]), n = Math.max(a.length, b.length)
     for (let at = 0; at < n; at++) if (a[at] !== b[at]) return 'style of element ' + i + ': ' + a[at] + ' | ' + b[at]

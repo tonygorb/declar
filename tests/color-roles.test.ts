@@ -369,3 +369,11 @@ test('a color typed as hex in classes 3 times or more is counted too, by the rul
   const made = half.clean([], [{ value: '#9BDF26', name: 'brand', uses: 'buttons' }])
   assert.deepEqual((store.workspace(half.repo).proposals.find(p => p.id === made.id)!.origin as { leftBy?: object }).leftBy, { half: 1 })
 })
+test('a name that points at Tailwind’s own color still holds what its classes write', async () => {
+  const { holdsExact } = await import('../shared/color-roles.ts')
+  const origin = { kind: 'color-roles', roles: [{ name: 'primary', id: 'color.primary', value: 'blue-500', uses: '', classes: 11, css: '#3b82f6' }], questions: [] } as unknown as ColorRoles
+  const of = (value: unknown, id = 'color.primary') => ({ kind: 'token' as const, id, value: { type: 'color' as const, value } }) as never
+  assert.equal(holdsExact({ origin, changes: [of('{color.blue-500}')] }), true)
+  assert.equal(holdsExact({ origin, changes: [of('{color.red-500}')] }), false, 'another color')
+  assert.equal(holdsExact({ origin, changes: [of('{color.blue-500}'), of('{color.red-500}', 'color.blue-500')] }), false, 'the color it points at changes too')
+})

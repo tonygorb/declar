@@ -142,6 +142,9 @@ test('a line height read back: Tailwind 4 keeps it in a variable too, written wi
   const before = seen('leading-[24px]', '24px', '24px')
   assert.equal(valuesDiffer(before, seen('leading-6', names[0].written, 'calc(0.25rem * 6)'), names), undefined)
   assert.ok(valuesDiffer(before, seen('leading-6', names[0].written, 'calc(0.25rem * 7)'), names))
+  // A build writes .25rem (TailAdmin, 23 Dec)
+  assert.equal(valuesDiffer(before, seen('leading-6', names[0].written, 'calc(.25rem * 6)'), names), undefined)
+  assert.ok(valuesDiffer(before, seen('leading-6', names[0].written, 'calc(.25rem * 7)'), names))
 })
 test('an edited cleanup typed out again: the edit stays, the names go back to what they stand for now', () => {
   const css = four(), files = [page(el('hover:text-[11px] border-b-[1px] border bg-[#fff]', 3)), css], draft = withSizes(files, [], { sheet: css.path }, never)!

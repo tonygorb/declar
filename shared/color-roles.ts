@@ -384,6 +384,8 @@ export const holdsExact = (proposal: { origin?: { kind: string }; changes: Chang
     const change = proposal.changes.find(c => c.kind === 'token' && c.id === (role.id ?? role.name)), read = role.css ? readValue(role.css) : undefined
     const token = change?.kind === 'token' ? change.value : undefined
     if (!token || !read || 'issue' in read) return true
-    return [token.value, ...Object.values(token.modes ?? {})].every(value => JSON.stringify(value) === JSON.stringify(read.value))
+    // Or it points at Tailwind's own color, which the system has too and this change leaves alone (Tailwind 3 on a Bolt app, 23 Dec)
+    const own = 'color.' + role.value, points = proposal.changes.some(c => c.kind === 'token' && c.id === own) ? undefined : '{' + own + '}'
+    return [token.value, ...Object.values(token.modes ?? {})].every(value => value === points || JSON.stringify(value) === JSON.stringify(read.value))
   })
 }

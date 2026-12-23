@@ -25,6 +25,12 @@ test('variants and marks are read back; names that only look alike are not', () 
   assert.equal(classesBack('md:text-2xs !text-2xs hover:text-2xs! text-2xs-wide my-text-2xs', four), '!text-[11px] hover:text-[11px]! md:text-[11px] my-text-2xs text-2xs-wide')
   assert.equal(ruleBack('.md\\:text-2xs { font-size: var(--text-2xs); }', four), '.md\\:text-\\[11px\\] { font-size: 11px; }')
   assert.equal(ruleBack('.text-2xs\\! { font-size: 11px !important; }', four), '.text-\\[11px\\]\\! { font-size: 11px !important; }')
+  // A variant with a > in it, one that starts with a digit, and both together (TailAdmin's field, 23 Dec)
+  const corner = [{ from: 'rounded-[10px]', to: 'rounded-1.25lg', variable: '--radius-1\\.25lg', value: '10px' }]
+  const has = String.raw`.has-\[\>\[data-slot\=field\]\]\:`, tail = String.raw`:has(> [data-slot="field"]) { border-radius: 10px; }`
+  assert.equal(ruleBack(has + String.raw`rounded-1\.25lg` + tail, corner), has + String.raw`rounded-\[10px\]` + tail)
+  assert.equal(ruleBack(String.raw`.\32 xl\:text-2xs { font-size: 11px; }`, four), String.raw`.\32 xl\:text-\[11px\] { font-size: 11px; }`)
+  assert.equal(ruleBack(String.raw`.a > .md\:text-2xs { color: red; }`, four), String.raw`.a > .md\:text-\[11px\] { color: red; }`)
   for (const text of ['.text-2xs-wide { color: red; }', '.my-text-2xs { color: red; }', '.text-2xs\\/4 { color: red; }', '.a { x: var(--text-2xs-wide); }']) assert.equal(ruleBack(text, four), text)
 })
 
@@ -84,4 +90,14 @@ test('which names a page would show is read from its classes before the change',
   assert.deepEqual([...becomes], [['text-[11px]', 'text-2xs'], ['bg-[#9BDF26]/50', 'brand']])
   const on = (cls: string, drawn = [0]) => namesOn({ path: '/', mode: 'Light', width: 1440, before: [cls], after: [], drawn }, becomes)
   assert.deepEqual(on('p-4 text-[11px] bg-[#9BDF26]/50'), ['text-2xs', 'brand']); assert.deepEqual(on('hover:text-[11px]'), []); assert.deepEqual(on('text-[11px]', []), [])
+})
+
+// Chrome lists the variables first, and ::before stands in front of the first line: a new name's own variable may be that line
+test('a new variable is left out on ::before too, and only with its own value', () => {
+  const name = [{ from: 'p-[3px]', to: 'p-0.75', variable: '--spacing-0_75', value: '3px' }], page = (style: string): Seen => ({ classes: ['div'], rules: [], styles: [style] })
+  const was = page('::before--tw-blur: \ncolor: red')
+  assert.equal(valuesDiffer(was, page('::before--spacing-0_75: 3px\n--tw-blur: \ncolor: red'), name), undefined)
+  assert.ok(valuesDiffer(was, page('::before--spacing-0_75: 4px\n--tw-blur: \ncolor: red'), name))
+  assert.ok(valuesDiffer(was, page('::after--spacing-0_75: 3px\n--tw-blur: \ncolor: red'), name), 'another part of the element')
+  assert.ok(valuesDiffer(was, page('::before--spacing-0_75: 3px\n--tw-blur: \ncolor: blue'), name))
 })
