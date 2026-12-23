@@ -363,7 +363,9 @@ export function configClosed(configs: { path: string; text: string }[]) {
   // theme.textColor stands in for the colors text classes read, so text-brand would name nothing
   const theme = objectAt(configObject(configs[0].text)?.root, 'theme'), list = ownLists.find(name => prop(theme, name))
   if (list && read?.unknown !== 'file') return configs[0].path + ' gives ' + list + ' a list of its own, so some classes couldn’t read a new name. Nothing was changed.'
-  return !read ? configs[0].path + ' is built by code Declar doesn’t run, so it can’t add names there. Nothing was changed.'
+  // colors: () => ({ … }) types them out in this file, inside a function
+  const made = [prop(configObject(configs[0].text)?.root, 'theme'), prop(theme, 'colors'), prop(theme, 'extend'), prop(objectAt(theme, 'extend'), 'colors')].some(item => /Function|^Call/.test(dig(item?.value)?.type ?? ''))
+  return !read || made ? configs[0].path + ' is built by code Declar doesn’t run, so it can’t add names there. Nothing was changed.'
     : read.unknown === 'file' ? configs[0].path + ' brings in settings from another file, so Declar can’t add names there safely. Nothing was changed.' : undefined
 }
 /** An app's Tailwind 3 config as the place new color names go (D118, D124). `sheet`: the stylesheet its variables are in; `code`: the
