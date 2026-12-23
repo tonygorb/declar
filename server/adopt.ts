@@ -17,6 +17,7 @@ import { inflateSync } from 'node:zlib'
 import { check, typeSizesIn, type Finding } from '../shared/check.ts'
 import { typeScaleDraft } from '../shared/code-tokens.ts'
 import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
+import { shownHex } from '../shared/contrast.ts'
 import { cssToResolver, hasPair, readColor, spacedStyles } from '../shared/css-tokens.ts'
 import { applyChanges, cssName, exportName, importPlan, importTokens, type ImportPlan, modesOf, resolveToken, themePath, tokenValue, type Change, type System, type Token, keptWhole } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
@@ -1105,7 +1106,7 @@ export function answerQuestion(repo: Repo, id: string, answer: string) {
 }
 
 // ---------- What the proposal page shows: the new tokens by area, each with its values, its variable and how often the code reads it
-export type ImportRow = { key: string; type: string; status: 'new' | 'changed' | 'mode'; values: string[]; swatches: (string | undefined)[]; /** Each mode's value as a row draws it (shared/preview.ts) */ previews?: (Preview | undefined)[]; variable: string; used: number; area: string; /** The file it came from, when the import read more than one */ file?: string }
+export type ImportRow = { key: string; type: string; status: 'new' | 'changed' | 'mode'; values: string[]; swatches: (string | undefined)[]; /** Each mode's color as the Color page writes it; `values` keeps it as the source does */ hex?: (string | undefined)[]; /** Each mode's value as a row draws it (shared/preview.ts) */ previews?: (Preview | undefined)[]; variable: string; used: number; area: string; /** The file it came from, when the import read more than one */ file?: string }
 export function importDetail(repo: Repo) {
   const run = importRun(repo)
   const ws = workspace(repo)
@@ -1136,7 +1137,8 @@ export function importDetail(repo: Repo) {
       if (token.type !== 'color' || (i > 0 && !(token.modes && mode in token.modes))) return undefined
       try { const rgb = toRgb(resolveToken(after.tokens, change.id, i ? mode : undefined).value as DtcgColor); return rgb ? 'rgba(' + [rgb.r, rgb.g, rgb.b].map(c => Math.round(c * 255)).join(',') + ',' + rgb.a + ')' : undefined } catch { return undefined }
     })
-    rows.push({ key: change.id, type: token.type, status: !before ? 'new' : how === 'mode' ? 'mode' : 'changed', values, swatches, previews, variable: codeVariable(change.id, token), used: reads.get(codeVariable(change.id, token)) ?? 0, area: areaName(change.id, token), ...(run.source.from?.[change.id] ? { file: run.source.from[change.id] } : {}) })
+    const hex = token.type !== 'color' ? undefined : (modes.length ? modes : ['']).map((mode, i) => { if (!shown[i]) return undefined; try { return shownHex(resolveToken(after.tokens, change.id, i ? mode : undefined).value as DtcgColor) } catch { return undefined } })
+    rows.push({ key: change.id, type: token.type, status: !before ? 'new' : how === 'mode' ? 'mode' : 'changed', values, swatches, ...(hex ? { hex } : {}), previews, variable: codeVariable(change.id, token), used: reads.get(codeVariable(change.id, token)) ?? 0, area: areaName(change.id, token), ...(run.source.from?.[change.id] ? { file: run.source.from[change.id] } : {}) })
   }
   // The colors written in the source file itself: distinct values
   const literals = new Set<string>()

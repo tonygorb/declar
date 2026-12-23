@@ -621,7 +621,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert,
           {detail.areas.map(({ area, rows }) => <Fragment key={area}>
             <div className="gh"><span style={{ gridColumn: 'span 1' }}>{area}<small>{rows.length}</small></span>{(modes.length > 1 ? shown.map(i => modes[i]) : ['Value']).map(h => <span className="hl" key={h}>{h}</span>)}</div>
             {rows.map(row => <div className="tr" key={row.key}><span className="k"><TokenName text={row.key} /></span>
-              {shown.map((i, n) => <span key={i} className={cx(n > 0 && 'dimhx')} title={row.values[i]}>{row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.values[i]}</span> : row.values[i] || <span className="dim">Same</span>}</span>)}</div>)}
+              {shown.map((i, n) => <span key={i} className={cx(n > 0 && 'dimhx')} title={row.values[i]}>{row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.hex?.[i] ?? row.values[i]}</span> : row.values[i] || <span className="dim">Same</span>}</span>)}</div>)}
           </Fragment>)}
         </div></section>}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
@@ -646,7 +646,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert,
           {detail.areas.map(({ area, rows }) => <Fragment key={area}>
             <div className="gh"><span style={{ gridColumn: 'span 1' }}>{area}<small>{rows.length}</small></span>{head.map(h => <span className="hl" key={h}>{h}</span>)}<span className="hl wide">Now in the code</span><span className="hl r wide">Used</span></div>
             {rows.map(row => <div className="tr" key={row.key}><span className="k"><TokenName text={row.key} />{row.status === 'changed' && <small className="dim"> · changes</small>}{row.status === 'mode' && <small className="dim"> · adds {list(detail.newModes)}</small>}</span>
-              {(modes.length > 1 ? modes : ['']).map((m, i) => <span key={m || i} className={cx('cell', i > 0 && 'dimhx')} title={row.values[i]}>{row.values[i] || (row.previews?.[i] && row.previews[i]!.kind !== 'plain') ? row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.values[i]}</span>
+              {(modes.length > 1 ? modes : ['']).map((m, i) => <span key={m || i} className={cx('cell', i > 0 && 'dimhx')} title={row.values[i]}>{row.values[i] || (row.previews?.[i] && row.previews[i]!.kind !== 'plain') ? row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.hex?.[i] ?? row.values[i]}</span>
                 : row.previews?.[i] && row.previews[i]!.kind !== 'plain' && row.previews[i]!.kind !== 'color' ? <span className="hx2 pv"><PreviewTile preview={row.previews[i]!} />{row.values[i]}</span> : row.values[i] : <span className="dim">Same</span>}</span>)}
               <span className="code2 cell wide">{row.variable}{row.file && <small className="dim"> · {row.file}</small>}</span><span className="m r wide">{row.used}</span></div>)}
           </Fragment>)}

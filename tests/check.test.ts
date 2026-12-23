@@ -173,6 +173,9 @@ test('Import from code reads globals.css, drafts one change and asks before it r
   const detail = adopt.importDetail(repo)!
   assert.equal(detail.counts.colors, 31)
   assert.deepEqual(detail.areas.map(a => [a.area, a.rows.length]), [['Color', 31], ['Radius', 1]])
+  // Each color reads as the Color page writes it, a translucent one with its alpha; the source's own value stays beside it
+  const border = detail.areas[0].rows.find(r => r.key === 'border')!
+  assert.deepEqual([border.values, border.hex], [['oklch(0.922 0 0)', 'oklch(1 0 0 / 0.1)'], ['#E5E5E5', '#FFFFFF1A']])
   const skipped = adopt.answerImport(repo, { choice: 'skip' })
   assert.equal(skipped.status, 'done')
   assert.match(store.threads(repo)[0].messages[1].text, /^Your CSS defines 31 colors and 1 other token, in Light and Dark\./)

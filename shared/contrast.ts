@@ -25,6 +25,14 @@ function oklabToLinear(l: number, a: number, b: number) {
 }
 const polar = (c: number, h: number): [number, number] => [c * Math.cos(h * Math.PI / 180), c * Math.sin(h * Math.PI / 180)]
 
+/** A color as the Color page writes it: #RRGGBB, #RRGGBBAA when translucent; undefined for a space toRgba doesn't convert */
+export function shownHex(value: ColorValue): string | undefined {
+  const rgba = toRgba(value)
+  if (!rgba) return undefined
+  const byte = (c: number) => Math.round(c * 255).toString(16).padStart(2, '0')
+  return ('#' + rgba.slice(0, 3).map(byte).join('') + (rgba[3] < 1 ? byte(rgba[3]) : '')).toUpperCase()
+}
+
 /** A DTCG color as gamma-encoded sRGB (0 to 1) and alpha. Spaces this does not convert (a98, prophoto, rec2020, xyz) give undefined. */
 export function toRgba(value: ColorValue): Rgba | undefined {
   const [a, b, c] = value.components.map(part => part === 'none' ? 0 : part)

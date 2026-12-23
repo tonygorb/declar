@@ -4,7 +4,7 @@
 // tables; every other labeled group is one line. A system built on Declar's own roles keeps sc-color's cards (areas.tsx).
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { resolveToken, tokenValue, type System, type Token } from '../../shared/system.ts'
-import { contrastRatio, pageGround, roleOf, toRgba } from '../../shared/contrast.ts'
+import { contrastRatio, pageGround, roleOf, shownHex, toRgba } from '../../shared/contrast.ts'
 import { Icon } from './icons.tsx'
 import { css, plural } from './model.ts'
 import { copy } from './areas-parts.tsx'
@@ -53,10 +53,8 @@ export function ColorSections({ system, entries, mode, onEntry, onTokens }: {
   // The value in the mode shown, as hex (#RRGGBB, #RRGGBBAA when translucent), as Primer's own color page writes it
   const valueOf = (key: string) => {
     try {
-      const token = resolveToken(system.tokens, key, mode), rgba = toRgba(token.value as never)
-      if (!rgba) return hexText(tokenValue(token, mode))
-      const byte = (c: number) => Math.round(c * 255).toString(16).padStart(2, '0')
-      return ('#' + rgba.slice(0, 3).map(byte).join('') + (rgba[3] < 1 ? byte(rgba[3]) : '')).toUpperCase()
+      const token = resolveToken(system.tokens, key, mode)
+      return shownHex(token.value as never) ?? hexText(tokenValue(token, mode))
     } catch { return '' }
   }
   const nameOf = (key: string) => system.tokens[key]?.name ?? key
