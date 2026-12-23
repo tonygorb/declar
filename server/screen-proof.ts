@@ -357,7 +357,8 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
       if (!c || !same(a, c)) { differ.push({ i, why: Object.assign(new Unproven('the pages didn’t look the same after'), { detail: job.path + ' ' + job.mode + ' ' + job.size.width + ' ' + differs(a, c) }) }); continue }
       good.add(job.path)
     }
-    if (!good.size && !skipped.size) throw new Unproven('I couldn’t run your app')
+    // No page opened at all with the change. Pages that opened and differ are told apart below
+    if (!good.size && !skipped.size && three.every(s => !s)) throw new Unproven('I couldn’t run your app')
     // Before it says no: the app as it was, started once more. A page that differs from itself then can't blame the change
     if (differ.length) {
       app.stop(); app = undefined
