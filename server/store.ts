@@ -544,7 +544,7 @@ export function updateProposal(repo: Repo, id: string, revise: (item: Proposal) 
   return withLock(area(repo, 'system.lock'), () => {
     const all = proposals(repo)
     const index = all.findIndex(item => item.id === id)
-    if (index < 0 || all[index].status !== 'pending') throw new Error('This change has already been reviewed or removed.')
+    if (index < 0 || all[index].status !== 'pending') throw new Error('This change has already been reviewed or removed. Go back to Changes for the latest.')
     const was = all[index]
     all[index] = revise(was)
     // A revision that redraws the changes and keeps the old record (a contrast fix, a tidy) would leave Revert one short:
@@ -560,7 +560,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
   withLock(area(repo, 'system.lock'), () => {
     const source = workspace(repo)
     const item = source.proposals.find(p => p.id === id)
-    if (!item || item.status !== 'pending') throw new Error('This change has already been reviewed or removed.')
+    if (!item || item.status !== 'pending') throw new Error('This change has already been reviewed or removed. Go back to Changes for the latest.')
     // D126 K2 (sc-d126-k2-second-start): a second system applies as picked; Keep sets the new one aside, rejected
     const second = item.origin?.kind === 'references' ? item.origin.second : undefined
     if (asked === 'apply' && second && !second.pick) throw new Error('Choose one first: keep yours, replace it, or merge.')

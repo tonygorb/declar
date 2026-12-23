@@ -84,7 +84,7 @@ export function demoRequest(path: string, payload?: unknown): unknown {
 function decide(state: DemoState, id: string, decision: 'apply' | 'reject') {
   const ws = state.workspace
   const item = ws.proposals.find(p => p.id === id && p.status === 'pending')
-  if (!item) throw new Error('This change has already been reviewed or removed.')
+  if (!item) throw new Error('This change has already been reviewed or removed. Go back to Changes for the latest.')
   if (decision === 'apply') {
     if (item.base !== ws.revision) throw new Error('The system changed since this was drafted. Reject it, then ask for it again.')
     ws.system = applyChanges(ws.system, item.changes)
