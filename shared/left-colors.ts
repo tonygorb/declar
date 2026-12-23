@@ -48,9 +48,11 @@ export function restLines(rest: Rest[] | undefined) {
 /** The places that still write out a named color once the change is in. A stylesheet line that gives a variable its value is where
  *  the color lives, not a place that uses it */
 export function placesLeft(files: { path: string; text: string }[], values: string[]): Rest[] {
+  const config = /(^|\/)tailwind\.config\.\w+$/ // it holds what each name is
   return values.flatMap(value => {
     const hex = value.startsWith('#'), safe = value.replace(/[^\w#]/g, '\\$&'), is = new RegExp(hex ? safe + '(?![\\da-fA-F])' : '(?<=[\\w-]-)' + safe + '(?![\\w-])', hex ? 'gi' : 'g')
     const at = files.flatMap(({ path, text }) => {
+      if (hex && config.test(path)) return []
       const read = hex && /\.(css|scss)$/.test(path) ? text.replace(/(--[\w-]+\s*:)[^;}]*/g, '$1') : text, places = read.match(is)?.length ?? 0
       return places ? [{ path, places }] : []
     })

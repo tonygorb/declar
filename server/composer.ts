@@ -23,7 +23,7 @@ import { draftContrastNote, revisionContrastNote } from '../shared/check-run.ts'
 import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Reference, type Repo, type Thread, type TurnStep, providerNames } from '../shared/workspace.ts'
 import { pagesOf } from './pdf.ts'
 import { installFirst } from './capture.ts'
-import { colorsUnread, namesStuck, standardOf } from './standard.ts'
+import { colorsUnread, namesStuck, nothingNamed, standardOf } from './standard.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, noteReason, dropProposal, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { previewOf } from '../shared/changes.ts'
@@ -628,10 +628,8 @@ export const exitLine = (agent: string, code: number) => agent + ' stopped with 
 
 /** D124 (sc-clean-report): what Declar asks its agent right after an import from code, as data, and how the report reads */
 const cleanupBrief = 'The person just imported this app\u2019s styles. Clean it up: call read_hand_written, and read_code_only with part Color, then make_cleanup once. '
-  + 'Then reply with a short report, in these lines: "Read <app>." and one sentence on how its colors are written; '
-  + '**Colors.** how many tokens, how many more Tailwind colors the classes add and how often they are used, and how many of the app\u2019s own colors are typed out by hand in classes, naming one by its hex only when there are one or two; '
-  + 'one line on the colors left alone: how many are content, and any that looks the same as a name the app has, with that name (Declar adds how many do different jobs itself); and last, "I drafted one change to clean it up: the same colors, now with names. I didn\u2019t build your app or compare its screens." Use only the numbers the tools gave, and for how many places are named, classesNamed from make_cleanup. Write short sentences for someone who doesn\u2019t code: no lists, no code words and nothing after the last line, because the change page lists every color. '
-  + 'When make_cleanup refuses because nothing can be named, draft nothing else and end with that reason instead.'
+  + 'Then reply with one short sentence: Declar writes the report itself, with its own counts. '
+  + 'When make_cleanup refuses because nothing can be named, draft nothing else.'
 export async function compose(repo: Repo, body: unknown, emit: Emit, disconnected: AbortSignal, brief?: string) {
   const input = inputSchema.parse(body)
   let source = readSystem(repo), reading: Proposal | undefined
@@ -648,7 +646,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   const cleanup = !!input.cleanup && !!existing
   brief ??= cleanup ? cleanupBrief : undefined
   // The Colors page's own button asks for tokens, and may ask about a color (D118); a cleanup never does (23 Dec)
-  const asksCleanup = cleanup || /\bclean(?:ing|ed)?[ -]?up\b|\bclean\b[^.]*\bcolou?rs?\b/i.test(input.text) && !input.context.includes('part:Color')
+  const began = Date.now(), asksCleanup = cleanup || /\bclean(?:ing|ed)?[ -]?up\b|\bclean\b[^.]*\bcolou?rs?\b/i.test(input.text) && !input.context.includes('part:Color')
   if (cleanup) markCleanup(repo, 'started')
   // A new project has no system file yet; a references draft is what creates it, so it is the one thing that may start without one.
   // A move-in change in an app with tokens only in its CSS is the one other turn that may run before the system file exists
@@ -947,6 +945,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         return
       }
     }
+    // No color could get a name: Declar says so and why, with its own counts (sc-clean-colors-nothing)
+    const none = asksCleanup && !answer.proposals.length && !answer.error ? nothingNamed(repo, began) : undefined
+    if (none) { answer.text = none; answer.next = [{ icon: 'palette', label: 'Open Color', action: 'open:color' }]; return }
     // How many colors were left because they do different jobs is Declar's own count, not the agent's memory
     const cleaned = asksCleanup ? proposalsOf(repo).findLast(item => answer.proposals.includes(item.id) && item.origin?.kind === 'color-roles')?.origin as ColorRoles | undefined : undefined
     if (cleaned?.jobs && !answer.text.includes(jobsLine(cleaned.jobs))) { const said = answer.text.trim().split('\n\n'), last = said.pop()!; answer.text = [...said, jobsLine(cleaned.jobs), last].join('\n\n') }

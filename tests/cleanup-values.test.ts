@@ -92,6 +92,25 @@ test('with no colors to name the change waits for the check, and Not now says no
   rmSync(join(path, 'src/note.tsx'))
 })
 
+test('when no color can get a name Declar says so, with its own counts, and only for a try in this turn', async () => {
+  const { nothingNamed } = await import('../server/standard.ts'), at = join(dir, 'plain'), since = Date.now()
+  mkdirSync(join(at, 'src'), { recursive: true }); mkdirSync(join(at, 'node_modules/tailwindcss'), { recursive: true })
+  writeFileSync(join(at, 'node_modules/tailwindcss/theme.css'), '@theme default {\n  --color-orange-500: oklch(70.5% 0.213 47.604);\n}\n')
+  writeFileSync(join(at, 'src/globals.css'), '@import "tailwindcss";\n:root {\n  --background: #ffffff;\n}\n@theme inline {\n  --color-background: var(--background);\n}\n')
+  writeFileSync(join(at, 'src/app.tsx'), 'export const App = () => <div><p className="bg-orange-500">a</p><p className="text-orange-500">b</p><p className="border-orange-500">c</p></div>\n')
+  execFileSync('git', ['init', '-q'], { cwd: at }); execFileSync('git', ['add', '-A'], { cwd: at }); execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one'], { cwd: at })
+  const plain = getRepo(at); initSystem(plain, { mode: 'blank' })
+  assert.equal(nothingNamed(plain, since), undefined, 'nothing was tried')
+  assert.throws(() => makeColorTokens(plain, { clean: true, names: [{ value: 'orange-500', name: 'brand' }], questions: [] }, 'Declar'))
+  assert.equal(nothingNamed(plain, since), 'I looked for colors in your code that need a name, but none can get a clear one. Nothing was changed.\n\n1 color does different jobs in different places, so it was left as it is.\n\nThere’s nothing you need to do.')
+  assert.equal(nothingNamed(plain, Date.now() + 1000), undefined, 'an earlier try says nothing about this one')
+})
+test('a color still written out somewhere is listed by file', () => {
+  writeFileSync(join(path, 'src/mark.ts'), 'export const mark = "#9BDF26"\n')
+  const { id } = draft(), o = now(id).origin as Extract<NonNullable<ReturnType<typeof now>['origin']>, { kind: 'color-roles' }>
+  assert.deepEqual(o.rest, [{ value: '#9BDF26', files: [{ path: 'src/mark.ts', places: 1 }] }])
+  decideProposal(repo, id, 'reject'); rmSync(join(path, 'src/mark.ts'))
+})
 test('a cleanup of colors alone is reported by Declar too, never one that moves a color', () => {
   const role = (value: string, classes: number, typed?: true) => ({ name: 'x', value, uses: '', classes, css: '#000000', ...(typed ? { typed } : {}) }), of = (origin: object) => reportOf(repo, { origin: { kind: 'color-roles', clean: true, questions: [], stay: [], ...origin } } as never)
   const has = of({ roles: [role('red-500', 14), role('blue-500', 3)] })!

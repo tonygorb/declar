@@ -7,7 +7,7 @@
 // A color used once or twice stays a class (Check lists it). A color whose uses disagree is a question for the person, and the
 // change can't be applied until every question is answered.
 import { readValue } from './css-tokens.ts'
-import type { LeftBy } from './left-colors.ts'
+import type { LeftBy, Rest } from './left-colors.ts'
 import { literalsIn } from './mess.ts'
 import { cssName, type Change, type Draft, type Token } from './system.ts'
 import type { CodeValue } from './standard.ts'
@@ -21,7 +21,7 @@ export type ColorRole = { name: string; value: string; uses: string; classes: nu
 export type ColorQuestion = { value: string; text: string; css?: string }
 export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRole[]; /** Classes that read a token of another shade, as the person asked: these places change on screen */ merged?: { value: string; into: string; classes: number; /** Both colors, before and after (none on a change drafted before 22 Dec) */ css?: string; intoCss?: string }[]; /** The stylesheet's blocks this change adds lines to */ blocks?: string[]; /** The Tailwind 3 config this change adds the names to */ config?: string; questions: ColorQuestion[]; stay: string[]; kept?: string[]
   /** D124 Clean up, colors only (23 Dec) */ clean?: true; /** Colors typed out elsewhere in the code, left as they are */ left?: number; /** Classes that still type out a color this change names, by file and line */ still?: { value: string; places: string[] }[]
-  /** Colors asked for that couldn't get a name, and why */ out?: { value: string; why: string }[]; /** How many do different jobs, left as they are */ jobs?: number; leftBy?: LeftBy
+  /** Colors asked for that couldn't get a name, and why */ out?: { value: string; why: string }[]; /** How many do different jobs, left as they are */ jobs?: number; leftBy?: LeftBy; /** Where a color it names is still written out */ rest?: Rest[]
   /** The other kinds of typed values a cleanup names. They join the change only once the app was built and opened with them */ values?: TypedValues
   /** An outside agent's draft (D119, sc-agent-draft): who, and the calls it made before proposing */ agent?: string; calls?: string[] }
 export type TypedKind = 'text' | 'leading' | 'space' | 'corner' | 'shadow' | 'line'
