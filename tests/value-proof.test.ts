@@ -42,6 +42,7 @@ const wrong: Record<string, Partial<Seen>> = {
   'another rule that changed': { rules: [root('--text-2xs: 11px; '), rule('.text-2xs { font-size: var(--text-2xs); }'), small, rule('.text-red { color: blue; }')] },
   'other rules that traded places': { rules: [root('--text-2xs: 11px; '), rule('.text-2xs { font-size: var(--text-2xs); }'), red, small] },
   'another variable that changed': { rules: [{ at: '@layer theme ', text: ':root, :host { --text-2xs: 11px; --text-sm: 1rem; }' }, rule('.text-2xs { font-size: var(--text-2xs); }'), small, red] },
+  'a rule that came with the name, on nothing this page shows': { rules: [root('--text-2xs: 11px; '), rule('.text-2xs { font-size: var(--text-2xs); }'), small, red, rule('.text-2xs:hover { line-height: 1; }')] },
   'a class that was dropped': { classes: ['html ', 'p text-2xs'] },
   'a class that was added': { classes: ['html ', 'p text-2xs text-red mt-1'] },
   'an element that is gone': { classes: ['html '] },

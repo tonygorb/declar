@@ -44,6 +44,9 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   // thing, which the styles below show; that it is there, inside the same @media and with the same value, is asked here
   const there = new Set(is.map(r => r.key))
   for (const rule of was) if (rule.named && !there.has(rule.key)) return 'rule gone or changed: ' + rule.key.slice(0, 300)
+  // Nothing may come with a name either, even where no element on this page shows it: a line height, a rule for hover
+  const known = new Set(was.map(r => r.key)), extra = is.find(r => r.named && !known.has(r.key))
+  if (extra) return 'rule added: ' + extra.key.slice(0, 300)
   let at = 0
   const rest = was.filter(r => !r.named)
   for (const rule of is) if (at < rest.length && rule.key === rest[at].key) at++
