@@ -60,7 +60,7 @@ export const unseenPlaces = (part: PartOrigin) => part.proof ? part.places.filte
 export function checkedRows(part: PartOrigin): { name: string; what: string; result?: string; /** Not a check that passed */ missed?: true; places?: string[] }[] {
   const proof = part.proof
   if (!proof) return []
-  const pages = proof.pages.length, seen = new Set(proof.seen).size, places = unseenPlaces(part), opened = 'the ' + plural(pages, 'page') + ' I opened'
+  const pages = proof.pages.length, seen = new Set(proof.seen).size, places = unseenPlaces(part), opened = 'the ' + plural(pages, 'page') + ' I compared'
   return [
     { name: 'Works the same', what: 'clicks, links, labels and conditions', result: proof.places + ' of ' + part.places.length },
     ...(proof.built ? [{ name: 'Your app builds', what: 'with its own build command', result: 'Yes' }]

@@ -357,7 +357,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     for (const s of pass) if (s && !pages.some(p => p.final === s.final)) pages.push(s)
     if (!pages.length) throw new Unproven('I couldn’t run your app')
     // What no one could see on a screen isn't proven, whatever the code says: each look has to show somewhere, before and after
-    const showed = (marks: Set<number>) => { for (const v of made.plan.variants) if (!made.places.some((p, i) => p.look === (v.name ?? '') && marks.has(i + 1))) throw new Unproven(made.plan.variants.length > 1 ? 'the ' + v.name + ' ones didn’t show on a page I could open' : 'none of them showed on a page I could open') }
+    const showed = (marks: Set<number>) => { for (const v of made.plan.variants) if (!made.places.some((p, i) => p.look === (v.name ?? '') && marks.has(i + 1))) throw new Unproven(made.plan.variants.length > 1 ? 'the ' + v.name + ' ones didn’t show on a page I could compare' : 'none of them showed on a page I could compare') }
     // The same pages tell which other groups can be seen at all, so the next one isn't built in vain
     const dressed = [...new Set(pages.flatMap(p => p.dressed))].map(d => { const [tag, ...cls] = d.split(/\s+/); return { tag, cls: new Set(cls) } })
     const shown = (g: { className: string; tag: string }) => { const cls = g.className.split(' ').filter(Boolean), host = /^[a-z][^.]*$/.test(g.tag); return !cls.length || dressed.some(d => (!host || d.tag === g.tag) && cls.every(c => d.cls.has(c))) }
@@ -467,7 +467,7 @@ export async function proveValues(repo: Repo, root: string, make: () => { files:
     if (!pages.length) throw new Unproven('I couldn’t run your app')
     // A page that draws nothing can't show a name: left out here, or each look at it would wait 20 seconds more
     const lit = pages.filter(p => !p.blank)
-    if (!lit.length) throw Object.assign(new Unproven('none of them showed on a page I could open'), { detail: 'Opened, and nothing came on: ' + pages.map(p => p.path).join(', ') })
+    if (!lit.length) throw Object.assign(new Unproven('none of them showed on a page I could compare'), { detail: 'Opened, and nothing came on: ' + pages.map(p => p.path).join(', ') })
     // The pages that show each name at least once, and up to six in all
     const becomes = namesOf(files, named, colors), drew = covering(lit, p => namesOn({ path: p.path, mode: p.mode, width: p.width, before: p.values!.classes, after: [], drawn: p.drawn }, becomes), [], reach)
     drew.push(...lit.filter(p => !drew.includes(p)).slice(0, Math.max(0, most - drew.length)))
@@ -509,7 +509,7 @@ export async function proveValues(repo: Repo, root: string, make: () => { files:
     if (!proof.pages.length) throw Object.assign(new Unproven('the pages change by themselves, so I couldn’t compare them'), { detail: [...moves].map(m => m.join(': ')).join('\n') })
     // A page where none of the new names shows was opened, not compared: empty before and after is not the same as unchanged
     const where = whereShown(jobs.flatMap((job, i) => { const a = one[i], b = three[i]; return a && b && proof.pages.includes(job.path) ? [{ path: job.path, mode: job.mode, width: job.size.width, before: a.values!.classes, after: b.values!.classes, drawn: b.drawn, ...(was?.[i] ? { original: was[i]!.values!.classes } : {}) }] : [] }), named, colors)
-    if (!where.pages.length) throw Object.assign(new Unproven('none of them showed on a page I could open'), { detail: 'Opened, with no new name in sight: ' + proof.pages.join(', ') })
+    if (!where.pages.length) throw Object.assign(new Unproven('none of them showed on a page I could compare'), { detail: 'Opened, with no new name in sight: ' + proof.pages.join(', ') })
     proof.pages = where.pages; proof.shown = [...where.shown, ...where.painted]; proof.unseen = where.unseen
     step('Compared them', true)
     if (JSON.stringify(make().files) !== JSON.stringify(files)) throw new Error('The files changed while Declar checked them. Try again.')

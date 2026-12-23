@@ -125,7 +125,7 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
       return { ...item, changes: made.changes, origin: { ...o, proof } }
     })
     const unseen = proof.places - proof.seen.length
-    return { text: intro + (intro ? '\n\n' : '') + 'Drafted it: one component, in a change for you to review. ' + (unseen ? unseen + ' of the ' + proof.places + ' places didn’t show on a page I could open, so I haven’t compared how ' + (unseen === 1 ? 'it looks' : 'they look') + '. ' : '') + 'Nothing changes until you apply it.' }
+    return { text: intro + (intro ? '\n\n' : '') + 'Drafted it: one component, in a change for you to review. ' + (unseen ? unseen + ' of the ' + proof.places + ' places didn’t show on a page I could compare, so I haven’t checked how ' + (unseen === 1 ? 'it looks' : 'they look') + '. ' : '') + 'Nothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) return { text: 'Stopped before the check was done. Nothing was changed.', next: check(id, 'Check it again') }
     dropProposal(repo, id)

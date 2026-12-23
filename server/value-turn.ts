@@ -103,7 +103,7 @@ export function unseenNames(o: ColorRoles, names: TypedName[], shown: string[]) 
   return [...o.roles.flatMap((r, i) => shown.includes(colors[i]) ? [] : [r.name]), ...names.filter(v => !seen(v)).map(v => v.name)]
 }
 /** sc-clean-change-unseen */
-const unseenLine = (n: number, all: number) => n ? '\n\n' + n + ' of the ' + all + ' names didn’t show on a page I could open, so I haven’t compared how ' + (n === 1 ? 'it looks.' : 'they look.') : ''
+const unseenLine = (n: number, all: number) => n ? '\n\n' + n + ' of the ' + all + ' names didn’t show on a page I could compare, so I haven’t checked how ' + (n === 1 ? 'it looks.' : 'they look.') : ''
 
 /** The names a change's classes really use */
 const inUse = (named: Named[], changes: Change[]) => { const words = new Set([...editsOf(changes).values()].flatMap(edits => edits.flatMap(e => e.after.split(/[\s"'`]+/).map(w => /^(?:.*:)?!?(.+?)!?$/.exec(w)?.[1] ?? '')))); return named.filter(n => words.has(n.to)) }
