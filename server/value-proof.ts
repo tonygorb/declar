@@ -72,6 +72,59 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   }
 }
 
+/** One look at a page before and after, and the elements that could be seen on it (drawnOn below), counted as readValues does */
+export type Look = { path: string; mode: string; width: number; before: string[]; after: string[]; drawn: number[] }
+/** Whether a class with these variants says anything at this look: hover: and the like never do, md: does on a wide page alone */
+const applies = (variants: string, look: Look) => variants.split(/:(?![^[]*\])/).filter(Boolean).every(v => v === 'dark' ? look.mode === 'Dark' : /^(?:sm|md|lg|xl)$/.test(v) ? look.width >= 1280 : /^max-(?:sm|md|lg|xl|2xl)$/.test(v) ? look.width < 640 : false)
+/** Where the new names could be seen. A page that draws nothing, a loader, an error or a sign-in screen looks the same whatever a name
+ *  does, so it was compared only if a renamed value shows on it. A name that was in the app already counts only where it is new */
+export function whereShown(looks: Look[], names: Named[]) {
+  const pages = new Set<string>(), shown = new Set<string>()
+  for (const look of looks) for (const at of look.drawn) {
+    const was = new Set((look.before[at] ?? '').split(/\s+/))
+    for (const cls of (look.after[at] ?? '').split(/\s+/)) {
+      const m = /^((?:.*:)?)(!?)(.+?)(!?)$/.exec(cls)
+      if (!m || was.has(cls) || !applies(m[1], look)) continue
+      const name = names.find(n => n.to === m[3] && was.has(m[1] + m[2] + n.from + m[4]))
+      if (name) { pages.add(look.path); shown.add(name.to) }
+    }
+  }
+  return { pages: [...pages], shown: [...shown], unseen: [...new Set(names.map(n => n.to))].filter(to => !shown.has(to)) }
+}
+/** The elements a person could see on the page, by their place in readValues's order, and the numbers in attr of those that carry it.
+ *  Not one that is hidden, off the page, or behind a cover over the whole screen, such as a loader. It runs in the browser too */
+export function drawnOn(attr: string): { drawn: number[]; marks: number[] } {
+  const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'TITLE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER'])
+  const drawn: number[] = [], marks = new Set<number>(), wide = innerWidth, high = innerHeight, page = Math.max(wide, document.documentElement.scrollWidth)
+  const clear = (color: string) => color === 'transparent' || /^rgba\(/.test(color) || /\/\s*[\d.]+%?\s*\)$/.test(color)
+  let cover: Element | null = document.elementFromPoint(wide / 2, high / 2)
+  for (; cover; cover = cover.parentElement) {
+    const style = getComputedStyle(cover), box = cover.getBoundingClientRect()
+    if (/^(?:fixed|absolute)$/.test(style.position) && box.left <= 0 && box.top <= 0 && box.right >= wide && box.bottom >= high && !clear(style.backgroundColor) && Number(style.opacity) === 1) break
+  }
+  const fixed = !!cover && getComputedStyle(cover).position === 'fixed'
+  const seen = (el: Element) => {
+    const box = el.getBoundingClientRect()
+    if (!box.width && !box.height || box.width <= 1 && box.height <= 1) return false
+    if (box.right + scrollX <= 0 || box.bottom + scrollY <= 0 || box.left >= page) return false
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false
+    if (!cover || cover.contains(el) || el.contains(cover)) return true
+    const x = box.left + box.width / 2, y = box.top + box.height / 2
+    if (x < 0 || y < 0 || x >= wide || y >= high) return !fixed
+    const top = document.elementFromPoint(x, y)
+    return !top || !cover.contains(top)
+  }
+  let at = 0
+  const walk = (el: Element) => {
+    if (skip.has(el.tagName.toUpperCase())) return
+    const i = at++
+    if (seen(el)) { drawn.push(i); if (attr && el.hasAttribute(attr)) marks.add(Number(el.getAttribute(attr))) }
+    for (const child of [...(el.shadowRoot?.children ?? []), ...el.children]) walk(child)
+  }
+  walk(document.documentElement)
+  return { drawn, marks: [...marks].sort((a, b) => a - b) }
+}
+
 /** Reads a page for valuesDiffer. It runs in the browser, so it uses nothing from this file */
 export function readValues(): Seen {
   const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'TITLE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER'])

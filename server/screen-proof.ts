@@ -15,7 +15,7 @@ import { box, canBox, fontDoor, type Box } from './box.ts'
 import { repoFiles } from './adopt.ts'
 import { keepParts, makePart, readParts, type MadePart } from './parts.ts'
 import { dataPath, gitSync } from './store.ts'
-import { readValues, valuesDiffer, type Named, type Seen } from './value-proof.ts'
+import { drawnOn, readValues, valuesDiffer, whereShown, type Named, type Seen } from './value-proof.ts'
 
 /** Why nothing was drafted, as the design words it (D146) */
 export class Unproven extends Error {}
@@ -125,7 +125,7 @@ const plainHook = (scripts: Record<string, string>, name: string) => !scripts['p
 /** Type errors by file and message: the lines move, and an app may have some already */
 const typeErrors = (output: string) => [...output.matchAll(/^(.+?)\(\d+,\d+\): error (TS\d+: .*)$/gm)].map(m => m[1] + ' ' + m[2]).sort()
 
-type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; image: string; title: string; /** Each element as the browser made it (server/value-proof.ts) */ values?: Seen; /** The tag and classes of everything that shows */ dressed: string[] }
+type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; /** The elements that could be seen (server/value-proof.ts) */ drawn: number[]; image: string; title: string; /** Each element as the browser made it (server/value-proof.ts) */ values?: Seen; /** The tag and classes of everything that shows */ dressed: string[] }
 const widths = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]
 const most = 6
 
@@ -176,7 +176,7 @@ export async function look(context: any, base: string, path: string, mode: strin
     for (let i = 0; i < 6; i++) { await page.waitForTimeout(500); const next = await shot(); if (next.equals(last)) break; last = next }
     writeFileSync(file, last)
     const read = await page.evaluate(({ attr, counted, values, lovable, drawn, longNumber }: { attr: string; counted: string; values: boolean; lovable: string[]; drawn: string[]; longNumber: string }) => {
-      const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), marks: number[] = [], dressed: string[] = []
+      const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), dressed: string[] = []
       const id = (value: string) => value.replace(new RegExp(counted, 'g'), 'ID')
       const form = (el: Element): string => {
         if (skip.has(el.tagName.toUpperCase())) return ''
@@ -185,7 +185,7 @@ export async function look(context: any, base: string, path: string, mode: strin
         const attrs = [...el.attributes].flatMap(a => {
           if (a.name === 'nonce' || lovable.includes(a.name) || values && a.name === 'class') return []
           if (el.namespaceURI === 'http://www.w3.org/2000/svg' && drawn.includes(a.name)) return [a.name + '=' + a.value.replace(new RegExp(longNumber, 'g'), n => String(Number(Number(n).toFixed(6))))]
-          if (a.name === attr) { const r = el.getBoundingClientRect(); if (r.width || r.height) marks.push(Number(a.value)); return ['place=' + a.value] }
+          if (a.name === attr) return ['place=' + a.value]
           // One style is spelled two ways: as the server wrote it, and as the browser does once React sets it. The browser's own
           // spelling of what it took keeps every value, custom property and order
           const style = a.name === 'style' && (el as Partial<HTMLElement>).style
@@ -199,11 +199,11 @@ export async function look(context: any, base: string, path: string, mode: strin
       for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) { const from = css.length; try { for (const rule of sheet.cssRules) { const inner = (rule as CSSGroupingRule).cssRules; if (inner && !(rule as CSSStyleRule).selectorText) { const at = rule.cssText.slice(0, rule.cssText.indexOf('{')); for (const r of inner) css.push(at + r.cssText) } else css.push(rule.cssText) } } catch { /* another site's sheet */ }
         // goober (TanStack's developer panel, toasts) adds a rule as each piece first draws, in no set order; one class each, so only which ones there are counts
         if ((sheet.ownerNode as Element | null)?.id === '_goober') css.push(...css.splice(from).sort()) }
-      return { dom: form(document.documentElement), css, marks: [...new Set(marks)].sort((a, b) => a - b), title: document.title, dressed: [...new Set(dressed)] }
+      return { dom: form(document.documentElement), css, title: document.title, dressed: [...new Set(dressed)] }
     }, { attr, counted: countedIds.source, values, lovable, drawn, longNumber: longNumber.source })
     const seen = values ? await page.evaluate(readValues) as Seen : undefined, plain = (text: string) => withoutPort(text, base)
-    const at = new URL(page.url())
-    return { ...(seen ? { values: { classes: seen.classes, rules: seen.rules.map(r => ({ at: r.at, text: plain(r.text) })), styles: seen.styles.map(style => plain(style).replace(/^(?:d|x|y|cx|cy): .*$/gm, shortNumber)) } } : {}), path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }
+    const at = new URL(page.url()), visible = await page.evaluate(drawnOn, attr) as { drawn: number[]; marks: number[] }
+    return { ...(seen ? { values: { classes: seen.classes, rules: seen.rules.map(r => ({ at: r.at, text: plain(r.text) })), styles: seen.styles.map(style => plain(style).replace(/^(?:d|x|y|cx|cy): .*$/gm, shortNumber)) } } : {}), path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read, ...visible, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }
   } catch { return undefined } finally { await page.close().catch(() => undefined) }
 }
 /** Every rule that was there still is, in the same order. More may have come: Tailwind reads the new file's words too */
@@ -435,7 +435,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
   })
 }
 
-export type ValueProof = { built?: true; typed?: true; /** The pages that look the same */ opened: number; pages: string[]; modes: string[]; /** New names an element on those pages has */ shown: string[] }
+export type ValueProof = { built?: true; typed?: true; /** The pages that look the same */ opened: number; pages: string[]; modes: string[]; /** New names that could be seen on those pages */ shown: string[]; /** and those that couldn't, so nothing on a screen says they are right */ unseen: string[] }
 /** The same for a change that gives typed values names: every page the app links to, up to six, has to hold the same markup, the same
  *  rules and the same computed styles once each name is read back as its value, and give the same picture. `make` drafts the change
  *  from the app's files, and is asked again at the end, since the person may have gone on working. colored: the files with the
@@ -444,7 +444,7 @@ export type ValueProof = { built?: true; typed?: true; /** The pages that look t
 export async function proveValues(repo: Repo, root: string, make: () => { files: Swap[]; colored?: Swap[]; named: Named[] }, signal: AbortSignal, step: Step = () => undefined): Promise<ValueProof> {
   const { files, colored, named } = make()
   return inCopy(repo, root, signal, step, async ({ modes, put, builds, start, open, all }) => {
-    const proof: ValueProof = { opened: 0, pages: [], modes, shown: [], ...await builds(files) }
+    const proof: ValueProof = { opened: 0, pages: [], modes, shown: [], unseen: [], ...await builds(files) }
     step('Built a copy of your app', true)
     step('Opening its pages')
     put(files, 'before')
@@ -470,7 +470,7 @@ export async function proveValues(repo: Repo, root: string, make: () => { files:
       const a = one[i], self = a ? differ(a, two[i], []) : 'did not open'
       // A page that changes by itself can't show whether this changed it
       if (!a || self) { moves.set(job.path, self!); continue }
-      const after = three[i] ?? (await all([job], '', true))[0], why = differ(a, after, named), first = was?.[i], color = was && !why ? first ? shows(first, after) : 'did not open' : undefined
+      const after = three[i] ??= (await all([job], '', true))[0], why = differ(a, after, named), first = was?.[i], color = was && !why ? first ? shows(first, after) : 'did not open' : undefined
       if (why) bad.push({ job, first: a, why }); else if (color && !first) moves.set(job.path, color); else if (color) bad.push({ job, first: first!, why: color, plain: true }); else good.add(job.path)
     }
     // Before it says no: the app as it was, started once more. A page that then differs from itself can't blame the change
@@ -490,8 +490,10 @@ export async function proveValues(repo: Repo, root: string, make: () => { files:
     }
     proof.pages = [...good].filter(path => !moves.has(path))
     if (!proof.pages.length) throw Object.assign(new Unproven('the pages change by themselves, so I couldn’t compare them'), { detail: [...moves].map(m => m.join(': ')).join('\n') })
-    const on = new Set(jobs.flatMap((job, i) => proof.pages.includes(job.path) ? three[i]?.values?.classes.flatMap(list => list.split(/\s+/)) ?? [] : []).map(cls => /^(?:.*:)?!?(.+?)!?$/.exec(cls)?.[1]))
-    proof.shown = named.filter(n => on.has(n.to)).map(n => n.to)
+    // A page where none of the new names shows was opened, not compared: empty before and after is not the same as unchanged
+    const where = whereShown(jobs.flatMap((job, i) => { const a = one[i], b = three[i]; return a && b && proof.pages.includes(job.path) ? [{ path: job.path, mode: job.mode, width: job.size.width, before: a.values!.classes, after: b.values!.classes, drawn: b.drawn }] : [] }), named)
+    if (!where.pages.length) throw Object.assign(new Unproven('none of them showed on a page I could open'), { detail: 'Opened, with no new name in sight: ' + proof.pages.join(', ') })
+    proof.pages = where.pages; proof.shown = where.shown; proof.unseen = where.unseen
     step('Compared them', true)
     if (JSON.stringify(make().files) !== JSON.stringify(files)) throw new Error('The files changed while Declar checked them. Try again.')
     return proof

@@ -80,7 +80,7 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
     if (JSON.stringify(item.changes) !== JSON.stringify(colors)) { revise(repo, id, { state: 'ask' }); return { text: editedLine('I'), next: again(id, 'Check again') } }
     // Written only onto the colors that were checked, asked again under the lock
     reviseProposal(repo, id, { title: item.title, rationale: item.rationale, changes: draft.changes }, { ...now, blocks: [...new Set([...(now.blocks ?? []), ...draft.blocks])], ...(draft.config && draft.changes.some(c => c.id === draft.config) ? { config: draft.config } : {}),
-      values: { ...values, names: draft.names, named: inUse(draft.named, draft.changes), left: draft.left, state: 'done', proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length } } }, colors)
+      values: { ...values, names: draft.names, named: inUse(draft.named, draft.changes), left: draft.left, state: 'done', proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length, ...(proof.unseen.length ? { unseen: proof.unseen } : {}) } } }, colors)
     return { text: (answer === 'review' ? intro + ' ' : '') + (proof.built ? 'I built a copy of your app and' : 'I opened a copy of your app and') + ' compared ' + count(proof.pages.length, 'page') + ' before and after. ' + (proof.pages.length === 1 ? 'It looks' : 'They look') + ' the same.\n\nNothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) { revise(repo, id, { state: 'ask' }); return { text: 'Stopped before the check was done. Nothing was changed.', next: again(id, 'Check again') } }
@@ -110,7 +110,7 @@ async function checkEdited(repo: Repo, id: string, signal: AbortSignal, step: (t
     if (JSON.stringify(item.changes) !== JSON.stringify(changes)) return { text: editedLine('I'), next: again(id, 'Check again') }
     const value = new Map(item.changes.flatMap(c => c.kind === 'token' && c.value ? [[c.id, cssValue(c.value as Token)] as const] : []))
     reviseProposal(repo, id, { title: item.title, rationale: item.rationale, changes: item.changes }, { ...now, values: { ...now.values, state: 'done', names: now.values.names.map(n => ({ ...n, value: n.id && value.get(n.id) || n.value })), named: make().named,
-      proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length } } }, changes)
+      proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length, ...(proof.unseen.length ? { unseen: proof.unseen } : {}) } } }, changes)
     return { text: (proof.built ? 'I built a copy of your app and' : 'I opened a copy of your app and') + ' compared ' + count(proof.pages.length, 'page') + ' before and after. ' + (proof.pages.length === 1 ? 'It looks' : 'They look') + ' the same.\n\nNothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) return { text: 'Stopped before the check was done. Nothing was changed.', next: again(id, 'Check again') }
