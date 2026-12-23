@@ -125,11 +125,25 @@ const plainHook = (scripts: Record<string, string>, name: string) => !scripts['p
 /** Type errors by file and message: the lines move, and an app may have some already */
 const typeErrors = (output: string) => [...output.matchAll(/^(.+?)\(\d+,\d+\): error (TS\d+: .*)$/gm)].map(m => m[1] + ' ' + m[2]).sort()
 
-type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; /** The elements that could be seen (server/value-proof.ts) */ drawn: number[]; image: string; title: string; /** Nothing came on the page in 20 seconds */ blank?: true; /** Each element as the browser made it (server/value-proof.ts) */ values?: Seen; /** The tag and classes of everything that shows */ dressed: string[] }
+type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; /** The elements that could be seen (server/value-proof.ts) */ drawn: number[]; image: string; title: string; /** Nothing came on the page in 20 seconds */ blank?: true; /** It never stood still */ restless?: true; /** Each element as the browser made it (server/value-proof.ts) */ values?: Seen; /** The tag and classes of everything that shows */ dressed: string[] }
 const widths = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]
 /** How many pages are compared when fewer would show it all, and how many at most: each one is looked at in both modes and sizes,
  *  three times */
 const most = 6, reach = 24
+
+/** Looks at each page; one looked at already, as the app still is, isn't looked at again */
+async function looks(jobs: Job[], had: Shot[], see: (jobs: Job[]) => Promise<(Shot | undefined)[]>) {
+  const held = jobs.map(job => had.find(s => s.path === job.path && s.mode === job.mode && s.width === job.size.width)), rest = await see(jobs.filter((_, i) => !held[i]))
+  return held.map(shot => shot ?? rest.shift())
+}
+/** Each page twice, as the app was. Two looks that differ get a third: a page caught while it was still starting, or on a busy Mac,
+ *  isn't one that changes by itself. Two that match are what the change is compared with */
+export async function twice(jobs: Job[], had: Shot[], see: (jobs: Job[]) => Promise<(Shot | undefined)[]>, same: (a: Shot, b: Shot) => boolean) {
+  const one = await looks(jobs, had, see), two = await see(jobs), odd = jobs.flatMap((_, i) => one[i] && two[i] && same(one[i], two[i]) ? [] : [i])
+  const third = odd.length ? await see(odd.map(i => jobs[i])) : []
+  for (const [n, i] of odd.entries()) { const c = third[n]; if (!c) continue; if (two[i] && same(two[i], c)) one[i] = c; else if (one[i] && same(one[i], c)) two[i] = c }
+  return [one, two] as const
+}
 
 /** Whether a page changes without the change: the app as it was is looked at up to four times, until one look differs from the first.
  *  Four that match mean the change is the reason, however much the page moves after it */
@@ -142,8 +156,13 @@ export async function movesAlone<T>(look: () => Promise<T | undefined>, differs:
 export const withoutPort = (text: string, base: string) => text.replace(new RegExp('https?://(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):' + new URL(base).port + '(?!\\d)', 'g'), 'http://app')
 
 /** Ids that only count up, so which one a page got says nothing about how it looks: Recharts's, ApexCharts's
- *  (SvgjsSvg1674, from SVG.js), and the ones React's useId writes, as its versions do: :r1: and :R1H2: up to 19.0, «r1» and «R1H2» in 19.1, _r_1_ and _R_1H2_ from 19.2. The number is base 32 */
-export const countedIds = /(?<![\da-zA-Z])(?::(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?):|«(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?)»|_(?:r_[\da-v]+|R_[\da-v]+(?:H[\da-v]+)?)_)(?![\da-zA-Z])|\brecharts\d+-|\bSvgjs[A-Z][A-Za-z]*\d+\b/g
+ *  (animationClipPath-recharts-area-6 too, and SvgjsSvg1674, from SVG.js), and the ones React's useId writes, as its versions do: :r1: and :R1H2: up to 19.0, «r1» and «R1H2» in 19.1, _r_1_ and _R_1H2_ from 19.2. The number is base 32 */
+export const countedIds = /(?<![\da-zA-Z])(?::(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?):|«(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?)»|_(?:r_[\da-v]+|R_[\da-v]+(?:H[\da-v]+)?)_)(?![\da-zA-Z])|\brecharts\d+-|\brecharts-(?:[a-z]+-)+\d+\b|\bSvgjs[A-Z][A-Za-z]*\d+\b/g
+/** Each of them as its place in the order they come in: the same page reads the same, and one that points to another id still shows */
+export function idsInOrder() {
+  const order = new Map<string, number>()
+  return (text: string) => text.replace(countedIds, id => { if (!order.has(id)) order.set(id, order.size + 1); return 'ID' + order.get(id) })
+}
 
 /** One page as it is: its markup in a form that two runs share, its rules, its picture */
 /** What Lovable's plugin (lovable-tagger) writes into the page while an app is developed: each element's own file and line. One added
@@ -174,17 +193,21 @@ export async function look(context: any, base: string, path: string, mode: strin
     if (broken) return undefined
     await page.waitForTimeout(300)
     const shot = () => page.screenshot({ type: 'png', fullPage: true, animations: 'disabled', caret: 'hide' }) as Promise<Buffer>
-    let last = await shot()
-    for (let i = 0; i < 6; i++) { await page.waitForTimeout(500); const next = await shot(); if (next.equals(last)) break; last = next }
+    // Read only once it stands still: the same picture and the same markup twice in a row. A chart that draws itself in moves both, and
+    // no setting stops it (Recharts on a public app, 23 Dec). One that never does is read as it is
+    const markup = () => page.evaluate(() => document.documentElement.outerHTML) as Promise<string>
+    let last = await shot(), text = await markup(), still = false
+    for (let i = 0; i < 8 && !still; i++) { await page.waitForTimeout(500); const next = await shot(), now = await markup(); still = next.equals(last) && now === text; last = next; text = now }
     writeFileSync(file, last)
     const read = await page.evaluate(({ attr, counted, values, lovable, drawn, longNumber }: { attr: string; counted: string; values: boolean; lovable: string[]; drawn: string[]; longNumber: string }) => {
-      const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), dressed: string[] = []
-      const id = (value: string) => value.replace(new RegExp(counted, 'g'), 'ID')
+      const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), dressed: string[] = [], order = new Map<string, number>()
+      // As idsInOrder, in the page
+      const id = (value: string) => value.replace(new RegExp(counted, 'g'), one => { if (!order.has(one)) order.set(one, order.size + 1); return 'ID' + order.get(one) })
       const form = (el: Element): string => {
         if (skip.has(el.tagName.toUpperCase())) return ''
         const box = el.getBoundingClientRect()
         if (box.width && box.height) dressed.push(el.tagName.toLowerCase() + ' ' + (el.getAttribute('class') ?? ''))
-        const attrs = [...el.attributes].flatMap(a => {
+        const attrs = [...el.attributes].sort((a, b) => a.name < b.name ? -1 : 1).flatMap(a => {
           if (a.name === 'nonce' || lovable.includes(a.name) || values && a.name === 'class') return []
           if (el.namespaceURI === 'http://www.w3.org/2000/svg' && drawn.includes(a.name)) return [a.name + '=' + a.value.replace(new RegExp(longNumber, 'g'), n => String(Number(Number(n).toFixed(6))))]
           if (a.name === attr) return ['place=' + a.value]
@@ -203,9 +226,9 @@ export async function look(context: any, base: string, path: string, mode: strin
         if ((sheet.ownerNode as Element | null)?.id === '_goober') css.push(...css.splice(from).sort()) }
       return { dom: form(document.documentElement), css, title: document.title, dressed: [...new Set(dressed)] }
     }, { attr, counted: countedIds.source, values, lovable, drawn, longNumber: longNumber.source })
-    const seen = values ? await page.evaluate(readValues) as Seen : undefined, plain = (text: string) => withoutPort(text, base)
+    const seen = values ? await page.evaluate(readValues) as Seen : undefined, plain = (text: string) => withoutPort(text, base), ids = idsInOrder()
     const at = new URL(page.url()), visible = await page.evaluate(drawnOn, attr) as { drawn: number[]; marks: number[] }
-    return { ...(seen ? { values: { classes: seen.classes, rules: seen.rules.map(r => ({ at: r.at, text: plain(r.text) })), styles: seen.styles.map(style => plain(style).replace(/^(?:d|x|y|cx|cy): .*$/gm, shortNumber)) } } : {}), path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...(drew ? {} : { blank: true as const }), ...read, ...visible, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }
+    return { ...(seen ? { values: { classes: seen.classes, rules: seen.rules.map(r => ({ at: r.at, text: plain(r.text) })), styles: seen.styles.map(style => ids(plain(style)).replace(/^(?:d|x|y|cx|cy): .*$/gm, shortNumber)) } } : {}), path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...(drew ? {} : { blank: true as const }), ...(still ? {} : { restless: true as const }), ...read, ...visible, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }
   } catch { return undefined } finally { await page.close().catch(() => undefined) }
 }
 /** Every rule that was there still is, in the same order. More may have come: Tailwind reads the new file's words too */
@@ -371,11 +394,15 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     const jobs: Job[] = [], one: (Shot | undefined)[] = [], two: (Shot | undefined)[] = [], chosen: Shot[] = []
     while (chosen.length < reach) {
       const still = chosen.filter(p => jobs.every((job, i) => job.path !== p.path || one[i] && two[i] && same(one[i], two[i]))), rest = pages.filter(p => !chosen.includes(p))
-      const more = covering(rest, p => p.marks, still.flatMap(p => p.marks), reach - chosen.length)
-      if (!chosen.length) more.push(...rest.filter(p => !more.includes(p)).slice(0, Math.max(0, most - more.length)))
+      const shown = still.flatMap(p => p.marks), room = reach - chosen.length, calm = rest.filter(p => !p.restless)
+      // One that never stood still can hardly be compared, so it is only for a place that shows nowhere else
+      const more = covering(calm, p => p.marks, shown, room)
+      if (!chosen.length) more.push(...calm.filter(p => !more.includes(p)).slice(0, Math.max(0, most - more.length)))
+      if (!more.length) more.push(...covering(rest, p => p.marks, shown, room))
       if (!more.length) break
       const fresh = more.flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
-      chosen.push(...more); jobs.push(...fresh); one.push(...await all(fresh, was)); two.push(...await all(fresh, was))
+      const [a, b] = await twice(fresh, more, job => all(job, was), same)
+      chosen.push(...more); jobs.push(...fresh); one.push(...a); two.push(...b)
     }
     // Each look's picture, from a page that shows it
     const pictures = async (attr: string, side: 'before' | 'after') => {
@@ -466,7 +493,7 @@ export async function proveValues(repo: Repo, root: string, make: () => { files:
     for (const s of await all(paths.map(path => ({ path, mode: 'Light', size: widths[0] })), '', true)) if (s && !pages.some(p => p.final === s.final)) pages.push(s)
     if (!pages.length) throw new Unproven('I couldn’t run your app')
     // A page that draws nothing can't show a name: left out here, or each look at it would wait 20 seconds more
-    const lit = pages.filter(p => !p.blank)
+    const lit = pages.filter(p => !p.blank).sort((a, b) => Number(!!a.restless) - Number(!!b.restless))
     if (!lit.length) throw Object.assign(new Unproven('none of them showed on a page I could compare'), { detail: 'Opened, and nothing came on: ' + pages.map(p => p.path).join(', ') })
     // The pages that show each name at least once, and up to six in all
     const becomes = namesOf(files, named, colors), drew = covering(lit, p => namesOn({ path: p.path, mode: p.mode, width: p.width, before: p.values!.classes, after: [], drawn: p.drawn }, becomes), [], reach)
@@ -475,9 +502,9 @@ export async function proveValues(repo: Repo, root: string, make: () => { files:
     proof.opened = Math.min(drew.length + pages.length - lit.length, Math.max(most, drew.length))
     const shows = (a: Shot, b: Shot | undefined) => !b ? 'did not open' : a.final !== b.final || a.dom !== b.dom ? differs(a, { ...b, css: a.css }) : sameImage(a.image, b.image) ? undefined : differs({ ...a, css: [] }, { ...b, css: [] })
     const differ = (a: Shot, b: Shot | undefined, names: Named[]) => !b || a.final !== b.final || a.dom !== b.dom ? shows(a, b) : valuesDiffer(a.values!, b.values!, names) ?? shows(a, b)
-    const was = colored ? await all(jobs, '', true) : undefined
+    const read = (some: Job[]) => all(some, '', true), was = colored ? await looks(jobs, pages, read) : undefined
     if (colored) { put(files, 'before'); put(colored, 'after'); await start() }
-    const one = await all(jobs, '', true), two = await all(jobs, '', true)
+    const [one, two] = await twice(jobs, colored ? [] : pages, read, (a, b) => !differ(a, b, []))
     step('Opened ' + proof.opened + (proof.opened === 1 ? ' page' : ' pages'), true)
     step('Comparing them')
     put(files, 'after')
