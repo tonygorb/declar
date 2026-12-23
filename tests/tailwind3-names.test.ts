@@ -5,12 +5,16 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-tailwind3-names-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
+// The scripted agent answers, never a real one
+process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
 const store = await import('../server/store.ts')
 const { codeSystem } = await import('../server/adopt.ts')
+const { compose } = await import('../server/composer.ts')
 const { systemTool } = await import('../server/tools.ts')
 const { namesBlocked, writesByHand } = await import('../server/standard.ts')
 const { configBlocked } = await import('../server/tailwind-colors.ts')
@@ -127,6 +131,20 @@ test('a config Declar can’t edit safely is refused with the reason, and nothin
   refuses('prefix-code', plain.replace('  plugins', '  prefix: process.env.PREFIX,\n  plugins'), /because it puts a prefix on every class/)
   refuses('own', plain.replace('extend: {}', "textColor: { ink: '#111111' },\n    extend: {}"), /because it has a separate list of text colors \(textColor\), so/)
   refuses('none', {}, /has no Tailwind config file/)
+})
+test('asked for corners, the same reasons are about names, not colors, with no color-only ending; asked for colors they stay as they were', async () => {
+  const own3 = plain.replace('extend: {}', "textColor: { ink: '#111111' },\n    extend: {}"), prefix = plain.replace('  plugins', "  prefix: 'tw-',\n  plugins")
+  const theme = 'node_modules/tailwindcss/theme.css', ask = async (name: string, config: string, text: string) => {
+    const { repo, same } = app(name, config, start, page, { [theme]: '@theme default {\n  --color-red-500: #f00;\n}\n' })
+    await compose(repo, { provider: 'claude', text }, () => undefined, AbortSignal.timeout(60000)); same()
+    return store.threads(repo)[0].messages.at(-1)!
+  }
+  const corners = await ask('ask-own', own3, 'Clean up my corners.'), colors = await ask('ask-own-colors', own3, 'Clean up my colors.'), tw = await ask('ask-prefix', prefix, 'Clean up my corners.')
+  assert.equal(corners.text.split('\n\n')[0], 'Declar can’t add names to tailwind.config.js, because it has a separate list of text colors (textColor). Nothing was changed.')
+  assert.deepEqual(corners.next?.map(n => n.label), ['Copy request', 'Check again']); assert.equal(corners.next![1].action, 'again:Clean up my corners.')
+  assert.equal(colors.text.split('\n\n')[0], 'Declar can’t add color names to tailwind.config.js, because it has a separate list of text colors (textColor), so some classes couldn’t use the new names. Nothing was changed.')
+  assert.equal(colors.next![1].action, 'again:Clean up my colors.')
+  assert.equal(tw.text, 'Declar can’t safely add names to tailwind.config.js, because it puts a prefix on every class. Nothing was changed.\n\nThere’s no safe quick fix for this one, so your code stays as it is.')
 })
 test('a name the config already says, for a color or anything else, is taken', () => {
   for (const [name, extend] of [['text', "textColor: { brand: { 500: '#111111' } }"], ['back', "backgroundColor: { brand: '#111111' }"], ['size', "fontSize: { brand: '20px' }"], ['image', "backgroundImage: { 'brand': 'none' }"], ['group', "colors: { brand: { 500: '#111111' } }"]]) {
