@@ -11,11 +11,11 @@ import { DiffCode } from './code-block.tsx'
 import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { plural } from './model.ts'
-import { checkedRows, kindTiles, linesLine, looksOf, partAsks, partExplains, partFiles, partLine, partOf, partQuestion, placesLine, shortNames, undoneLine, type PartAnswer } from './part-words.ts'
+import { checkedRows, kindTiles, linesLine, looksOf, partAnswers, partAsks, partExplains, partFiles, partLine, partOf, partQuestion, partUnchecked, placesLine, shortNames, undoneLine, type PartAnswer } from './part-words.ts'
 import { cx, toast, useCompact } from './shell.tsx'
 
-/** What a part's page and its turn ask of the app: the answer to its question, and Undo right after Apply */
-export type PartActions = { answer: (id: string, answer: PartAnswer) => Promise<void>; undo: (id: string) => Promise<void>; /** The change whose answer is on its way */ busy?: string }
+/** What a part's page and its turn ask of the app: the answer, sent as the person's message, and Undo right after Apply */
+export type PartActions = { answer: (id: string, answer: PartAnswer, label?: string) => void; undo: (id: string) => Promise<void>; /** Declar is answering: one thing at a time */ busy: boolean }
 
 const picture = (repo: string, file: string) => '/api/workspace/' + repo + '/capture?file=' + encodeURIComponent(file)
 
@@ -40,8 +40,9 @@ function PlaceRows({ part }: { part: PartOrigin }) {
   const files = partFiles(part.places), names = shortNames(files.map(f => f.file))
   return <div className="pfl">{files.map(f => <div className="pfw" key={f.file}><div className="pf"><span className="pi"><Icon name="file-code" size={14} /></span><b title={f.file}>{names.get(f.file)}</b><small>{linesLine(f.lines)}</small></div></div>)}</div>
 }
-const CheckedRows = ({ part }: { part: PartOrigin }) => <div className="pfl">{checkedRows(part).map(row => <div className="pfw" key={row.name}><div className="pf"><span className="pi"><Icon name={row.result ? 'check' : 'eye-slash'} size={14} /></span><b>{row.name}</b><small>{row.what}</small>
-  {row.result && <span className="n">{row.result}</span>}</div></div>)}</div>
+const CheckedRows = ({ part }: { part: PartOrigin }) => <div className="pfl">{checkedRows(part).map(row => <div className="pfw" key={row.name}><div className="pf"><span className="pi"><Icon name={row.missed ? 'eye-slash' : 'check'} size={14} /></span><b>{row.name}</b><small>{row.what}</small>
+  {row.result && <span className="n">{row.result}</span>}</div>
+  {!!row.places?.length && <ul className="prt-un">{row.places.map(place => <li key={place}>{place}</li>)}</ul>}</div>)}</div>
 
 type Around = Awaited<ReturnType<typeof changesApi.context>>
 /** The files it changes, the new one first; each opens to its lines, with the line above and below as the file reads */
@@ -62,17 +63,10 @@ function FileRows({ workspace, proposal, part, undone }: { workspace: Workspace;
   })}</div>
 }
 
-// ---------- The two answers, on the page and in the conversation
-function useAnswer(actions: PartActions, id: string) {
-  const [error, setError] = useState('')
-  return { error, busy: actions.busy === id, answer: (answer: PartAnswer) => { setError(''); actions.answer(id, answer).catch(e => setError((e as Error).message)) } }
-}
-
 // ---------- The page
 function PartPage({ actions, ...page }: { actions: PartActions } & Omit<ComponentProps<typeof ChangePage>, 'own'>) {
   const { workspace, proposal } = page, part = partOf(proposal)!, repo = workspace.repo.id
-  const { error, busy, answer } = useAnswer(actions, proposal.id)
-  const asks = partAsks(proposal), applied = proposal.status === 'applied', undone = !!revertedBy(workspace.proposals, proposal)
+  const asks = partAsks(proposal), unchecked = partUnchecked(proposal), applied = proposal.status === 'applied', undone = !!revertedBy(workspace.proposals, proposal)
   // Applied from this page: how many places, and Undo in one step, while the message shows
   const was = useRef({ id: proposal.id, status: proposal.status })
   useEffect(() => {
@@ -84,36 +78,33 @@ function PartPage({ actions, ...page }: { actions: PartActions } & Omit<Componen
   const why = (text: string) => <div className="blk"><div className="why">{text}</div></div>
   const where = <div className="blk"><h2 className="s">Where they are<small>{placesLine(part)}</small></h2><PlaceRows part={part} /></div>
   const body = <div className={cx('prt', asks && 'asks')}>
-    {error && <p className="d-err" role="alert">{error}</p>}
     {part.question ? <>
       <div className="blk"><h2 className="s">{partQuestion}</h2>
         <Stage halves={kindTiles(part).map(kind => ({ title: kind.what, sub: plural(kind.places, 'place'), foot: kind.does, shows: kind.picture ? <img src={picture(repo, kind.picture.before)} alt={kind.what} /> : <Words>{kind.says}</Words> }))} /></div>
       {why(partExplains)}{where}</>
-    : !part.proof ? <>{proposal.rationale && why(proposal.rationale)}{where}</> : <>
-      <NowAfter repo={repo} part={part} applied={applied} undone={undone} />
+    : <>
+      {unchecked && <div className="blk"><h2 className="s">Not checked in your app yet</h2></div>}
+      {part.proof && <NowAfter repo={repo} part={part} applied={applied} undone={undone} />}
       {why(undone ? undoneLine(files, !!proposal.published) : partLine(part, applied))}
-      {!undone && <div className="blk"><h2 className="s">What was checked</h2><CheckedRows part={part} /></div>}
+      {!undone && part.proof && <div className="blk"><h2 className="s">What was checked</h2><CheckedRows part={part} /></div>}
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{plural(files, 'file')}</small></h2><FileRows key={proposal.id} workspace={workspace} proposal={proposal} part={part} undone={undone} /></div></>}
   </div>
   return <ChangePage {...page} own={{ body,
     before: proposal.status === 'pending' && !asks ? placesLine(part) : undefined,
     after: asks ? '1 question' : applied && !proposal.published ? 'not published yet' : undefined,
-    acts: asks ? <><button className="d-btn" disabled={busy} onClick={() => answer('same')}>Same thing</button><button className="d-btn primary" disabled={busy} onClick={() => answer('separate')}>Keep separate</button></>
+    acts: asks ? <><button className="d-btn" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'same')}>{partAnswers.same}</button><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'separate')}>{partAnswers.separate}</button></>
       : undone && !proposal.published ? null : undefined,
-    off: proposal.status === 'pending' && !part.proof }} />
+    noApply: unchecked }} />
 }
 
 /** One change's page: a component cleanup's has its own body, every other is the change page as it is */
 export const PartOrChange = ({ parts, ...page }: { parts: PartActions } & Omit<ComponentProps<typeof ChangePage>, 'own'>) => partOf(page.proposal) ? <PartPage actions={parts} {...page} /> : <ChangePage {...page} />
 
 // ---------- In the conversation: the question's two answers, or the change's card
-/** The open question's answers under Declar's latest turn; `still`: it was asked before that turn (D108) */
-export function PartAsk({ proposal, actions, said, still }: { proposal: Proposal; actions: PartActions; /** The turn's own words, which may ask it already */ said: string; still?: boolean }) {
-  const { error, busy, answer } = useAnswer(actions, proposal.id)
-  return <>{!said.includes(partQuestion) && <div className="d-ans"><p className="q">{still ? 'Still open: ' : ''}{partQuestion}</p></div>}
-    <div className="d-next"><button className="d-btn primary" disabled={busy} onClick={() => answer('separate')}>Keep separate</button><button className="d-btn on-window" disabled={busy} onClick={() => answer('same')}>Same thing</button></div>
-    {error && <p className="d-err" role="alert">{error}</p>}</>
-}
+/** The open question, asked again under Declar's latest turn when that turn's own next steps don't hold its answers (D108) */
+export const PartAsk = ({ proposal, actions, still }: { proposal: Proposal; actions: PartActions; /** It was asked before this turn */ still?: boolean }) => <>
+  <div className="d-ans"><p className="q">{still ? 'Still open: ' : ''}{partQuestion}</p></div>
+  <div className="d-next"><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'separate')}>{partAnswers.separate}</button><button className="d-btn on-window" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'same')}>{partAnswers.same}</button></div></>
 export function PartCard(props: ComponentProps<typeof ChangeCard>) {
   const { workspace, proposal, onReview, onReject, note } = props, part = partOf(proposal)!
   const compact = useCompact()

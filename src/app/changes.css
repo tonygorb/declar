@@ -84,13 +84,14 @@ a.li { color: inherit; text-decoration: none; }
 @media (max-width: 599px) { .rev { flex-direction: column; align-items: flex-start; } }
 /* Component cleanup (sc-clean-group-*): the change page's own pieces. The stage under the question's title keeps the title's own
    space; a kind on its own in the last row is the row's full width; several looks stand together in their half */
-.prt > .d-err { margin: 0 0 var(--space-4); }
 .prt .blk > .cmp { margin-bottom: 0; }
 .prt-stage > .cc:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .prt-stage .cv2 { height: auto; min-height: 140px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); }
 .prt-stage .cv2 img { display: block; max-width: 100%; height: auto; }
 .prt-stage .prt-says { font: var(--type-body); text-align: center; overflow-wrap: anywhere; }
 .prt .pf .n { flex: none; font: var(--type-label); color: var(--ink-3); }
+/* The places that never showed, named under the row that counts them, in line with its words */
+.prt-un { margin: 0; padding: 0 var(--space-3-5) var(--space-3) 34px; list-style: none; display: grid; gap: var(--space-0-5); font: var(--type-label); color: var(--ink-3); overflow-wrap: anywhere; }
 .prt .pf small { white-space: normal; }
 .prt .pf { height: auto; min-height: 40px; }
 .phone .d-ph ~ .body:has(> .prt) { padding-top: var(--space-6); }

@@ -18,7 +18,7 @@ import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, writesNote, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
-import { partOf, placesLine, type PartAnswer } from './part-words.ts'
+import { partOf, placesLine } from './part-words.ts'
 import { href } from './route.ts'
 import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
 import { ModePick, copy } from './areas-parts.tsx'
@@ -35,8 +35,7 @@ export const changesApi = {
   /** D132: Save as a rule, Not now, and the saved card's Undo */
   rule: (repo: string, action: 'save' | 'dismiss' | 'undo', thread: string, index: number) => request<Workspace>(scope(repo) + '/rule-' + action, { thread, index }),
   undoRevision: (repo: string, id: string) => request<Workspace>(scope(repo) + '/undo-revision', { id }),
-  /** The component cleanup (D146): Same thing or Keep separate, and Undo right after Apply */
-  partAnswer: (repo: string, id: string, answer: PartAnswer) => request<Workspace>(scope(repo) + '/part-answer', { id, answer }),
+  /** The component cleanup (D146): Undo right after Apply, the files back at once */
   partUndo: (repo: string, id: string) => request<Workspace>(scope(repo) + '/part-undo', { id }),
   revert: (repo: string, id: string) => request<Proposal>(scope(repo) + '/revert', { id }),
   context: (repo: string, id: string) => request<Context[][]>(scope(repo) + '/code-context', { id }),
@@ -378,7 +377,7 @@ function RevisedLine({ proposal, repo, onUndone }: { proposal: Proposal; repo: s
     <button className="d-btn quiet" disabled={busy} onClick={() => { setBusy(true); void changesApi.undoRevision(repo, proposal.id).then(next => onUndone?.(next)).finally(() => setBusy(false)) }}><Icon name="arrow-counter-clockwise" size={14} />Undo revision</button></div>
 }
 /** What a kind of change draws in its own way on the change page: a component cleanup's (parts.tsx) */
-export type OwnPage = { body: ReactNode; /** In the status line, before who and when */ before?: string; /** and after */ after?: string; /** In place of Reject and Apply, or none */ acts?: ReactNode; off?: boolean }
+export type OwnPage = { body: ReactNode; /** In the status line, before who and when */ before?: string; /** and after */ after?: string; /** In place of Reject and Apply, or none */ acts?: ReactNode; /** It can't be applied yet, so Apply isn't there */ noApply?: boolean }
 export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, onReady, checks, you, fromCheck, own }: {
   own?: OwnPage
   /** A fix for a Check finding (sc-check-readable-change): the line names what it changes, "1 token · by Declar" */ fromCheck?: boolean
@@ -406,7 +405,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const asks = proposal.origin?.kind === 'color-roles' && proposal.status === 'pending' ? proposal.origin.questions.length : 0
   // D126 K2: a second system waits for a pick (sc-d126-k2-second-start: Apply off, "choose one before you can apply")
   const second = proposal.status === 'pending' && proposal.origin?.kind === 'references' ? proposal.origin.second : undefined
-  const off = stale || asks > 0 || (!!second && !second.pick) || !!own?.off
+  const off = stale || asks > 0 || (!!second && !second.pick)
   const [copied, setCopied] = useState(false)
   const [more, setMore] = useState(false)
   const pr = applied && proposal.published?.state === 'open' && proposal.published.url ? proposal.published : undefined
@@ -415,7 +414,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const linkActs = pr ? <><button className="d-btn" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy link'}</button>
     <a className="d-btn" href={pr.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a></> : null
   const readyAct = pr?.draft && onReady && !undone ? <button className="d-btn primary" disabled={busy} onClick={() => run(() => onReady(pr.number))}><Icon name="git-pull-request" size={14} />Ready for review</button> : null
-  const acts = own?.acts !== undefined ? own.acts : proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button></>
+  const acts = own?.acts !== undefined ? own.acts : proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button>{!own?.noApply && <button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button>}</>
     // D129: an open pull request, draft or ready: Revert, Copy link, Open on GitHub, and Ready for review while it is a draft
     // (sc-change-published-draft, -ready; test round 6, R6-39: Ready for review lived only in the conversation)
     : open ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}{linkActs}{readyAct}</>

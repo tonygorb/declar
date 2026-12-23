@@ -14,6 +14,7 @@ import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import './library.css'
 import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { areaOf, counts, keptText, plural, writesNote, type Kept } from './model.ts'
+import { partStep } from './part-words.ts'
 import type { Area } from './route.ts'
 import { Overview } from './pages.tsx'
 import { AppliedBar, ChangeBar, Dialog, cx, useCompact, useEdgeCut } from './shell.tsx'
@@ -145,7 +146,7 @@ export function turnExtras({ workspace, onAnswer, onNext, publish }: {
     return <>
       {question && <QuestionCard workspace={workspace} question={question} onAnswer={onAnswer} asked={message.asked} />}
       {message.still && <QuestionCard workspace={workspace} question={message.still} onAnswer={onAnswer} still />}
-      {!!next?.length && <div className="d-next">{next.map(item => <button key={item.action} className={cx('d-btn', item.action === lead ? 'primary' : 'on-window')} onClick={() => onNext(item.action, message)}><Icon name={item.icon} size={14} />{item.label}</button>)}</div>}
+      {!!next?.length && <div className="d-next">{next.map(item => <button key={item.action} className={cx('d-btn', item.action === lead ? 'primary' : 'on-window')} onClick={() => onNext(item.action, message)}>{!partStep(item.action) && <Icon name={item.icon} size={14} />}{item.label}</button>)}</div>}
     </>
   }
 }

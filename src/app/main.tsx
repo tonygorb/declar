@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
 import { declarSystem } from '../../shared/declar-system.ts'
-import { blankTurn, defaultProfile, providerNames, providers, type Boot, type ChatMessage, type Connections, type MarkName, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
+import { blankTurn, defaultProfile, providerNames, providers, type Boot, type ChatMessage, type Connections, type MarkName, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type TurnNext, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
@@ -21,7 +21,7 @@ import { readableAsk } from '../../shared/check.ts'
 import { addWhatFits, readImage, type Attached } from './composer-parts.tsx'
 import { allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
 import { PartOrChange, type PartActions } from './parts.tsx'
-import { partAsks } from './part-words.ts'
+import { partAnswers, partAsks, partOf, partStep, type PartAnswer } from './part-words.ts'
 import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
 import { FirstRun, Welcome, type Brought } from './firstrun.tsx'
@@ -583,12 +583,21 @@ function App() {
   // A Reject that leaves no system (an import, or the first change of a new project) asks nothing: there's no agent to tell yet
   const askWhy = (id: string, next?: Workspace) => { if (!next?.initialized) return; conversation.askReason(id); setPhoneTab('conv'); if (folded) setConvOpen(true); setFocus(f => f + 1) }
   const rejectInChat = async (id: string) => { if (!workspace) return; const next = await api.decision(workspace.repo.id, id, 'reject'); setWorkspace(next); askWhy(id, next) }
-  // A component cleanup (D146): Same thing or Keep separate, from the page or the conversation, and Undo right after Apply
-  const [answering, setAnswering] = useState<string>()
-  const partDone = (next: Workspace) => { setWorkspace(next); void loadProjects(); void conversation.reload() }
-  const parts: PartActions = { busy: answering,
-    answer: async (id, answer) => { if (!workspace) return; setAnswering(id); try { partDone(await changesApi.partAnswer(workspace.repo.id, id, answer)) } finally { setAnswering(undefined) } },
-    undo: async id => { if (workspace) partDone(await changesApi.partUndo(workspace.repo.id, id)) } }
+  // A component cleanup (D146): the answer goes as the person's message into the conversation its change is in, from the page or a
+  // next step; and Undo right after Apply
+  const parts: PartActions = { busy: conversation.busy,
+    answer: (id, answer, label) => void answerPart(id, answer, label),
+    undo: async id => { if (!workspace) return; setWorkspace(await changesApi.partUndo(workspace.repo.id, id)); void loadProjects(); void conversation.reload() } }
+  const answerPart = async (id: string, answer: PartAnswer, label = partAnswers[answer]) => {
+    if (!workspace || conversation.busy) return
+    const repo = workspace.repo.id, from = partOf(workspace.proposals.find(item => item.id === id))?.thread, talk = conversation.list.find(item => item.id === from)
+    if (talk && talk.id !== conversation.thread?.id) conversation.show(talk)
+    setPhoneTab('conv'); if (folded) setConvOpen(true)
+    await conversation.send(label, [], undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { id, answer, ...(talk ? { thread: talk.id } : {}) })
+    // Kept separate, or left as it was after its check: the change is gone, so its page gives way to Changes
+    const next = await api.workspace(repo).catch(() => undefined), now = parse(location.hash)
+    if (next && !next.proposals.some(item => item.id === id) && now.page === 'project' && now.id === repo && now.entry === id) { setWorkspace(next); go({ page: 'project', id: repo, area: 'changes' }) }
+  }
   const undo = async (id: string) => { if (!workspace) return; setWorkspace(await changesApi.undo(workspace.repo.id, id)); void loadProjects() }
 
   canPublish.current = false
@@ -704,7 +713,8 @@ function App() {
       }
       // The pending change a turn drafted or revised, if it is still pending
       const revisedBy = (message?: { proposals?: string[] }) => message?.proposals?.map(id => workspace.proposals.find(item => item.id === id)).find(item => item?.status === 'pending')
-      const nextStep = (action: string, message?: { proposals?: string[] }) => {
+      const nextStep = (action: string, message?: { proposals?: string[]; next?: TurnNext[] }) => {
+        const part = partStep(action)
         if (action === 'duplicate' && lib) { setDuplicating(lib); setOverlay('duplicate') }
         // A blank system's first turn (D056): describe it, start from references, or connect the app that will use it
         else if (action === 'describe') setFocus(f => f + 1)
@@ -712,6 +722,7 @@ function App() {
         else if (action === 'connect-app') void ready().then(() => setOverlay('connect-app'))
         // A new conversation's next steps (D086): review a pending change, fix a finding, or run Check
         else if (action.startsWith('review:')) review(action.slice(7))
+        else if (part) void answerPart(part.id, part.answer, message?.next?.find(step => step.action === action)?.label)
         // Review Overview, Dark (sc-review-changed): the screen that changed, on Screens
         // Try again on a redo that couldn't run (sc-review-rejected): the same note, sent again
         else if (action.startsWith('redo:')) { const note = imports.review?.notes[action.slice(5)]?.note; if (note) redo(action.slice(5), note) }

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { PartOrigin, PartProof } from '../shared/part-change.ts'
 import type { Proposal } from '../shared/system.ts'
-import { checkedRows, kindTiles, linesLine, partAsks, partFiles, partLine, placesLine, shortNames, undoneLine } from '../src/app/part-words.ts'
+import { checkedRows, kindTiles, linesLine, partAsks, partFiles, partLine, partStep, partUnchecked, placesLine, shortNames, undoneLine, unseenPlaces } from '../src/app/part-words.ts'
 
 // D146 (sc-clean-group-ask, -change, -applied, -undone): the words and counts of a component cleanup's page
 const place = (file: string, line: number, more: Partial<PartOrigin['places'][number]> = {}) => ({ file, line, look: '', says: 'Try again', does: '', ...more })
@@ -28,16 +28,29 @@ test('the sentence: one component, its looks when it has more than one, and past
   assert.equal(undoneLine(1, true), 'Your file is back as it was.')
 })
 
-test('what was checked, as drawn', () => {
-  assert.deepEqual(said(part({ proof: proof() })), ['Works the same · clicks, links, labels and conditions · 6 of 6', 'Your app builds · with its own build command · Yes',
-    'Looks the same · the 3 pages, in Light and Dark · 3 of 3', 'Not checked · hover, and other browsers'])
+const works = 'Works the same · clicks, links, labels and conditions · 6 of 6', builds = 'Your app builds · with its own build command · Yes'
+test('what was checked: how it looks counts the places that showed, never the pages', () => {
+  assert.deepEqual(said(part({ proof: proof() })), [works, builds, 'Looks the same · the places that showed on the 3 pages I opened, in Light and Dark · 6 of 6', 'Not checked · hover, and other browsers'])
+  assert.deepEqual(unseenPlaces(part({ proof: proof() })), [])
   assert.deepEqual(said(part()), [])
 })
 
-test('what wasn’t checked is said: places that didn’t show, then the build', () => {
-  assert.deepEqual(said(part({ proof: proof({ built: undefined, typed: true, pages: ['/'], modes: ['Light'], seen: [1, 2, 3, 4] }) })), ['Works the same · clicks, links, labels and conditions · 6 of 6', 'Your types check · nothing new is wrong · Yes',
-    'Looks the same · the 1 page, in Light · 1 of 1', 'Not checked · 2 places that didn’t show on those pages, its build, hover, and other browsers'])
-  assert.deepEqual(said(part({ proof: proof({ built: undefined, modes: [], seen: [1, 2, 3, 4, 5] }) })), ['Works the same · clicks, links, labels and conditions · 6 of 6', 'Looks the same · the 3 pages · 3 of 3', 'Not checked · 1 place that didn’t show on those pages, its build, hover, and other browsers'])
+test('a place that never showed is counted first and named, and never reads as checked', () => {
+  const some = part({ proof: proof({ built: undefined, typed: true, pages: ['/'], modes: ['Light'], seen: [1, 2, 4, 6] }) })
+  assert.deepEqual(said(some), [works, 'Your types check · nothing new is wrong · Yes', 'Looks the same · the places that showed on the 1 page I opened, in Light · 4 of 6',
+    'Not checked · 2 places that didn’t show on that page, its build, hover, and other browsers'])
+  assert.deepEqual(checkedRows(some).at(-1)!.places, ['b.tsx:4', 'c.tsx:1'])
+  const none = part({ proof: proof({ seen: [] }) })
+  assert.deepEqual(said(none), [works, builds, 'Looks the same · none of them showed on the 3 pages I opened · Not checked', 'Not checked · 6 places that didn’t show on those pages, hover, and other browsers'])
+  assert.deepEqual(checkedRows(none).map(r => !!r.missed), [false, false, true, true])
+  assert.equal(checkedRows(none).at(-1)!.places!.length, 6)
+  assert.equal(said(part({ proof: proof({ pages: [], modes: [], seen: [] }) })).at(-1), 'Not checked · how 6 places look, hover, and other browsers')
+})
+
+test('a next step answers a change, and a change with no question and no check is still waiting', () => {
+  assert.deepEqual(['part-same:x', 'part-separate:x', 'part-check:x', 'review:x'].map(partStep), [{ answer: 'same', id: 'x' }, { answer: 'separate', id: 'x' }, { answer: 'check', id: 'x' }, undefined])
+  assert.deepEqual([part(), part({ question: { kinds: [] } }), part({ proof: proof() })].map(origin => partUnchecked({ status: 'pending', origin })), [true, false, false])
+  assert.equal(partUnchecked({ status: 'rejected', origin: part() }), false)
 })
 
 test('a question’s tiles show the look’s picture, else the words of one copy, never code', () => {

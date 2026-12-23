@@ -5,11 +5,18 @@ import type { Proposal } from '../../shared/system.ts'
 import { plural } from './model.ts'
 
 export const partOf = (proposal?: Pick<Proposal, 'origin'>) => proposal?.origin?.kind === 'part' ? proposal.origin : undefined
-export type PartAnswer = 'same' | 'separate'
+/** The person's answer to its question, or their OK to check it in a copy of the app; sent as a message of theirs */
+export type PartAnswer = 'same' | 'separate' | 'check'
+export const partAnswers: Record<PartAnswer, string> = { same: 'Same thing', separate: 'Keep separate', check: 'Check it in a copy' }
+/** A next step that answers a component cleanup's change: part-same:<id>, part-separate:<id>, part-check:<id> */
+export const partStep = (action: string) => { const found = /^part-(same|separate|check):(.+)$/.exec(action); return found ? { answer: found[1] as PartAnswer, id: found[2] } : undefined }
 export const partQuestion = 'Are these the same thing?'
 export const partExplains = 'They look the same, but they don’t do the same thing. If they’re one thing, I’ll make them one component, and each keeps what it does now. If you’re not sure, keep them separate: nothing changes.'
 /** The question is still open: the change waits for Same thing or Keep separate */
 export const partAsks = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && !!partOf(proposal)?.question
+
+/** Nothing left to ask, and not checked in the app yet: it can't be applied until it is */
+export const partUnchecked = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && !!partOf(proposal) && !partOf(proposal)!.question && !partOf(proposal)!.proof
 
 const and = (items: (string | number)[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : String(items[0] ?? '')
 /** The files its places are in, in the order they come, with each one's lines */
@@ -32,17 +39,21 @@ export function partLine(part: PartOrigin, applied: boolean) {
 }
 export const undoneLine = (files: number, published: boolean) => (files === 1 ? 'Your file is back as it was.' : 'Your ' + files + ' files are back as they were.') + (published ? '' : ' Nothing was published.')
 
-/** What was checked: a row for each thing that was, then always one for what wasn't */
-export function checkedRows(part: PartOrigin): { name: string; what: string; result?: string }[] {
+/** The places that showed on no page Declar opened, so how they look wasn't compared: "components/SignIn.tsx:12" */
+export const unseenPlaces = (part: PartOrigin) => part.proof ? part.places.filter((_, i) => !part.proof!.seen.includes(i + 1)).map(p => p.file + ':' + p.line) : []
+
+/** What was checked: a row for each thing that was, then always one for what wasn't, naming the places that never showed */
+export function checkedRows(part: PartOrigin): { name: string; what: string; result?: string; /** Not a check that passed */ missed?: true; places?: string[] }[] {
   const proof = part.proof
   if (!proof) return []
-  const pages = proof.pages.length, unseen = proof.places - new Set(proof.seen).size
+  const pages = proof.pages.length, seen = new Set(proof.seen).size, places = unseenPlaces(part), opened = 'the ' + plural(pages, 'page') + ' I opened'
   return [
     { name: 'Works the same', what: 'clicks, links, labels and conditions', result: proof.places + ' of ' + part.places.length },
     ...(proof.built ? [{ name: 'Your app builds', what: 'with its own build command', result: 'Yes' }]
       : proof.typed ? [{ name: 'Your types check', what: 'nothing new is wrong', result: 'Yes' }] : []),
-    ...(pages ? [{ name: 'Looks the same', what: 'the ' + plural(pages, 'page') + (proof.modes.length ? ', in ' + and(proof.modes) : ''), result: pages + ' of ' + pages }] : []),
-    { name: 'Not checked', what: [...(pages ? unseen > 0 ? [plural(unseen, 'place') + ' that didn’t show on those pages'] : [] : ['how it looks']), ...(proof.built ? [] : ['its build']), 'hover'].join(', ') + ', and other browsers' }]
+    ...(!pages ? [] : seen ? [{ name: 'Looks the same', what: 'the places that showed on ' + opened + (proof.modes.length ? ', in ' + and(proof.modes) : ''), result: seen + ' of ' + proof.places }]
+      : [{ name: 'Looks the same', what: 'none of them showed on ' + opened, result: 'Not checked', missed: true as const }]),
+    { name: 'Not checked', missed: true, places, what: [...(!places.length ? [] : pages ? [plural(places.length, 'place') + ' that didn’t show on ' + (pages === 1 ? 'that page' : 'those pages')] : ['how ' + plural(places.length, 'place') + (places.length === 1 ? ' looks' : ' look')]), ...(proof.built ? [] : ['its build']), 'hover'].join(', ') + ', and other browsers' }]
 }
 
 /** A file by its name, with as much of its folder as tells it from the others. A page.tsx or an index.tsx says nothing alone */
