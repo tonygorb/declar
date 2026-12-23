@@ -329,3 +329,20 @@ test('a name shadcn uses for a background never goes to a text color, nor its -f
   assert.equal(pageOf('pairs-muted', pageWith(lines(3, 'bg-orange-500'))).clean([{ value: 'orange-500', name: 'muted' }]).roles, 1)
   assert.equal(text.clean([{ value: 'orange-500', name: 'primary' }]).roles, 1)
 })
+test('what a cleanup left is counted by reason, from the code, each color once, also when nothing is drafted', async () => {
+  const { leftBy } = await import('../server/standard.ts')
+  const page = pageWith(lines(2, 'bg-white'), lines(1, 'text-white'), lines(3, 'bg-orange-500 dark:bg-gray-900'), lines(3, 'text-red-500'))
+  const { repo, clean } = pageOf('left-by', page)
+  assert.deepEqual(leftBy(repo), { jobs: 1, mode: 2, unnamed: 1 })
+  const made = clean([{ value: 'red-500', name: 'danger' }])
+  const origin = store.workspace(repo).proposals.find(p => p.id === made.id)!.origin as { leftBy?: object; jobs?: number }
+  assert.deepEqual([origin.leftBy, origin.jobs], [{ jobs: 1, mode: 2 }, 1])
+  // All in one mode says which; a class the code looks for by name is a risk; fewer than half of its places
+  assert.deepEqual(leftBy(pageOf('left-dark', pageWith(lines(3, 'dark:text-red-500'))).repo), { mode: 1, all: 'Dark' })
+  const risky = pageOf('left-risky', pageWith(lines(3, 'text-red-500')))
+  writeFileSync(join(risky.repo.path, 'app/find.ts'), 'export const find = () => document.querySelector(".text-red-500")\n'); execFileSync('git', ['add', '-A'], { cwd: risky.repo.path })
+  assert.deepEqual(leftBy(risky.repo), { risky: 1 })
+  const half = pageOf('left-half', pageWith(lines(1, 'text-red-500')))
+  writeFileSync(join(half.repo.path, 'app/c.tsx'), 'export const c = ["text-red-500", "text-red-500"]\n'); execFileSync('git', ['add', '-A'], { cwd: half.repo.path })
+  assert.deepEqual(leftBy(half.repo), { half: 1 })
+})

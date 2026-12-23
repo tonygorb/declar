@@ -7,6 +7,7 @@
 // A color used once or twice stays a class (Check lists it). A color whose uses disagree is a question for the person, and the
 // change can't be applied until every question is answered.
 import { readValue } from './css-tokens.ts'
+import type { LeftBy } from './left-colors.ts'
 import { literalsIn } from './mess.ts'
 import { cssName, type Change, type Draft, type Token } from './system.ts'
 import type { CodeValue } from './standard.ts'
@@ -20,7 +21,7 @@ export type ColorRole = { name: string; value: string; uses: string; classes: nu
 export type ColorQuestion = { value: string; text: string; css?: string }
 export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRole[]; /** Classes that read a token of another shade, as the person asked: these places change on screen */ merged?: { value: string; into: string; classes: number; /** Both colors, before and after (none on a change drafted before 22 Dec) */ css?: string; intoCss?: string }[]; /** The stylesheet's blocks this change adds lines to */ blocks?: string[]; /** The Tailwind 3 config this change adds the names to */ config?: string; questions: ColorQuestion[]; stay: string[]; kept?: string[]
   /** D124 Clean up, colors only (23 Dec) */ clean?: true; /** Colors typed out elsewhere in the code, left as they are */ left?: number; /** Classes that still type out a color this change names, by file and line */ still?: { value: string; places: string[] }[]
-  /** Colors asked for that couldn't get a name, and why */ out?: { value: string; why: string }[]; /** How many do different jobs, left as they are */ jobs?: number
+  /** Colors asked for that couldn't get a name, and why */ out?: { value: string; why: string }[]; /** How many do different jobs, left as they are */ jobs?: number; leftBy?: LeftBy
   /** The other kinds of typed values a cleanup names. They join the change only once the app was built and opened with them */ values?: TypedValues
   /** An outside agent's draft (D119, sc-agent-draft): who, and the calls it made before proposing */ agent?: string; calls?: string[] }
 export type TypedKind = 'text' | 'leading' | 'space' | 'corner' | 'shadow' | 'line'
@@ -123,10 +124,13 @@ export const jobsOf = (kinds: Record<string, number> = {}) => [...new Set(Object
 export const manyJobs = (color: { uses: number; kinds?: Record<string, number> }) => color.uses >= 3 && jobsOf(color.kinds).length > 1
 /** Why a cleanup leaves a color out, or undefined: a name has to be true in Light and in Dark, and a color half renamed isn't cleaner
  *  (23 Dec). Declar decides, so the agent doesn't have to guess */
+export function leftFor(uses: number, { classes, light = 0, dark = 0 }: Read) {
+  return classes > 0 && dark === classes ? 'Dark' as const : classes > 0 && light === classes ? 'Light' as const : classes * 2 < uses ? 'half' as const : undefined
+}
 export function leftWhy(value: string, uses: number, read: Read) {
-  const { classes, light = 0, dark = 0 } = read, one = classes > 0 && (dark === classes ? 'Dark' : light === classes ? 'Light' : undefined)
+  const { classes } = read, why = leftFor(uses, read), one = why !== 'half' && why
   if (one) return value + ' shows only in ' + one + ' where it could be named: ' + (one === 'Dark' ? 'Light' : 'Dark') + ' has another color in each of those places. A name would show it in both, so it was left as it is.'
-  if (classes * 2 < uses) return 'Only ' + classes + ' of the ' + uses + ' places that use ' + value + ' can take a name, and a color with half a new name isn’t cleaner, so it was left as it is.'
+  if (why) return 'Only ' + classes + ' of the ' + uses + ' places that use ' + value + ' can take a name, and a color with half a new name isn’t cleaner, so it was left as it is.'
 }
 /** What a color's name says it paints, when it says: muted-foreground is text, border is a line. Any other name can paint anything */
 /** What shadcn calls a background: its text is the same name with -foreground. primary and destructive are used as text too, so they
