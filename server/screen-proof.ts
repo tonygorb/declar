@@ -92,7 +92,8 @@ const proven: Kind[] = ['next', 'vite', 'react-scripts']
 type Kind = keyof typeof kinds
 /** Each kind by the program its script runs: what people call it, how it opens the app, and how it builds it */
 const kinds = {
-  next: { called: 'Next.js', dev: 'next\\s+dev', build: 'next\\s*build' },
+  // `next` alone starts next dev (its default command), as Vercel's virtual-event starter has it
+  next: { called: 'Next.js', dev: 'next(?:\\s+dev)?', build: 'next\\s*build' },
   vite: { called: 'Vite', dev: 'vite(?:\\s+dev|\\s+serve)?', build: 'vite\\s*build' },
   astro: { called: 'Astro', dev: 'astro\\s+dev', build: 'astro\\s*build' },
   'react-scripts': { called: 'Create React App', dev: 'react-scripts\\s+start', build: 'react-scripts\\s*build' },

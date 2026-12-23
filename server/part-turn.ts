@@ -8,9 +8,9 @@ import type { Proposal } from '../shared/system.ts'
 import { destructive, keepParts, keptParts, makePart, readParts } from './parts.ts'
 import { commandsFor, notProven, proveInApp, Unproven } from './screen-proof.ts'
 import { importRun } from './adopt.ts'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { draftProposal, dropProposal, proposalsOf, setPartGate, updateProposal } from './store.ts'
+import { draftProposal, dropProposal, gitSync, proposalsOf, setPartGate, updateProposal } from './store.ts'
 
 type Next = NonNullable<ChatMessage['next']>
 const count = (n: number, one: string) => n + ' ' + one + (n === 1 ? '' : one.endsWith('y') ? '' : 's')
@@ -34,7 +34,17 @@ function leftLine(repo: Repo, n: number, hidden: number) {
 }
 /** A kind of app Declar can't check is the whole answer; anything else is about these parts */
 const leftAlone = (why: string) => (why.startsWith('I can only clean up') ? '' : 'I left these as they are, because ') + why + '. Nothing was changed.'
+/** An app whose copy doesn't build even without a change: no part of it can pass, so it is said at once instead of building it again
+ *  for each (TailAdmin on Tailwind 3, 23 Dec: a minute or more each). Any edit to the app, or packages installed again, asks afresh */
+const unbuilt = new Map<string, { at: string; say: string }>()
+function appNow(repo: Repo) {
+  const files = gitSync(repo.path, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(file => file && !file.startsWith('.declar/'))
+  return [...files, 'node_modules', 'node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.yarn-integrity'].map(file => { const s = statSync(join(repo.path, file), { throwIfNoEntry: false }); return file + (s ? ' ' + s.mtimeMs + ' ' + s.size : '') }).join('\n')
+}
+const wontBuild = (repo: Repo) => { const held = unbuilt.get(repo.path); return held && held.at === appNow(repo) ? held.say : undefined }
 export function partsForAgent(repo: Repo) {
+  const stuck = wontBuild(repo)
+  if (stuck) return { groups: [], say: stuck }
   const read = openParts(repo)
   if (read.unsupported) return { groups: [], say: read.unsupported + '. Nothing was changed.' }
   if (!read.groups.length && read.off) return { groups: [], say: leftAlone(read.off) }
@@ -51,6 +61,8 @@ export type PartInput = PartAsk & { sure: boolean; kinds?: { what: string; does:
 /** The agent's grouping, as a change that waits: for the answer when it isn't sure, then for the check */
 export function draftPart(repo: Repo, input: PartInput, author: string): Proposal {
   const { sure, kinds, ...ask } = input
+  const stuck = wontBuild(repo)
+  if (stuck) throw new Error(stuck)
   const read = openParts(repo), open = new Set(read.groups.map(g => g.id))
   if (!open.size && read.off) throw new Error(leftAlone(read.off))
   if (ask.looks.some(l => !open.has(l.id))) throw new Error('A group is gone, waits for review already, or was left as it is. Call read_repeated_parts again.')
@@ -110,6 +122,7 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
     // When the app doesn't open, no part of it can be checked; any other reason is about this part, which isn't offered again
     if (!app && error instanceof Unproven) keepParts(repo, kept => ({ ...kept, left: [...new Set([...kept.left, ...origin.ask.looks.map(l => l.id)])] }))
     keepParts(repo, kept => ({ ...kept, refused: [...(kept.refused ?? []), origin.name + ': ' + why + ' | ' + String((error as { detail?: string }).detail ?? '').slice(-1500)].slice(-10) }))
+    if (error instanceof Unproven && /with or without this change/.test(why)) unbuilt.set(repo.path, { at: appNow(repo), say: leftAlone(why) })
     const reason = error instanceof Unproven ? why : 'the check didn’t finish: ' + why.replace(/\.$/, '')
     return { text: intro + (intro ? '\n\n' : '') + leftAlone(reason + (/couldn’t run/.test(why) && settings(repo) ? ' without its own settings, and I don’t use those' : '')), ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
   }
