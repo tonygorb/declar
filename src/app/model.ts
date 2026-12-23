@@ -280,3 +280,7 @@ export function wroteNote(proposal: { status: string; published?: unknown; chang
   const lead = files.find(f => /\.(css|scss|sass|less|pcss)$/.test(f)) ?? files[0], rest = files.length - 1
   return 'Wrote ' + lead + (rest === 1 ? ' and ' + files.find(f => f !== lead) : rest ? ' and ' + plural(rest, 'file') : '') + '. Your app shows it now. Declar didn’t build it or compare its screens, so look at it before you publish.'
 }
+
+/** On a phone the conversation and the page are tabs, so what Declar's own replies place "on the right" is under Page. Only the
+ *  sentences Declar writes about a change or a list are matched; the saved text stays, and so does "on the right" in any other. */
+export const underPage = (text: string) => text.replace(/(\bchange|\blisted|, open|\bdraft, shown|\bside by side|\bsay why) on the right\b/g, '$1 under Page')

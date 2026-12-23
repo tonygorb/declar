@@ -16,6 +16,10 @@ export const checkAreas: Area[] = ['Contrast', 'Color', 'Typography', 'Spacing',
 const notChecked: Area[] = ['Other', 'Elevation', 'Motion']
 export type Place = { file: string; line: number; selector: string; property: string; value: string; before: string; after: string }
 export type Pair = { fg: string; bg: string; mode: string; ratio: number; needs: number; /** D134: an input border (sc-check-border), checked at 3 like a ring */ border?: boolean }
+/** A color written out whose token holds another value in some other mode: pointing it at the token changes those modes. A Check
+ *  saved by an earlier version says it in its own words */
+export const changesInModes = (finding: { sub: string }) => / · (it would change in other modes|in Dark it would follow the token)$/.test(finding.sub)
+
 export type Finding = {
   id: string; kind: 'hard-coded' | 'type-scale' | 'contrast' | 'unused' | 'duplicate' | 'missing-source'; area: Area; title: string; sub: string
   /** A component whose source file is gone (missing-source) */ component?: string
@@ -427,7 +431,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     findings.push({
       id: 'hard-coded|' + group.token + '|' + group.literal.toLowerCase(), kind: 'hard-coded', area: group.area, token: group.token, literal: group.literal,
       title: group.literal + ' written out where ' + group.token + ' fits',
-      sub: group.area + ' · ' + n + (n === 1 ? ' place' : ' places') + ' in ' + (files.length === 1 ? files[0] : files.length + ' files') + (group.dark ? ' · in Dark it would follow the token' : ''),
+      sub: group.area + ' · ' + n + (n === 1 ? ' place' : ' places') + ' in ' + (files.length === 1 ? files[0] : files.length + ' files') + (group.dark ? ' · it would change in other modes' : ''),
       places: group.places, action: 'Use ' + group.token,
       ...(group.area !== 'Color' && other ? { left: { count: other, why: 'not ' + (group.area === 'Spacing' ? 'spacing' : 'radius') } } : {})
     })
@@ -584,7 +588,7 @@ export function fixFor(system: System, finding: Finding, choice?: 'disabled' | '
     const n = finding.places.length
     return {
       title: 'Use ' + finding.token + ' for ' + finding.literal,
-      rationale: finding.literal + ' is written out in ' + n + (n === 1 ? ' place' : ' places') + ' where ' + finding.token + ' already holds ' + finding.literal + '. Pointing ' + (n === 1 ? 'it' : 'them') + ' at the token keeps the same value today' + (finding.sub.includes('Dark') ? ' in ' + modesOf(system)[0] + '; in the other modes ' + (n === 1 ? 'it follows' : 'they follow') + ' the token' : '') + ', and ' + (n === 1 ? 'it follows' : 'they follow') + ' ' + finding.token + ' from now on.',
+      rationale: finding.literal + ' is written out in ' + n + (n === 1 ? ' place' : ' places') + ' where ' + finding.token + ' already holds ' + finding.literal + '. Pointing ' + (n === 1 ? 'it' : 'them') + ' at the token keeps the same value today' + (changesInModes(finding) ? ' in ' + modesOf(system)[0] + '; in the other modes ' + (n === 1 ? 'it follows' : 'they follow') + ' the token' : '') + ', and ' + (n === 1 ? 'it follows' : 'they follow') + ' ' + finding.token + ' from now on.',
       changes: [...byFile].map(([file, places]) => ({ kind: 'code' as const, id: file, value: { edits: places.map(p => ({ line: p.line, before: p.before, after: p.after })) } }))
     }
   }

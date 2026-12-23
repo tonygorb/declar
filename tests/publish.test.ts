@@ -6,13 +6,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
+import type { Token } from '../shared/system.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-publish-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.FAKE_GH_DIR = join(root, 'gh')
 process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
 const store = await import('../server/store.ts')
-const { previewPublish, publish, updateFromMain, updateFromMainInThread, pullRequestState, markReady } = await import('../server/publish.ts')
+const { previewPublish, publish, tokensLine, updateFromMain, updateFromMainInThread, pullRequestState, markReady } = await import('../server/publish.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -47,6 +48,18 @@ const focus = {
     { kind: 'code', id: 'src/styles.css', value: { edits: [{ line: 51, before: 'button:focus-visible { outline: 2px solid var(--blue); }', after: 'button:focus-visible { outline: 2px solid var(--ring); }' }] } }
   ]
 }
+
+test('More than two tokens are a count on the system file, with the modes they change', () => {
+  const color = (hex: string, dark?: string) => ({ type: 'color', value: hex, ...(dark ? { modes: { Dark: dark } } : {}) }) as unknown as Token
+  const system = { modes: ['Light', 'Dark'] }
+  const added = Object.fromEntries(['a', 'b', 'c'].map(id => [id, { before: null, after: color('#000000', '#FFFFFF') }]))
+  const radius = { before: null, after: { type: 'dimension', value: { value: 8, unit: 'px' } } as unknown as Token }
+  assert.equal(tokensLine(system, new Map(Object.entries({ ...added, radius }))), '3 colors and radius, Light and Dark')
+  // Only what changes: a mode left as it is isn't named, a removed token is counted apart, one that ends as it began isn't there
+  const darker = { before: color('#000000', '#FFFFFF'), after: color('#000000', '#EEEEEE') }
+  assert.equal(tokensLine(system, new Map(Object.entries({ x: darker, y: darker, gone: { before: color('#111111'), after: null }, back: { before: null, after: null } }))), '2 colors, Dark, 1 token removed')
+  assert.equal(tokensLine({}, new Map(Object.entries(added)), 12), '3 colors, 12 kept as written')
+})
 
 test('Publish opens one draft pull request with the system file and the code the change edits', async () => {
   const draft = store.draftProposal(app, focus, 'Declar')

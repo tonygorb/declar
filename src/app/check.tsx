@@ -6,7 +6,7 @@ import { diffLines, lineCount, type CodeEdit } from './diff-lines.ts'
 import { Prose } from './reply.tsx'
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { CheckEvent, CheckRun } from '../../server/check.ts'
-import { checkAreas, checkSteps, findSourceAsk, handsOff, readableAsk, type Area, type Finding, type Place, type QuietPair } from '../../shared/check.ts'
+import { changesInModes, checkAreas, checkSteps, findSourceAsk, handsOff, readableAsk, type Area, type Finding, type Place, type QuietPair } from '../../shared/check.ts'
 import { modesOf, type Proposal } from '../../shared/system.ts'
 import { ratioText } from '../../shared/contrast.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
@@ -301,7 +301,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onR
   const places = new Map((finding?.places ?? []).map(p => [p.file + ':' + p.line, p]))
   const literal = finding?.literal
   const token = finding?.token
-  const steady = !finding?.sub.includes('follow the token')
+  const steady = !finding || !changesInModes(finding)
   // An agent's edit, one value per property; an empty side ("Not set", "Removed") keeps its place in ink-3 (design questions, sc-change)
   const values = (list: string[], was: boolean) => <span className={was ? 'o' : undefined} title={list.join(', ')}>{list.map((v, i) => <Fragment key={i}>{i > 0 && ', '}{v === NOT_SET || v === REMOVED ? <span className="empty">{v}</span> : v}</Fragment>)}</span>
   const cell = (p: Place | undefined, text: string, swap: boolean) => {

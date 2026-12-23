@@ -493,10 +493,12 @@ const nouns: Partial<Record<TokenType, [string, string]>> = {
   shadow: ['shadow', 'shadows'], typography: ['type style', 'type styles'], border: ['border', 'borders'], gradient: ['gradient', 'gradients'],
   strokeStyle: ['stroke style', 'stroke styles'], transition: ['transition', 'transitions']
 }
+/** "31 colors", "1 type style": tokens of one kind, counted */
+export const kindCount = (type: TokenType, n: number) => plural(n, nouns[type]![0], nouns[type]![1])
 export function countsOf(tokens: System['tokens']) {
   const counts = new Map<TokenType, number>()
   for (const token of Object.values(tokens)) counts.set(token.type, (counts.get(token.type) ?? 0) + 1)
-  return [...counts].sort((a, b) => b[1] - a[1]).map(([type, n]) => plural(n, nouns[type]![0], nouns[type]![1]))
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([type, n]) => kindCount(type, n))
 }
 export const aliasCount = (tokens: System['tokens']) => Object.values(tokens).filter(token => [token.value, ...Object.values(token.modes ?? {})].some(isAlias)).length
 export const singleCount = (tokens: System['tokens']) => Object.values(tokens).filter(token => !token.modes).length

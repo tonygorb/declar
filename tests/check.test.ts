@@ -47,10 +47,10 @@ test("values written out where a shadcn/ui token fits, with file, line and the e
   assert.equal(radius.title, '10px written out where radius fits')
   assert.deepEqual(radius.places!.map(p => [p.file, p.line, p.selector]), [['app/app.css', 1, '.card']])
   assert.match(radius.places![0].after, /border-radius: var\(--radius\);/)
-  // #171717 is oklch(0.205 0 0): primary in Light. In Dark primary is light, so the finding says the swap follows the token there.
+  // #171717 is oklch(0.205 0 0): primary in Light. In Dark primary is light, so the finding says the swap changes other modes.
   const ink = result.findings.find(f => f.literal === '#171717')!
   assert.equal(ink.token, 'primary')
-  assert.match(ink.sub, /in Dark it would follow the token/)
+  assert.match(ink.sub, / · it would change in other modes$/)
   assert.equal(ink.places![0].line, 4)
   // 10px in a font size isn't a radius: left alone, and counted
   assert.deepEqual(radius.left, { count: 1, why: 'not radius' })

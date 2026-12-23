@@ -608,7 +608,7 @@ function ContrastPage(p: AreaProps) {
         {fixed && <><span className="sp" style={{ flex: 1 }} /><button className="d-btn on-window" onClick={() => p.onReview(pending.list[0].id)}>Review fix</button></>}</div>}
       {pairs.length
         ? <SideScroll on={picked.all && !p.compact} n={columns.length}><Table editing={p.ui.editing.startsWith('token:') ? p.ui.editing.slice(6) : undefined} cols={one ? 'minmax(0,1fr) auto' : source && !p.compact ? `minmax(0,1.3fr) repeat(${columns.length}, minmax(0,1fr))` : colsFor(columns.length, p.compact)} labels={p.compact && !one ? ['Contrast'] : columns.map(m => m || 'Value')} groups={!rows.length ? [] : source ? kinds : [{ name: 'Pairs', rows }]} empty="No pairs match." /></SideScroll>
-        : !quiet.length && <div className="empty-note">No text, surface or focus-ring colors to compare. Declar finds them by name: ink, text or foreground on surface, canvas or background, and anything named focus.</div>}
+        : !quiet.length && <div className="empty-note">No colors to compare yet. Declar finds them by their names, such as text, background and focus.</div>}
       {/* sc-library-contrast: the pairs Declar couldn't confirm are one line, and open as the same rows under it */}
       {source ? !!quietRows.length && <><div className="qline">{plural(quietRows.length, 'more pair')} Declar couldn’t confirm {quietRows.length === 1 ? 'is' : 'are'} used together<span>·</span>
         <button aria-expanded={quietOpen} onClick={() => setQuietOpen(!quietOpen)}>{quietOpen ? 'Hide' : 'Show'}</button></div>

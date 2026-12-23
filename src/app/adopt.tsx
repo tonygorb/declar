@@ -14,7 +14,7 @@ import './adopt.css'
 import './review.css'
 import { ChangeCard, earlierDay } from './conversation.tsx'
 import { Icon } from './icons.tsx'
-import { css, duration, plural, totalsAfter, writesNote } from './model.ts'
+import { css, duration, plural, totalsAfter, underPage, writesNote } from './model.ts'
 import { href } from './route.ts'
 import { AppliedBar, ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
@@ -125,6 +125,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
   // The import's own conversation shows the run as it was before any Capture again; Capture again's shows only its cards
   const run = state.run?.recapture && !again ? { ...state.run, ...state.run.recapture.history } : state.run
   useTick(busy(run))
+  const compact = useCompact()
   const [url, setUrl] = useState<string>()
   const [remember, setRemember] = useState(false)
   const [pick, setPick] = useState<string>()
@@ -226,7 +227,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
     <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b>{!busy(run) && <span className="dim">{elapsed(run.started, run.finished)}</span>}</div>
       {ended ? <>
-        <div className="d-ans"><p>{run.summary}</p></div>
+        <div className="d-ans"><p>{compact && run.summary ? underPage(run.summary) : run.summary}</p></div>
         <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>{run.status === 'stopped' ? 'Stopped after ' : 'Done in '}{elapsed(run.started, run.finished)}</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name="caret-down" size={12} /></button>
         {open && <Steps steps={run.steps} />}
         {question && !answered.length && asking}

@@ -1,5 +1,5 @@
 // Check's run (D042), shared by the server and the browser demo: the steps, the run they make, and what Declar says about it.
-import { check, checkSteps, fixAllDraft, joinSteps, unsteppedAreas, type Area, type CheckResult, type CheckStep, type Finding, type Source } from './check.ts'
+import { changesInModes, check, checkSteps, fixAllDraft, joinSteps, unsteppedAreas, type Area, type CheckResult, type CheckStep, type Finding, type Source } from './check.ts'
 import { applyChanges, modesOf, type Proposal, type System } from './system.ts'
 import { contrastPairs, failingExamples, ratioText } from './contrast.ts'
 
@@ -136,12 +136,12 @@ export function draftedLine(finding: Finding, title: string, note = '') {
   if (sizes) return 'Drafted the type scale: ' + sizes + (sizes.startsWith('1 ') ? ' becomes a token' : ' become tokens') + ' in Typography, and each place in the code reads its token. It’s one change on the right.'
   const lines = finding.kind === 'hard-coded' ? finding.places?.length : 0
   return lines
-    ? 'Drafted it: ' + (lines === 1 ? 'the place that writes ' : 'the ' + lines + ' places that write ') + finding.literal + ' would read ' + finding.token + '.' + (finding.sub.includes('Dark') ? '' : ' Nothing would look different; the values already match.') + (finding.left?.count ? ' I left ' + finding.left.count + ' other ' + finding.literal + ' values alone and say why on the right.' : '')
+    ? 'Drafted it: ' + (lines === 1 ? 'the place that writes ' : 'the ' + lines + ' places that write ') + finding.literal + ' would read ' + finding.token + '.' + (changesInModes(finding) ? '' : ' Nothing would look different; the values already match.') + (finding.left?.count ? ' I left ' + finding.left.count + ' other ' + finding.literal + ' values alone and say why on the right.' : '')
     : 'Drafted it: ' + title.charAt(0).toLowerCase() + title.slice(1) + '.' + (note ? ' ' + note : '')
 }
 /** What Declar says once a finding's change is applied */
 export function appliedLine(finding: Finding, version: number) {
-  if (finding.kind === 'hard-coded' && finding.places) return 'Applied. ' + (finding.places.length === 1 ? 'The place now reads ' : 'The ' + finding.places.length + ' places now read ') + finding.token + ', as version ' + version + '.' + (finding.sub.includes('follow the token') ? '' : ' Nothing looks different.') + ' Publishing opens it as a pull request.'
+  if (finding.kind === 'hard-coded' && finding.places) return 'Applied. ' + (finding.places.length === 1 ? 'The place now reads ' : 'The ' + finding.places.length + ' places now read ') + finding.token + ', as version ' + version + '.' + (changesInModes(finding) ? '' : ' Nothing looks different.') + ' Publishing opens it as a pull request.'
   return 'Applied, as version ' + version + '.'
 }
 

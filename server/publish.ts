@@ -7,9 +7,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
-import { describe } from '../shared/changes.ts'
+import { changedModes, describe, list } from '../shared/changes.ts'
 import { blocksOf } from '../shared/color-roles.ts'
-import { cssName, type Proposal } from '../shared/system.ts'
+import { kindCount } from '../shared/figma.ts'
+import { cssName, modesOf, type Proposal, type System, type Token } from '../shared/system.ts'
 import { versionOf, type ChatMessage, type Repo, type Thread } from '../shared/workspace.ts'
 import { captureAgain, importRun } from './adopt.ts'
 import { madeStandalone } from './home.ts'
@@ -74,11 +75,27 @@ export function parseDiff(text: string) {
   return { lines, added, removed }
 }
 
+/** More than two tokens read as a count on the system file's row, never one by one (sc-publish-no-remote: "15 colors and action.focus,
+ *  Light and Dark"): each kind counted, a kind's only token by its name, then the modes whose values change, and what is removed.
+ *  `tokens` holds each token before the first change that touches it and after the last; one that ends as it began isn't counted. */
+export function tokensLine(system: Pick<System, 'modes'>, tokens: Map<string, { before: Token | null; after: Token | null }>, asWritten = 0) {
+  const net = [...tokens].filter(([, t]) => JSON.stringify(t.before) !== JSON.stringify(t.after))
+  const kept = net.filter(([, t]) => t.after) as [string, { before: Token | null; after: Token }][], removed = net.length - kept.length
+  const kinds = new Map<Token['type'], string[]>()
+  for (const [id, { after }] of kept) kinds.set(after.type, [...(kinds.get(after.type) ?? []), id])
+  const said = [...kinds].sort((a, b) => b[1].length - a[1].length).map(([type, ids]) => ids.length === 1 ? ids[0] : kindCount(type, ids.length))
+  const modes = modesOf(system), touched = new Set(kept.flatMap(([, { before, after }]) => before ? changedModes(system, before, after)
+    : modes.filter((mode, i) => !i || !!after.modes && Object.hasOwn(after.modes, mode))))
+  const where = modes.length < 2 ? '' : touched.size > 3 ? plural(touched.size, 'mode') : list(modes.filter(mode => touched.has(mode)))
+  return [list(said), kept.length ? where : '', asWritten ? asWritten.toLocaleString('en-US') + ' kept as written' : '', removed ? plural(removed, 'token') + ' removed' : ''].filter(Boolean).join(', ')
+}
+
 /** What each file changes, against HEAD, or against the open pull request's branch when Publish updates it. */
 async function filesOf(repo: Repo, items: Proposal[], against?: string) {
   const system = readSystem(repo).system
   const what = new Map<string, string[]>()
   const classes = new Map<string, number>()
+  const tokens = new Map<string, { before: Token | null; after: Token | null }>(), each = new Set<string>(), asWritten = new Set<string>(), made = new Set<string>()
   for (const item of items) {
     // sc-std-publish: a colors change names the version on the system file, the roles on the stylesheet, and its class edits
     if (item.origin?.kind === 'color-roles') {
@@ -115,15 +132,28 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
       const other = item.changes.filter(change => change.kind === 'code' && !item.writeBack!.some(file => file.path === change.id))
       if (!other.length) continue
     }
-    for (const row of describe(system, item)) {
+    const rows = describe(system, item), counts = rows.some(row => row.kind === 'token')
+    for (const row of rows) {
       if (item.writeBack?.some(file => row.kind === 'token' || (row.kind === 'code' && row.name === file.path))) continue
       const path = row.kind === 'code' ? row.name : systemFile
       const token = row.kind === 'token' ? row.what.replace(/ · [^·]* unchanged$/, '') : ''
       const one = /^([^:·→]+): .+ → (.+)$/.exec(token)  // one mode changed: "action.focus in Dark → action.text"
       const words = row.kind === 'code' ? row.what : one ? row.name + ' in ' + one[1] + ' → ' + one[2] : row.name + ' ' + (row.kind === 'token' ? token : row.what.toLowerCase())
+      // An import's modes, groups and values kept as written come with its tokens: the count says them once
+      if (counts && path === systemFile && ['token', 'modes', 'group', 'unread'].includes(row.kind)) {
+        each.add(words)
+        const change = item.changes[row.index]
+        if (change.kind === 'token') tokens.set(change.id, { before: tokens.has(change.id) ? tokens.get(change.id)!.before : item.before[row.index] as Token | null, after: change.value })
+        if (change.kind === 'unread') { if (change.value) asWritten.add(change.id); else asWritten.delete(change.id) }
+      }
+      if (row.kind === 'component' && row.what === 'New component') made.add(words)
       what.set(path, [...(what.get(path) ?? []), words])
     }
   }
+  const line = tokens.size > 2 ? tokensLine(system, tokens, [...asWritten].filter(id => !tokens.get(id)?.after).length) : ''
+  // The new components beside them are counted the same way
+  const parts = made.size > 2 ? made : new Set<string>()
+  if (line) what.set(systemFile, [line, ...(parts.size ? [parts.size + ' new components'] : []), ...what.get(systemFile)!.filter(words => !each.has(words) && !parts.has(words))])
   // A system file Declar wrote outside a change (a new project's Starter) goes out too, until it is on main
   const fresh = !what.has(systemFile) && readSystem(repo).initialized && await git(repo.path, 'ls-files', '--error-unmatch', '--', systemFile).then(() => false, () => true)
   if (fresh) what.set(systemFile, [])

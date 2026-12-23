@@ -13,10 +13,10 @@ import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Show
 import { ChangeCard as Card, changesApi } from './changes.tsx'
 import { importLine } from '../../shared/changes.ts'
 import { api } from '../api.ts'
-import { css, duration, sendsOnPick, showsNext, type RunEnd } from './model.ts'
+import { css, duration, sendsOnPick, showsNext, underPage, type RunEnd } from './model.ts'
 import { ago } from './pages.tsx'
 import { Icon } from './icons.tsx'
-import { EnginePicker, Mark, Popover, cx } from './shell.tsx'
+import { EnginePicker, Mark, Popover, cx, useCompact } from './shell.tsx'
 import { openSettings } from './settings.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Chips, PlusMenu, ShownItems, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
@@ -233,6 +233,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
   extra?: (message: TurnShown, where: 'before' | 'after') => ReactNode
 }) {
   const { thread, run, last } = state
+  const compact = useCompact(), placed = (text: string) => compact ? underPage(text) : text
   const find = (id: string) => workspace.proposals.find(item => item.id === id)
   const messages = thread?.messages?.length ? thread.messages : !run && !last && opener ? [opener] : []
   const lastAssistant = messages.map(m => m.role).lastIndexOf('assistant')
@@ -280,7 +281,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
         : message.error && !message.failed && message.text ? <><div className="d-ans"><p>{couldnt(message.text)}</p></div>
           {index === lastAssistant && !run && messages[index - 1]?.role === 'user' && <div className="d-next"><button className="d-btn primary" onClick={() => void state.send(messages[index - 1].text, [])}>Try again</button></div>}</>
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>{message.failed ? message.text : 'Declar couldn’t finish this answer.'}</span></div>
-        : <div className="d-ans"><Reply text={message.text} system={system ?? workspace.system} onToken={onToken} /></div>}
+        : <div className="d-ans"><Reply text={placed(message.text)} system={system ?? workspace.system} onToken={onToken} /></div>}
       {failed && message.error && index === lastAssistant && !run ? null : message.bare || message.rule || message.savedRule ? null : message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} done={message.done} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {/* A Fix all change (D112) sits above the question about what it left, as check-many-fixed draws it */}
       {message.proposals?.map(id => { const item = find(id); return item?.origin?.kind === 'check' ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
@@ -299,13 +300,13 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       {run.log.length > 0 && <ul className="d-steps">{run.log.map((step, i) => <li key={i}><Icon name={step.bad ? 'x-circle' : 'check'} size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
       {/* Declar at work (D081): one line in plain words, softly shimmering, a live region; no spinner */}
       <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.live ? 'Writing the answer' : statusLine(run.steps[run.steps.length - 1]?.text)}</span></div>
-      {run.live && <div className="d-ans"><Reply text={run.live} system={system ?? workspace.system} /></div>}
+      {run.live && <div className="d-ans"><Reply text={placed(run.live)} system={system ?? workspace.system} /></div>}
     </div>)
   } else if (last && (last.error || last.stopped) && !(thread && last.thread === thread.id && messages.length && messages[messages.length - 1].role === 'assistant')) {
     if (!last.own) turns.push(<div className="d-you" key="last-you">{last.items ? <ShownItems items={last.items} /> : <Linked text={last.text ?? ''} links={referenceLinks(thread?.references)} />}</div>)
     turns.push(<div className="d-turn" key="last">
       <div className="d-meta"><Mark /><b>Declar</b></div>
-      {last.live && !failed && <div className="d-ans"><Reply text={last.live} system={system ?? workspace.system} /></div>}
+      {last.live && !failed && <div className="d-ans"><Reply text={placed(last.live)} system={system ?? workspace.system} /></div>}
       {failed ? <><div className="d-ans"><p>{failed.line}</p></div><div className="d-next"><button className="d-btn primary" onClick={failed.retry}>Try again</button></div></>
         // The steps stay from the moment Stop is pressed, not only once the server saved the turn (sc-change-stopped)
         : last.stopped ? <>{!!last.log?.length && <ul className="d-steps">{last.log.map((step, i) => <li key={i}><Icon name={step.bad ? 'x-circle' : 'check'} size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}<div className="d-note dim">Stopped.</div></>
