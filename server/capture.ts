@@ -180,7 +180,7 @@ async function waitFor(url: string, signal: AbortSignal) {
 // Microsoft Edge, both real Chromium, so a capture renders as the app does there. A Playwright install (Declar's own browsers,
 // or the repo's Playwright, often there for tests) is the next choice. Only with none of these does Declar say what to install.
 type Browser = { newContext: (options: object) => Promise<any>; close: () => Promise<void> }
-export async function browser(repo: Repo): Promise<Browser> {
+export async function browser(repo: Repo, args: string[] = []): Promise<Browser> {
   const tries: { place: string; name: string; channel?: string; executablePath?: string }[] = [
     { place: import.meta.url, name: 'playwright-core', channel: 'chrome' },
     { place: import.meta.url, name: 'playwright-core', channel: 'msedge' },
@@ -196,7 +196,7 @@ export async function browser(repo: Repo): Promise<Browser> {
     const module = await import(pathToFileURL(path).href)
     const chromium = module.chromium ?? module.default?.chromium
     if (!chromium) continue
-    try { return await chromium.launch({ headless: true, ...(item.channel ? { channel: item.channel } : {}), ...(item.executablePath ? { executablePath: item.executablePath } : {}) }) } catch (error) {
+    try { return await chromium.launch({ headless: true, args, ...(item.channel ? { channel: item.channel } : {}), ...(item.executablePath ? { executablePath: item.executablePath } : {}) }) } catch (error) {
       if (item.channel) continue
       const message = (error as Error).message
       if (!/Executable doesn.t exist|install/i.test(message)) lastError = message.split('\n')[0]

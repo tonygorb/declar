@@ -23,10 +23,10 @@ test('a page is excused only when it changes without the change too', async () =
   assert.equal(await movesAlone(from('a'), differs), undefined, 'it moves only after: refused'); assert.equal(looks, 4)
   assert.equal(await movesAlone(from(undefined), differs), undefined, 'one that didn’t open says nothing')
 })
-test('only ids React and Recharts count up read the same', () => {
+test('only ids React and the chart libraries count up read the same', () => {
   const id = (text: string) => text.replace(countedIds, 'ID')
-  for (const [a, b] of [[':r1:', ':r2v:'], [':R1:', ':R1aH2:'], ['«r1»', '«r9»'], ['«R1»', '«R1H2»'], ['_r_1_', '_r_1k_'], ['_R_1_', '_R_9H1_'], ['radix-_r_1_-trigger', 'radix-_r_2_-trigger'], ['url(#recharts33-clip)', 'url(#recharts65-clip)']]) assert.equal(id(a), id(b), a)
-  for (const [a, b] of [['/a_red_b', '/a_rose_b'], ['/_row_', '/_red_'], ['/x_r_1_', '/x_r_2_'], ['/recharts1', '/recharts2']]) assert.notEqual(id(a), id(b), a)
+  for (const [a, b] of [[':r1:', ':r2v:'], [':R1:', ':R1aH2:'], ['«r1»', '«r9»'], ['«R1»', '«R1H2»'], ['_r_1_', '_r_1k_'], ['_R_1_', '_R_9H1_'], ['radix-_r_1_-trigger', 'radix-_r_2_-trigger'], ['url(#recharts33-clip)', 'url(#recharts65-clip)'], ['SvgjsSvg1674', 'SvgjsSvg2445'], ['url(#SvgjsLinearGradient12)', 'url(#SvgjsLinearGradient31)']]) assert.equal(id(a), id(b), a)
+  for (const [a, b] of [['/a_red_b', '/a_rose_b'], ['/_row_', '/_red_'], ['/x_r_1_', '/x_r_2_'], ['/recharts1', '/recharts2'], ['Svgjs-1', 'Svgjs-2'], ['/mySvgjsSvg1', '/mySvgjsSvg2']]) assert.notEqual(id(a), id(b), a)
 })
 test('a copy a closed Declar left behind goes; one in use, anything else and what it links to stay', { skip: process.platform === 'win32' }, () => {
   const root = mkdtempSync(join(tmpdir(), 'declar-left-')), runtime = join(root, 'runtime'), id = '-3f2a1b4c-0000-4000-8000-000000000000'

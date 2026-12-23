@@ -100,9 +100,9 @@ export async function movesAlone<T>(look: () => Promise<T | undefined>, differs:
  *  address, up to its port, reads the same; what comes after it and every other address still count */
 export const withoutPort = (text: string, base: string) => text.replace(new RegExp('https?://(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):' + new URL(base).port + '(?!\\d)', 'g'), 'http://app')
 
-/** Ids that only count up, so which one a page got says nothing about how it looks: Recharts's, and the ones React's useId writes, as
- *  its versions do: :r1: and :R1H2: up to 19.0, «r1» and «R1H2» in 19.1, _r_1_ and _R_1H2_ from 19.2. The number is base 32 */
-export const countedIds = /(?<![\da-zA-Z])(?::(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?):|«(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?)»|_(?:r_[\da-v]+|R_[\da-v]+(?:H[\da-v]+)?)_)(?![\da-zA-Z])|\brecharts\d+-/g
+/** Ids that only count up, so which one a page got says nothing about how it looks: Recharts's, ApexCharts's
+ *  (SvgjsSvg1674, from SVG.js), and the ones React's useId writes, as its versions do: :r1: and :R1H2: up to 19.0, «r1» and «R1H2» in 19.1, _r_1_ and _R_1H2_ from 19.2. The number is base 32 */
+export const countedIds = /(?<![\da-zA-Z])(?::(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?):|«(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?)»|_(?:r_[\da-v]+|R_[\da-v]+(?:H[\da-v]+)?)_)(?![\da-zA-Z])|\brecharts\d+-|\bSvgjs[A-Z][A-Za-z]*\d+\b/g
 
 /** One page as it is: its markup in a form that two runs share, its rules, its picture */
 export async function look(context: any, base: string, path: string, mode: string, size: { width: number; height: number }, file: string, attr: string): Promise<Shot | undefined> {
@@ -242,7 +242,9 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     mkdirSync(shots, { recursive: true }); mkdirSync(temp, { recursive: true })
     const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx']).some(f => /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/.test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
     const start = async () => { try { const port = await freePort(); return await startApp(copy, how.dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error & { output?: string }).output ?? (error as Error).message }) } }
-    instance = await browser(repo)
+    // The graphics card draws a photo's round edge a few pixels differently from one load to the next (TailAdmin's avatars, 23 Dec: 22 of
+    // 60 looks at unchanged pages differed; drawn without it, 0 of 60)
+    instance = await browser(repo, ['--disable-gpu'])
     const open = async (base: string, sharp = 1) => {
       const context = await instance!.newContext({ deviceScaleFactor: sharp, serviceWorkers: 'block' })
       // Nothing outside this computer is asked for: no real data, and two runs that see the same
