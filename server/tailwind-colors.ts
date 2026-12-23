@@ -417,16 +417,21 @@ const styleOf = (text: string) => { const typed = (text.match(/#[0-9a-f]{3,8}\b/
 
 /** The variable a text size reads. Tailwind 4 writes the dot of a name as an underscore there: text-1.5xl reads --text-1_5xl */
 export const sizeVariable = (name: string) => cssName('text.' + name.replace('.', '_'))
-/** An app's Tailwind 3 config with text sizes added under theme.extend.fontSize, as line edits. Each reads its variable. Throws, in
+export const addFontSizes = (file: { path: string; text: string }, names: string[]) => addSteps(file, 'fontSize', names.map(name => ({ name, variable: sizeVariable(name) })))
+/** What the config's own keys hold, in words for the person */
+const holds = { fontSize: 'text sizes', borderWidth: 'border widths', ringWidth: 'ring widths', ringOffsetWidth: 'ring widths', outlineWidth: 'outline widths', borderRadius: 'corners' }
+export type StepKey = keyof typeof holds
+/** An app's Tailwind 3 config with names added under one key of theme.extend, as line edits. Each reads its variable. Throws, in
  *  words for the person, where that can't be done without touching anything else */
-export function addFontSizes(file: { path: string; text: string }, names: string[]): LineEdit[] {
+export function addSteps(file: { path: string; text: string }, under: StepKey, steps: { name: string; variable: string }[]): LineEdit[] {
+  const names = steps.map(s => s.name), place = '/theme/extend/' + under
   const cannot = (why: string) => new Error(file.path + why + ' Nothing was changed.')
   const root = configObject(file.text)?.root, theme = objectAt(root, 'theme'), extend = objectAt(theme, 'extend')
   // The app's own list stands in for Tailwind's sizes, so what stands between which isn't known here
-  if (prop(theme, 'fontSize')) throw cannot(' gives text sizes a list of its own, so Declar can’t tell which names fit.')
-  const own = prop(extend, 'fontSize'), sizes = objectAt(extend, 'fontSize')
-  if (own && (!sizes || properties(sizes).some(item => item.type !== 'ObjectProperty' || keyOf(item) === undefined))) throw cannot(' brings its text sizes in from somewhere else, so Declar can’t add names there safely.')
-  const now = writeConfig(file.text, names.map(name => ({ color: { name, path: [name], value: '' }, value: 'var(' + sizeVariable(name) + ')' })), 'fontSize')
+  if (prop(theme, under)) throw cannot(' gives ' + holds[under] + ' a list of its own, so Declar can’t tell which names fit.')
+  const own = prop(extend, under), sizes = objectAt(extend, under)
+  if (own && (!sizes || properties(sizes).some(item => item.type !== 'ObjectProperty' || keyOf(item) === undefined))) throw cannot(' brings its ' + holds[under] + ' in from somewhere else, so Declar can’t add names there safely.')
+  const now = writeConfig(file.text, steps.map(({ name, variable }) => ({ color: { name, path: [name], value: '' }, value: 'var(' + variable + ')' })), under)
   // Read back before it is offered: with the new names taken out again, it is the config it was
   const plain = (node: unknown, trail: string): unknown => {
     if (Array.isArray(node)) return node.map(item => plain(item, trail))
@@ -434,18 +439,23 @@ export function addFontSizes(file: { path: string; text: string }, names: string
     const at = node as Node, key = at.type === 'ObjectProperty' ? keyOf(at) : undefined, here = key === undefined ? trail : trail + '/' + key
     const out = Object.fromEntries(Object.entries(at).filter(([name]) => !['start', 'end', 'loc', 'extra', 'leadingComments', 'trailingComments', 'innerComments'].includes(name)).map(([name, value]) => [name, plain(value, here)]))
     if (at.type !== 'ObjectExpression') return out
-    const gone = (item: Node) => trail === '/theme/extend/fontSize' ? names.includes(keyOf(item) ?? '')
-      : (trail === '/theme/extend' && keyOf(item) === 'fontSize' && !own || trail === '/theme' && keyOf(item) === 'extend' && !prop(theme, 'extend') || trail === '' && keyOf(item) === 'theme' && !theme) && !left(dig(item.value), trail + '/' + keyOf(item))
+    const gone = (item: Node) => trail === place ? names.includes(keyOf(item) ?? '')
+      : (trail === '/theme/extend' && keyOf(item) === under && !own || trail === '/theme' && keyOf(item) === 'extend' && !prop(theme, 'extend') || trail === '' && keyOf(item) === 'theme' && !theme) && !left(dig(item.value), trail + '/' + keyOf(item))
     return { ...out, properties: properties(at).flatMap(item => gone(item) ? [] : [plain(item, trail)]) }
   }
   /** Whether an object the names brought along holds anything else */
-  const left = (object: Node | undefined, trail: string): boolean => object?.type !== 'ObjectExpression' || properties(object).some(item => trail === '/theme/extend/fontSize' ? !names.includes(keyOf(item) ?? '') : left(dig(item.value), trail + '/' + keyOf(item)))
-  const after = now === undefined ? undefined : configObject(now)?.root, added = objectAt(objectAt(objectAt(after, 'theme'), 'extend'), 'fontSize')
-  if (now === undefined || !root || !after || JSON.stringify(plain(after, '')) !== JSON.stringify(plain(root, '')) || names.some(name => (dig(prop(added, name)?.value) as { value?: unknown } | undefined)?.value !== 'var(' + sizeVariable(name) + ')')) throw cannot(' is built in a way Declar can’t add names to safely.')
+  const left = (object: Node | undefined, trail: string): boolean => object?.type !== 'ObjectExpression' || properties(object).some(item => trail === place ? !names.includes(keyOf(item) ?? '') : left(dig(item.value), trail + '/' + keyOf(item)))
+  const after = now === undefined ? undefined : configObject(now)?.root, added = objectAt(objectAt(objectAt(after, 'theme'), 'extend'), under)
+  if (now === undefined || !root || !after || JSON.stringify(plain(after, '')) !== JSON.stringify(plain(root, '')) || steps.some(({ name, variable }) => (dig(prop(added, name)?.value) as { value?: unknown } | undefined)?.value !== 'var(' + variable + ')')) throw cannot(' is built in a way Declar can’t add names to safely.')
   return lineEdits(file.text, now)
 }
-/** The text sizes the config adds, by name, with the value where it is typed as one */
-export function configSizes(text: string): { name: string; value: string }[] {
-  const sizes = objectAt(objectAt(objectAt(configObject(text)?.root, 'theme'), 'extend'), 'fontSize')
+/** The names the config adds under a key, with the value where it is typed as one */
+export function configSizes(text: string, key: StepKey = 'fontSize'): { name: string; value: string }[] {
+  const sizes = objectAt(objectAt(objectAt(configObject(text)?.root, 'theme'), 'extend'), key)
   return sizes ? properties(sizes).flatMap(item => { const name = item.type === 'ObjectProperty' ? keyOf(item) : undefined, value = dig(item.value); return name === undefined ? [] : [{ name, value: value?.type === 'StringLiteral' ? String(value.value) : '' }] }) : []
+}
+/** The config gives a key a list of its own, or adds to it in a way that can't be read: Tailwind's own names can't be counted on */
+export function ownSteps(text: string, key: StepKey) {
+  const theme = objectAt(configObject(text)?.root, 'theme'), extend = objectAt(theme, 'extend'), added = prop(extend, key), sizes = objectAt(extend, key)
+  return !!prop(theme, key) || !!added && (!sizes || properties(sizes).some(item => item.type !== 'ObjectProperty' || keyOf(item) === undefined))
 }

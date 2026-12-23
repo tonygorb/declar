@@ -4,6 +4,7 @@
 export type Named = {
   /** The class as it was and as it is: text-[11px], text-2xs. Without its variants */ from: string; to: string
   /** The variable the name reads, and its exact value: --text-2xs, 11px. Tailwind 3 writes the value itself, so it has none */ variable?: string; value?: string
+  /** How a name the app or Tailwind already has writes the same value: 0.5rem, var(--radius), for a typed 8px */ written?: string
 }
 /** One rule on its own: what it is inside of (@layer, @media), and its text */
 export type Rule = { at: string; text: string }
@@ -21,12 +22,14 @@ export function classesBack(list: string, names: Named[]) {
 }
 /** A rule read back the same way: its class, the variable it reads, and the line that defines the variable */
 export function ruleBack(text: string, names: Named[]) {
-  let out = text
+  let out = text, here = false
   for (const name of names) {
     // .text-2xs, .md\:text-2xs, .\!text-2xs, .text-2xs\!: never .text-2xs-wide or .my-text-2xs
-    out = out.replace(new RegExp('(\\.(?:[^\\s.,>+~{}]*\\\\:)?(?:\\\\!)?)' + literal(escaped(name.to)) + '(?![\\w-]|\\\\[^!])', 'g'), (_, before) => before + escaped(name.from))
+    out = out.replace(new RegExp('(\\.(?:[^\\s.,>+~{}]*\\\\:)?(?:\\\\!)?)' + literal(escaped(name.to)) + '(?![\\w-]|\\\\[^!])', 'g'), (_, before) => { here = true; return before + escaped(name.from) })
+    if (here && name.written && !name.variable) out = out.replaceAll(name.written, name.value!)
+    here = false
     if (name.variable && name.value !== undefined) {
-      out = out.replace(new RegExp('(?<![\\w-])' + literal(name.variable) + '\\s*:\\s*' + literal(name.value) + '\\s*;\\s*', 'g'), '')
+      out = out.replace(new RegExp('(?<![\\w-])' + literal(name.variable) + '\\s*:\\s*' + literal(name.written ?? name.value) + '\\s*;\\s*', 'g'), '')
       out = out.replace(new RegExp('var\\(' + literal(name.variable) + '\\)', 'g'), () => name.value!)
     }
   }
@@ -54,7 +57,7 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   if (at < rest.length) return 'rule gone, changed or moved: ' + rest[at].key.slice(0, 300)
   if (before.styles.length !== after.styles.length) return 'styles: ' + before.styles.length + ' | ' + after.styles.length
   // The browser lists every variable on every element, the new names' own too. Those are left out only with the exact value
-  const own = new Set(names.flatMap(n => n.variable ? [n.variable + ': ' + n.value] : []))
+  const own = new Set(names.flatMap(n => n.variable ? [n.variable + ': ' + (n.written ?? n.value)] : []))
   const lines = (style: string) => style.split('\n').filter(line => !own.has(line))
   for (const [i, style] of before.styles.entries()) if (style !== after.styles[i]) {
     const a = lines(style), b = lines(after.styles[i]), n = Math.max(a.length, b.length)

@@ -54,35 +54,39 @@ function sizeOf(text: string, own: Set<string>) {
   if (!own.has(name) && !/^(?:\d*\.?\d*(?:xs|sm|md|lg|xl)|base|\[(?:length:|-?[\d.]|calc\(|clamp\(|min\(|max\()\S*\]|\(length:\S+\))$/.test(name)) return undefined
   return { group: m[1] + m[3], start, end: start + m[2].length, value: typed.exec(m[2])?.[1] }
 }
-type Word = { group: string; from: number; to: number; value?: string; sides: string[] }
-function wordsOf(source: Source, group: Group, own: Set<string>): Word[] {
+/** How one kind of value is read in a class. groups: what it stands against, since two that set the same thing on one element can't be
+ *  told apart by their order alone; start and end: the part a name replaces; value: what it types, when it is only that */
+export type Reader = { /** Text a file has to hold for it to be worth reading */ quick: string; read: (text: string, own: Set<string>) => { groups: string[]; start: number; end: number; value?: string } | undefined }
+export const sizeReader: Reader = { quick: 'text-[', read: (text, own) => { const size = sizeOf(text, own); return size && { ...size, groups: [size.group] } } }
+type Word = { groups: string[]; from: number; to: number; value?: string; sides: string[] }
+function wordsOf(source: Source, group: Group, own: Set<string>, reader: Reader): Word[] {
   return group.spans.flatMap(span => [...source.text.slice(span.start, span.end).matchAll(/\S+/g)].flatMap(m => {
-    const size = sizeOf(m[0], own), at = span.start + m.index
+    const size = reader.read(m[0], own), at = span.start + m.index
     if (!size) return []
     // Half a class: the rest of it is worked out when the page runs
     const half = (span.openStart && m.index === 0) || (span.openEnd && m.index + m[0].length === span.end - span.start)
-    return [{ group: size.group, from: at + size.start, to: at + size.end, value: half ? undefined : size.value, sides: span.sides }]
+    return [{ groups: size.groups, from: at + size.start, to: at + size.end, value: half ? undefined : size.value, sides: span.sides }]
   }))
 }
-const meet = (a: Word, b: Word) => a.group === b.group && !a.sides.some(x => b.sides.some(y => x !== y && x.split(':')[0] === y.split(':')[0]))
+const meet = (a: Word, b: Word) => a.groups.some(group => b.groups.includes(group)) && !a.sides.some(x => b.sides.some(y => x !== y && x.split(':')[0] === y.split(':')[0]))
 
-/** Every size typed in a class, as it is written, with how many classes type it; the most used first */
-export function typedSizes(sources: Source[]): Map<string, number> {
+/** Every value of a kind typed in a class, as it is written, with how many classes type it; the most used first */
+export function typedSizes(sources: Source[], reader = sizeReader): Map<string, number> {
   const app = appOf(sources), counts = new Map<string, number>()
-  for (const source of sources) if (source.text.includes('text-[')) {
+  for (const source of sources) if (source.text.includes(reader.quick)) {
     // The same class is in two groups when a helper call sits in an attribute: counted once
     const seen = new Set<number>()
-    for (const group of groupsOf(source, app)) for (const word of wordsOf(source, group, new Set())) if (word.value && !seen.has(word.from)) { seen.add(word.from); counts.set(word.value, (counts.get(word.value) ?? 0) + 1) }
+    for (const group of groupsOf(source, app)) for (const word of wordsOf(source, group, new Set(), reader)) if (word.value && !seen.has(word.from)) { seen.add(word.from); counts.set(word.value, (counts.get(word.value) ?? 0) + 1) }
   }
   return new Map([...counts].sort((a, b) => b[1] - a[1]))
 }
-/** Points each typed size at its name, where that is safe in this app; swapped counts the classes by size */
-export function sizeSwapper(sources: Source[], steps: Step[]) {
+/** Points each typed value at its name, where that is safe in this app; swapped counts the classes by value */
+export function sizeSwapper(sources: Source[], steps: Step[], reader = sizeReader) {
   const app = appOf(sources)
   return (source: Source, names: Map<string, string>): { text: string; swapped: Map<string, number> } => {
     const own = new Set([...steps.map(s => s.name), ...names.values()]), swapped = new Map<string, number>(), edits = new Map<number, Word>(), stays = new Set<number>()
-    if (source.text.includes('text-[')) for (const group of groupsOf(source, app)) {
-      const words = wordsOf(source, group, own)
+    if (source.text.includes(reader.quick)) for (const group of groupsOf(source, app)) {
+      const words = wordsOf(source, group, own, reader)
       for (const word of words) if (word.value && names.has(word.value)) {
         if (group.open || words.some(other => other !== word && meet(word, other))) stays.add(word.from); else edits.set(word.from, word)
       }

@@ -98,6 +98,8 @@ const kinds = {
   vite: { called: 'Vite', dev: 'vite(?:\\s+dev|\\s+serve)?', build: 'vite\\s*build' },
   astro: { called: 'Astro', dev: 'astro\\s+dev', build: 'astro\\s*build' },
   'react-scripts': { called: 'Create React App', dev: 'react-scripts\\s+start', build: 'react-scripts\\s*build' },
+  // It changes how react-scripts builds, and keeps react-scripts in the packages
+  craco: { called: 'CRACO', dev: 'craco\\s+start', build: 'craco\\s*build' },
   'react-router': { called: 'React Router', dev: 'react-router\\s+dev', build: 'react-router\\s*build' },
   remix: { called: 'Remix', dev: 'remix\\s+vite:dev', build: 'remix(?:\\s+vite:)?\\s*build' }
 }
@@ -157,6 +159,8 @@ export async function look(context: any, base: string, path: string, mode: strin
     const answer = await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: 60000 })
     if (!answer || answer.status() >= 400) return undefined
     await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
+    // On a busy Mac an app can still be starting: its root was there and empty (bolt-practices, 23 Dec). One that stays empty is looked at as it is
+    await page.waitForFunction(() => [...document.body?.querySelectorAll('*:not(script, style, link, noscript, template)') ?? []].some(el => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0 && (!!el.textContent?.trim() || /^(img|svg|canvas|video|input|button|iframe)$/i.test(el.tagName)) }), undefined, { timeout: 20000 }).catch(() => undefined)
     // Without transitions while the theme is switched: a sidebar that fades from one to the other was pictured on its way (bolt-practices)
     await page.evaluate((dark: boolean) => { const root = document.documentElement, still = new CSSStyleSheet(), own = [...document.adoptedStyleSheets]; still.replaceSync('*, ::before, ::after { transition: none !important }'); document.adoptedStyleSheets = [...own, still]; if (dark) { root.classList.add('dark'); root.dataset.theme = 'dark' } else { root.classList.remove('dark'); if (root.dataset.theme === 'dark') root.dataset.theme = 'light' }; void root.offsetWidth; for (const el of document.querySelectorAll('*')) void getComputedStyle(el).color; document.adoptedStyleSheets = own; void root.offsetWidth }, mode === 'Dark')
     // Next.js's own badge isn't the app's; its error dialog means the page didn't open

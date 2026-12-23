@@ -2,14 +2,13 @@
 // applied changes edit, on a new branch from the latest main. When Declar's pull request is still open, Publish adds to it
 // ("Update #N") instead of opening a second one. When main has moved, Publish brings it in first (one tap); a conflict stops it.
 // Everything runs through git and the person's own gh sign-in; Declar holds no token.
-import { namesIn } from '../shared/color-roles.ts'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { changedModes, describe, list } from '../shared/changes.ts'
-import { blocksOf } from '../shared/color-roles.ts'
+import { blocksOf, configPlaces, listed, namesIn } from '../shared/color-roles.ts'
 import { kindCount } from '../shared/figma.ts'
 import { cssName, modesOf, type Proposal, type System, type Token } from '../shared/system.ts'
 import { versionOf, type ChatMessage, type Repo, type Thread } from '../shared/workspace.ts'
@@ -105,17 +104,19 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
       what.set(systemFile, [...(what.get(systemFile) ?? []), 'version ' + versionOf(proposalsOf(repo)) + ': ' + plural(tokens, 'color') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '')])
       // A cleanup checked in the app names other kinds of values too
       const values = item.origin.values && namesIn(item.origin.values) ? item.origin.values.names : [], roles = item.origin.roles.length + values.length, what1 = values.length ? 'value' : 'role', into = [...new Set((item.origin.merged ?? []).map(m => m.into))]
-      const names = new Set([...item.origin.roles.map(role => role.name), ...into.map(name => cssName(name).slice(2)), ...values.map(v => v.name.slice(v.name.indexOf('-') + 1))])
+      const names = new Set([...item.origin.roles.map(role => role.name), ...into.map(name => cssName(name).slice(2)), ...values.map(v => v.name.includes('-') ? v.name.slice(v.name.indexOf('-') + 1) : '')])
       for (const change of item.changes) {
         if (change.kind !== 'code') continue
         const edits = (change.value as { edits: { before: string; after: string }[] }).edits
-        if (change.id === item.origin.config) what.set(change.id, [...(what.get(change.id) ?? []), plural(roles, what1) + ' under ' + [...(item.origin.roles.length ? ['theme.extend.colors'] : []), ...(values.length ? ['theme.extend.fontSize'] : [])].join(' and ')])
+        if (change.id === item.origin.config) what.set(change.id, [...(what.get(change.id) ?? []), plural(item.origin.roles.length + values.filter(v => !v.own).length, what1) + ' under ' + listed([...(item.origin.roles.length ? ['theme.extend.colors'] : []), ...configPlaces(values)])])
         else if (/\.(css|scss|sass|less|pcss)$/.test(change.id)) {
           // Only the blocks it changes: with nothing named, a merge adds a Tailwind name alone
           const blocks = blocksOf(item.origin, edits), own = values.length ? blocks : blocks.filter(b => b !== '@theme inline'), theme = blocks.length > own.length
-          what.set(change.id, [...(what.get(change.id) ?? []), own.length ? (roles ? plural(roles, what1) : plural(into.length, 'token')) + ' under ' + own.join(' and ') + (theme ? ', and in @theme inline' : '') : 'a Tailwind name in @theme inline'])
+          what.set(change.id, [...(what.get(change.id) ?? []), own.length ? (roles ? plural(roles - values.filter(v => v.own).length, what1) : plural(into.length, 'token')) + ' under ' + own.join(' and ') + (theme ? ', and in @theme inline' : '') : 'a Tailwind name in @theme inline'])
         } else {
-          const swaps = [...names].reduce((n, name) => n + edits.reduce((m, edit) => m + (edit.after.match(new RegExp('-' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g'))?.length ?? 0), 0), 0)
+          // border-1.5 is also in p-1.5, and border stands alone: only what the change brought counts
+          const inIt = (text: string, name: string) => text.match(name ? new RegExp('-' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g') : /(?<![\w-])(?:border(?:-[xytrblse])?|divide-[xy]|ring|rounded(?:-[a-z]{1,2})?)(?![\w-])/g)?.length ?? 0
+          const swaps = [...names].reduce((n, name) => n + edits.reduce((m, edit) => m + Math.max(0, inIt(edit.after, name) - (values.length ? inIt(edit.before, name) : 0)), 0), 0)
           classes.set(change.id, (classes.get(change.id) ?? 0) + swaps)
           what.set(change.id, [...(what.get(change.id) ?? []), plural(swaps, 'class', 'classes') + (values.length ? ' read the tokens' : ' read the roles')])
         }

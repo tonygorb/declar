@@ -28,7 +28,7 @@ const now = (id: string) => proposalsOf(repo).find(p => p.id === id)!, valuesOf 
 
 test('the change holds its colors alone until the check, and can’t be applied while it is asked for', { skip: process.platform !== 'darwin' }, () => {
   const { id } = draft()
-  assert.deepEqual(valuesOf(id), { names: [{ kind: 'text', name: 'text-2xs', value: '11px', places: 3 }], left: 1, state: 'ask', runs: 'npm run build and npm run dev' })
+  assert.deepEqual(valuesOf(id), { names: [{ kind: 'text', id: 'text.2xs', name: 'text-2xs', value: '11px', places: 3 }], left: 1, state: 'ask', runs: 'npm run build and npm run dev' })
   assert.ok(!JSON.stringify(now(id).changes).includes('text-2xs'))
   assert.throws(() => decideProposal(repo, id, 'apply'), /hasn’t been checked in your app yet/)
   assert.match(reportOf(repo, now(id))!, /I can give 2 of them a name: a color and a text size\. The one you repeat most is/)

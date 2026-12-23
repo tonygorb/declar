@@ -10,8 +10,7 @@ import { installedTheme, lockedTailwind, tailwind3, tailwindConfigs } from './ta
 import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
 import { notInstalled } from './capture.ts'
 import { valuesFor } from './value-turn.ts'
-import { tokenKey } from '../shared/css-tokens.ts'
-import { configBlocked, configColors, configHome, configTheme, sizeVariable, usedNames } from './tailwind-colors.ts'
+import { configBlocked, configColors, configHome, configTheme, usedNames } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { colorRolesDraft, colorsWhy, valuesWhy, type ColorQuestion, type ColorRoles, type CleanupInput } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
@@ -298,8 +297,8 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     // every change that isn't one of the colors change's own roles or class edits, and the draft's title
     const roles = new Set((was.origin.roles as { name: string; id?: string }[]).map(role => role.id ?? role.name))
     const fresh = new Set(draft.changes.map(change => change.kind + ':' + (change as { id?: string }).id))
-    // Text sizes it had after a check are drafted again, and wait for the next one
-    const sized = new Set((was.origin.values?.names ?? []).map(v => tokenKey(sizeVariable(v.name.slice(v.name.indexOf('-') + 1)))))
+    // Sizes, corners and borders it had after a check are drafted again, and wait for the next one
+    const sized = new Set((was.origin.values?.names ?? []).flatMap(v => v.id ? [v.id] : []))
     const left = new Set((was.origin.roles as { value: string }[]).map(role => 'color.' + role.value))
     const held = was.changes.filter(change => change.kind !== 'code' && !(change.kind === 'token' && !change.value && left.has(change.id)) && !(change.kind === 'token' && sized.has(change.id)) && !(change.kind === 'token' && roles.has(change.id)) && !fresh.has(change.kind + ':' + (change as { id?: string }).id))
     // A role that names the same color keeps the value a follow-up gave it: answering a question put the teal back to orange (review, 22 Dec)
