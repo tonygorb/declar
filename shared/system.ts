@@ -120,6 +120,8 @@ export type Proposal = Draft & {
   status: 'pending' | 'applied' | 'rejected'
   before: (Change['value'])[]
   appliedRevision?: string
+  /** The stylesheet to add an empty line to if the app starts with its old styles (sc-clean-change-applied, -undone) */
+  stylesKept?: string
   /** An edit to the system file Declar didn't make (agentic validation 17 Dec, fix 2, option A): the file as it was
    *  edited. Declar keeps serving the approved file; Apply makes this the approved file, Reject writes the approved one back. */
   outside?: { raw: string }

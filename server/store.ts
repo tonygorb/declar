@@ -604,7 +604,7 @@ export function codeContext(repo: Repo, id: string) {
  *  missing on screen each time (an app we tested on's demo, Next 16.2.4, 23 Dec). Changed once more a moment later, it is read. So everything is written
  *  at once, the stylesheet with an empty line at its end, and that line goes 1.5 seconds later: stopped in between, the app is whole.
  *  Only where that server has run: .next/dev is its folder */
-export const nextDevRan = (path: string): boolean => { const dir = dirname(path); return dir !== path && (existsSync(join(dir, '.next/dev')) || !existsSync(join(dir, '.git')) && nextDevRan(dir)) }
+const nextDevRan = (path: string): boolean => { const dir = dirname(path); return dir !== path && (existsSync(join(dir, '.next/dev')) || !existsSync(join(dir, '.git')) && nextDevRan(dir)) }
 /** Whatever was written there since stays */
 const again = (path: string, text: string) => { setTimeout(() => { try { if (readFileSync(path, 'utf8') === text + '\n') writeFileSync(path, text) } catch { /* gone or locked: the empty line does no harm */ } }, 1500) }
 /** Writes a change's files, all of them or none: when one can't be written, the ones before it go back as they were (23 Dec: a
@@ -715,6 +715,10 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       if (item.revertOf) namesStillUsed(repo, edits)
       putCode(edits, () => writeText(join(repo.path, systemFile), text))
       noteApproved(repo, text)
+      // Next's dev server, off right now, starts with the styles it kept when the stylesheet and other files changed together. Saving
+      // the stylesheet as it is doesn't make it read it again; any change does (measured on 16.2.4)
+      const files = item.changes.flatMap(change => change.kind === 'code' && change.value ? [change.id] : []), sheet = files.length > 1 ? files.find(file => file.endsWith('.css') && nextDevRan(join(repo.path, file))) : undefined
+      if (sheet) item.stylesKept = sheet
       item.status = 'applied'
     }
     write(area(repo, 'proposals.json'), source.proposals)
