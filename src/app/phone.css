@@ -56,6 +56,7 @@
   border-radius: 20px 20px 0 0; padding: 8px 16px calc(28px + env(safe-area-inset-bottom)); box-shadow: var(--elev-dialog);
   display: flex; flex-direction: column; }
 .phone .d-dialog > * { min-width: 0; max-width: 100%; }
+.phone .d-dialog > .dbody { max-width: none; } /* its side margins take it 8px past each edge, so its cards end where the buttons do */
 /* The sheet keeps its handle, head and buttons; only its body scrolls (the dialog height rule, 13 Dec) */
 .phone .d-dialog > .dbody > * { min-width: 0; max-width: 100%; }
 .phone .d-dialog::before { content: ""; display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--ink-4); opacity: .5; margin: 0 auto 4px; }
