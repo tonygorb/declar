@@ -92,13 +92,16 @@ function quiet(root: Node, body: Node[]) {
   })
 }
 
+/** A class prefix (tw-). shadcn and Lovable write prefix: "", which is none */
+const prefixed = (root: Node | undefined) => { const at = prop(root, 'prefix'), value = dig(at?.value); return !!at && !(value?.type === 'StringLiteral' && value.value === '') }
+
 function readConfig(text: string): Read | undefined {
   const found = configObject(text)
   if (!found) return undefined
   const { root, body } = found, stock = stockNames(body)
   const out: Read = { written: [], other: new Map(), groups: new Map(), stock: true, unknown: false, left: new Map(), strings: new Map() }
   // A preset or a class prefix changes names from outside this file
-  if (prop(root, 'presets') || prop(root, 'prefix') || properties(root).some(item => item.type !== 'ObjectProperty')) return { ...out, stock: false, unknown: 'file' }
+  if (prop(root, 'presets') || prefixed(root) || properties(root).some(item => item.type !== 'ObjectProperty')) return { ...out, stock: false, unknown: 'file' }
   const drop = (name: string) => { out.written = out.written.filter(color => color.path[0] !== name); out.groups.delete(name); for (const names of [out.other, out.left]) for (const [other, group] of names) if (group === name) names.delete(other) }
   // colors.white, colors.blue[500]: one of Tailwind's own, by its place
   const stockValue = (node: Node | undefined): string | undefined => {
@@ -363,7 +366,10 @@ export function configClosed(configs: { path: string; text: string }[]) {
   // theme.textColor stands in for the colors text classes read, so text-brand would name nothing
   const theme = objectAt(configObject(configs[0].text)?.root, 'theme'), list = ownLists.find(name => prop(theme, name))
   if (list && read?.unknown !== 'file') return configs[0].path + ' gives ' + list + ' a list of its own, so some classes couldn’t read a new name. Nothing was changed.'
-  return !read ? configs[0].path + ' is built by code Declar doesn’t run, so it can’t add names there. Nothing was changed.'
+  if (read && prefixed(configObject(configs[0].text)?.root)) return configs[0].path + ' puts a prefix on every class, so Declar can’t add names there safely. Nothing was changed.'
+  // colors: () => ({ … }) types them out in this file, inside a function
+  const made = [prop(configObject(configs[0].text)?.root, 'theme'), prop(theme, 'colors'), prop(theme, 'extend'), prop(objectAt(theme, 'extend'), 'colors')].some(item => /Function|^Call/.test(dig(item?.value)?.type ?? ''))
+  return !read || made ? configs[0].path + ' is built by code Declar doesn’t run, so it can’t add names there. Nothing was changed.'
     : read.unknown === 'file' ? configs[0].path + ' brings in settings from another file, so Declar can’t add names there safely. Nothing was changed.' : undefined
 }
 /** An app's Tailwind 3 config as the place new color names go (D118, D124). `sheet`: the stylesheet its variables are in; `code`: the
