@@ -879,7 +879,7 @@ export function sourceParts(token: Token, mode?: string) {
   return Object.fromEntries(parts.map(([part, value]) => [part, String(value)])) as Record<string, string>
 }
 
-function declarations(system: System, mode?: string, every = false) {
+export function declarations(system: System, mode?: string, every = false) {
   // In the source's order where the system keeps one (D072), else by name
   return inOrder(system, Object.entries(system.tokens)).flatMap(([key, token]) => {
     if (mode && !every && !(token.modes && Object.hasOwn(token.modes, mode))) return []

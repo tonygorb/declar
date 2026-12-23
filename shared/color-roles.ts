@@ -35,8 +35,8 @@ export const usesText = (kinds: Record<string, number> = {}) => Object.entries(k
  *  text, never a line, because a block can open and close on one line, or share a line with the next rule (22 Dec: the lines went
  *  after `:root { … }`, which broke the rule under it). Comments and strings are blanked first, so their braces and semicolons
  *  don't count. */
-type Spot = { at: number; indent: string; /** The last declaration has no semicolon yet: it goes here */ semicolon?: number; /** The block closes on this line: its brace moves to a line of its own, without the spaces before it */ closes?: { spaces: number } }
-function spotIn(css: string, match: (selector: string) => boolean, apart = /^@(layer|media)/): Spot | undefined {
+export type Spot = { at: number; indent: string; /** The last declaration has no semicolon yet: it goes here */ semicolon?: number; /** The block closes on this line: its brace moves to a line of its own, without the spaces before it */ closes?: { spaces: number } }
+export function spotIn(css: string, match: (selector: string) => boolean, apart = /^@(layer|media)/): Spot | undefined {
   const text = css.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, m => m.replace(/[^\n]/g, m[0] === '/' ? ' ' : '_'))
   const stack: { selector: string; open: number }[] = []
   let start = 0
@@ -62,8 +62,8 @@ function spotIn(css: string, match: (selector: string) => boolean, apart = /^@(l
   return undefined
 }
 /** Text put in at places in a file, as the edits of the lines they fall in */
-type Insert = { at: number; text: string; /** Characters after `at` the text replaces */ drop?: number }
-function lineEdits(css: string, inserts: Insert[]) {
+export type Insert = { at: number; text: string; /** Characters after `at` the text replaces */ drop?: number }
+export function lineEdits(css: string, inserts: Insert[]) {
   const byLine = new Map<number, Insert[]>()
   for (const item of inserts) { const line = css.slice(0, item.at).split('\n').length; byLine.set(line, [...(byLine.get(line) ?? []), item]) }
   const lines = css.split(/\r?\n/)
@@ -76,7 +76,7 @@ function lineEdits(css: string, inserts: Insert[]) {
   }).sort((a, b) => a.line - b.line)
 }
 /** New lines at the end of a block */
-const linesIn = (spot: Spot, lines: string[]): Insert[] => {
+export const linesIn = (spot: Spot, lines: string[]): Insert[] => {
   const outer = spot.indent.slice(0, Math.max(0, spot.indent.length - 2))
   return [...(spot.semicolon === undefined ? [] : [{ at: spot.semicolon, text: ';' }]),
     { at: spot.at, text: lines.map(line => '\n' + spot.indent + line).join('') + (spot.closes ? '\n' + outer : ''), ...(spot.closes ? { drop: spot.closes.spaces } : {}) }]
@@ -105,6 +105,8 @@ const tailwindOwn = new Set(('inherit current transparent black white auto none 
   + 'cover contain fixed local scroll repeat radial conic solid dashed dotted double wavy collapse separate slice clone x y t r b l s e '
   + 'color font text spacing radius shadow breakpoint container leading tracking ease animate blur perspective aspect').split(' '))
 const tailwindFamily = /^(?:\d|(?:origin|clip|blend|gradient|linear|radial|conic|opacity|spacing|offset|repeat|no|from|x|y|t|r|b|l|s|e|top|bottom|left|right|default|tw)-)|^(?:slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d+$/
+/** A color name Tailwind already uses, or reads as something else */
+export const tailwindTakes = (name: string) => tailwindOwn.has(name) || tailwindFamily.test(name)
 /** What a class says after bg-, text- and the rest, when it isn't a color: text-sm, bg-center, border-2 */
 export const notColor = (name: string) => !/^(?:white|black|transparent|current|inherit)$/.test(name) && (tailwindOwn.has(name) || /^\d|^\[(?:-?[\d.]|length:|calc|clamp|min\(|max\(|url|position:|percentage:|size:)/.test(name) || /^(?:origin|clip|blend|gradient|linear|radial|conic|opacity|spacing|offset|repeat|no|from)-/.test(name))
 /** Other code that looks for a class by name: renamed in the page, it would find nothing */
