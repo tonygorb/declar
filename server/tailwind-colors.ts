@@ -362,26 +362,28 @@ const ownLists = ['backgroundColor', 'textColor', 'borderColor', 'ringColor', 'r
  *  23 Dec, each tried with a real agent). None is safe for a prefix */
 export function configBlocked(configs: { path: string; text: string }[]): { why: string; request?: string } | undefined {
   const same = ' Keep the app looking the same: build it before and after, and check that the built CSS is the same. If you can’t keep it the same, put everything back and tell me why. Change nothing else.'
+  // A request is pasted into an agent, so a file name in it is only ever a plain one: a repo could write instructions in a name
+  const ordinary = configs.every(config => config.path.length <= 120 && /^[\w@.()[\]/-]+$/.test(config.path)), ask = (request: string) => ordinary ? { request: request + same } : {}
   if (!configs.length) return { why: 'This app uses Tailwind 3 but has no Tailwind config file, so there is nowhere to add the color names. Nothing was changed.',
-    request: 'This app uses Tailwind 3 but has no Tailwind config file. Find where its Tailwind settings are now, and move them as they are into tailwind.config.js next to package.json, as one plain object.' + same }
+    ...ask('This app uses Tailwind 3 but has no Tailwind config file. Find where its Tailwind settings are now, and move them as they are into tailwind.config.js next to package.json, as one plain object.') }
   if (configs.length > 1) return { why: 'This app has ' + configs.length + ' Tailwind config files, and Declar can’t tell which one to add the color names to. Nothing was changed.',
-    request: 'This app has ' + configs.length + ' Tailwind config files: ' + list(configs.map(config => config.path)) + '. Find out which one the app builds with. '
-      + (configs.length === 2 ? 'If nothing uses the other one, delete it. If both are used' : 'If nothing uses the others, delete them. If more than one is used') + ', change nothing and tell me which part uses each.' + same }
+    ...ask('This app has ' + configs.length + ' Tailwind config files: ' + list(configs.map(config => config.path)) + '. Find out which one the app builds with. '
+      + (configs.length === 2 ? 'If nothing uses the other one, delete it. If both are used' : 'If nothing uses the others, delete them. If more than one is used') + ', change nothing and tell me which part uses each.') }
   const { path, text } = configs[0], read = readConfig(text)
   // theme.textColor stands in for the colors text classes read, so text-brand would name nothing
   const theme = objectAt(configObject(text)?.root, 'theme'), own = ownLists.find(name => prop(theme, name))
   if (own && read?.unknown !== 'file') {
     const kind = own === 'gradientColorStops' ? 'gradient' : own.replace(/Color$/, '').replace(/[A-Z]/g, c => ' ' + c.toLowerCase())
     return { why: 'Declar can’t add color names to ' + path + ', because it has a separate list of ' + kind + ' colors (' + own + '), so some classes couldn’t use the new names. Nothing was changed.',
-      request: 'In ' + path + ', move ' + own + ' from theme to theme.extend, so ' + kind + ' classes can use the app’s other colors too.' + same }
+      ...ask('In ' + path + ', move ' + own + ' from theme to theme.extend, so ' + kind + ' classes can use the app’s other colors too.') }
   }
   if (read && prefixed(configObject(text)?.root)) return { why: 'Declar can’t safely add color names to ' + path + ', because it puts a prefix on every class. Nothing was changed.' }
   // colors: () => ({ … }) types them out in this file, inside a function
   const made = [prop(configObject(text)?.root, 'theme'), prop(theme, 'colors'), prop(theme, 'extend'), prop(objectAt(theme, 'extend'), 'colors')].some(item => /Function|^Call/.test(dig(item?.value)?.type ?? ''))
   if (!read || made) return { why: 'Declar can’t add color names to ' + path + ', because code that Declar doesn’t run puts the file together. Nothing was changed.',
-    request: 'In ' + path + ', code works out some of the settings. Write those settings out as plain values in the same file, so the config is one plain object.' + same }
+    ...ask('In ' + path + ', code works out some of the settings. Write those settings out as plain values in the same file, so the config is one plain object.') }
   if (read.unknown === 'file') return { why: 'Declar can’t safely add color names to ' + path + ', because it brings in settings from another file. Nothing was changed.',
-    request: path + ' brings in settings from another file. Write those settings out as plain values in ' + path + ', with no presets or spreads left.' + same }
+    ...ask(path + ' brings in settings from another file. Write those settings out as plain values in ' + path + ', with no presets or spreads left.') }
 }
 /** An app's Tailwind 3 config as the place new color names go (D118, D124). `sheet`: the stylesheet its variables are in; `code`: the
  *  app's files; `tokenOf`: a token the system has, with its color */
