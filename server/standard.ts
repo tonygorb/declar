@@ -6,13 +6,14 @@ import type { Repo } from '../shared/workspace.ts'
 import { declaredOf, fontsOf, readStandard, type Standard } from '../shared/standard.ts'
 import { sources, styles } from './adopt.ts'
 import { resolveIn } from './loaded.ts'
-import { tailwind3 } from './tailwind.ts'
+import { tailwind3, tailwindConfigs } from './tailwind.ts'
+import { configClosed, configHome } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { colorRolesDraft, type ColorQuestion, type CleanupInput } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
 import { resolveToken } from '../shared/system.ts'
 import { typedColors, type Place } from '../shared/mess.ts'
-import { classSwapper } from './class-colors.ts'
+import { classSwapper, order, order3 } from './class-colors.ts'
 
 export type FoundComponent = { name: string; file: string; parts: number; variants?: number; sizes?: number; importedIn: number
   /** sc-std-component: every <Name> the app writes outside the ui folder, and the files they're in */ uses?: number; usedIn?: number
@@ -208,16 +209,17 @@ export function stylesheetOf(repo: Repo, files: { path: string; text: string }[]
   return css.find(f => f.path === named) ?? css.find(f => /@theme\s+inline/.test(f.text)) ?? css.find(f => /:root\s*\{/.test(f.text))
 }
 
-export const noNames = 'This app uses Tailwind 3. The names Declar adds need Tailwind 4, so these colors would disappear from your screens. Nothing was changed.'
+const startsTailwind = (f: { path: string; text: string }) => /\.css$/.test(f.path) && /@import\s+(?:url\()?["']tailwindcss(?:\/utilities(?:\.css)?)?["']|@tailwind\s+utilities/.test(f.text.replace(/\/\*[\s\S]*?\*\//g, ''))
 export const noStart = 'No stylesheet here starts Tailwind 4, so its classes couldn’t read the new names. Nothing was changed.'
 export const twoStarts = 'This app starts Tailwind in more than one stylesheet, and a page that loads another one couldn’t read the new names. Nothing was changed.'
-/** Why a class in this app couldn't read a name Declar adds, or undefined. A class can only read a name Tailwind knows: Tailwind 3
- *  skips the @theme lines this adds, so every color given a name would stop showing (22 Dec, built with 3.4.19: ten classes, no
- *  rule for any of them). With two stylesheets that start Tailwind, a page may load the one without the names */
+/** Why a class in this app couldn't read a name Declar adds, or undefined. A class can only read a name Tailwind knows: Tailwind 4
+ *  reads them in the stylesheet, and Tailwind 3 in its config, never in @theme (22 Dec, built with 3.4.19: ten classes, no rule for
+ *  any of them). With two stylesheets that start Tailwind 4, a page may load the one without the names */
 export function namesBlocked(repo: Repo) {
-  if (tailwind3(repo, styles(repo))) return noNames
+  const three = tailwind3(repo, styles(repo))
   // Only stylesheets the app loads: a template kept in the repo starts nothing
-  const loaded = new Set(styles(repo)), starts = sources(repo).filter(f => loaded.has(f.path) && /\.css$/.test(f.path) && /@import\s+(?:url\()?["']tailwindcss(?:\/utilities(?:\.css)?)?["']|@tailwind\s+utilities/.test(f.text.replace(/\/\*[\s\S]*?\*\//g, ''))).length
+  const loaded = new Set(styles(repo)), starts = sources(repo).filter(f => loaded.has(f.path) && startsTailwind(f)).length
+  if (three) return starts ? configClosed(tailwindConfigs(repo)) : noStart.replace('Tailwind 4', 'Tailwind 3')
   return starts > 1 ? twoStarts : starts ? undefined : noStart
 }
 /** "Make tokens from them" (sc-std-change): the agent's role names as one change, or that change revised (same id) */
@@ -226,11 +228,16 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   if (blocked) throw new Error(blocked)
   const files = sources(repo)
   const read = standardOf(repo)
-  const colors = read.parts.find(p => p.part === 'Color')!.groups.flatMap(g => g.values)
+  const three = tailwind3(repo, styles(repo))
+  // Tailwind 3's own colors come in as tokens under their own names (server/tailwind-colors.ts), so only typed ones are left to name
+  const colors = three ? [] : read.parts.find(p => p.part === 'Color')!.groups.flatMap(g => g.values)
   const stylesheet = stylesheetOf(repo, files)
-  if (!stylesheet) throw new Error('The app loads no stylesheet with :root to add tokens to.')
+  if (!stylesheet && !three) throw new Error('The app loads no stylesheet with :root to add tokens to.')
   const { system, revision } = readSystem(repo)
-  const { draft, origin } = colorRolesDraft(classSwapper(files), input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name], (name, mode) => { try { const token = resolveToken(system.tokens, name, mode); return token.type === 'color' ? colorLike('#ffffff', token.value as never) : undefined } catch { return undefined } })
+  const tokenAt = (name: string, mode?: string) => { try { const token = resolveToken(system.tokens, name, mode); return token.type === 'color' ? token : undefined } catch { return undefined } }
+  // A page that loads another stylesheet wouldn't have the variable: with two, the color itself goes in the config
+  const home = three ? configHome(tailwindConfigs(repo)[0], files.filter(f => styles(repo).includes(f.path) && startsTailwind(f)).length > 1 ? undefined : stylesheet?.text, files, id => { const token = tokenAt(id); return token && { token: system.tokens[id], value: token.value } }) : undefined
+  const { draft, origin } = colorRolesDraft(classSwapper(files, three ? order3 : order), input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home)
   const kept = [...new Set(input.keep ?? [])]
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
   const full = { ...origin, ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }
@@ -241,12 +248,12 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     if (was.status !== 'pending' || was.author !== author) throw new Error('Only the agent that drafted this change can revise it, while it waits for review.')
     // Test round 8 (Priya, Elif): a colors change that joined another draft (D131) keeps what that draft held when it is revised:
     // every change that isn't one of the colors change's own roles or class edits, and the draft's title
-    const roles = new Set((was.origin.roles as { name: string }[]).map(role => role.name))
+    const roles = new Set((was.origin.roles as { name: string; id?: string }[]).map(role => role.id ?? role.name))
     const fresh = new Set(draft.changes.map(change => change.kind + ':' + (change as { id?: string }).id))
     const held = was.changes.filter(change => change.kind !== 'code' && !(change.kind === 'token' && roles.has(change.id)) && !fresh.has(change.kind + ':' + (change as { id?: string }).id))
     // A role that names the same color keeps the value a follow-up gave it: answering a question put the teal back to orange (review, 22 Dec)
-    const said = new Map(was.origin.roles.map(role => [role.name, role.value])), given = new Map<string, unknown>()
-    for (const change of was.changes) if (change.kind === 'token' && change.value && said.has(change.id) && said.get(change.id) === origin.roles.find(role => role.name === change.id)?.value) given.set(change.id, change.value)
+    const said = new Map(was.origin.roles.map(role => [role.id ?? role.name, role.value])), given = new Map<string, unknown>()
+    for (const change of was.changes) if (change.kind === 'token' && change.value && said.has(change.id) && said.get(change.id) === origin.roles.find(role => (role.id ?? role.name) === change.id)?.value) given.set(change.id, change.value)
     const changes = syncAddedLines(files, draft.changes.map(change => change.kind === 'token' && given.has(change.id) ? { ...change, value: given.get(change.id) } as typeof change : change), system.modes ?? [], new Set(given.keys()), resolver(system, [...draft.changes.filter(change => !given.has(change.id)), ...was.changes.filter(change => change.kind === 'token')]))
     return reviseProposal(repo, input.id, { ...draft, ...(held.length ? { title: was.title } : {}), changes: [...changes, ...held] }, full)
   }

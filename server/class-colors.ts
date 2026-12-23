@@ -110,6 +110,8 @@ export function order(a: string, z: string) {
   }
   return Math.sign(a.length - z.length)
 }
+/** Tailwind 3's: the plain order of their characters, so gray-100 comes before gray-50 (23 Dec, built with 3.3.6 and 3.4.17) */
+export const order3 = (a: string, z: string) => a < z ? -1 : a > z ? 1 : 0
 type App = { /** cn and twMerge, when they are tailwind-merge */ merges: Set<string>; has: (component: string) => boolean; /** A component from a package, or one whose file merges the classes it is given */ takes: (component: string) => boolean; /** Every color class the app writes, by group */ all: Map<string, Set<string>> }
 function appOf(sources: Source[]): App {
   const code = sources.filter(f => /\.(tsx|jsx|ts|js|mjs|vue|svelte|astro)$/.test(f.path)), merges = new Set<string>()
@@ -129,7 +131,7 @@ function appOf(sources: Source[]): App {
 
 /** Points each color class at its name, where that is safe in this app. A color is as the class writes it: orange-500, or
  *  [#9bdf26] in lowercase */
-export function classSwapper(sources: Source[]): Swap {
+export function classSwapper(sources: Source[], sorts = order): Swap {
   const app = appOf(sources), read = new Map<string, Group[]>()
   return (source, names) => {
     const swapped: ReturnType<Swap>['swapped'] = new Map()
@@ -149,8 +151,8 @@ export function classSwapper(sources: Source[]): Swap {
       const together = (a: string[], b: string[]) => !a.some(x => b.some(y => x !== y && x.split(':')[0] === y.split(':')[0]))
       // The color that shows is the same before and after: each pair that can meet keeps its order
       const keeps = (w: typeof words[number], other: string, now?: string) => {
-        const was = order(w.name, other)
-        return was === 0 || (was === order(w.to!.name, other) && (now === undefined || was === order(w.to!.name, now)))
+        const was = sorts(w.name, other)
+        return was === 0 || (was === sorts(w.to!.name, other) && (now === undefined || was === sorts(w.to!.name, now)))
       }
       const safe = (w: typeof words[number]) => words.every(o => o === w || o.group !== w.group || !together(w.sides, o.sides) || keeps(w, o.name, o.to?.name))
         && (!group.open || [...app.all.get(w.group) ?? []].every(name => keeps(w, name, renamed(name)?.name)))

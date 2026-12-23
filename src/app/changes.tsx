@@ -279,7 +279,9 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const sw = (css?: string) => <span className="sw" style={{ background: css }} />
   const code = proposal.changes.filter(c => c.kind === 'code')
   // A change that only points classes at tokens the stylesheet has edits no stylesheet
-  const sheet = /\.(css|scss|sass|less|pcss)$/.test(code[0]?.id ?? '') ? code[0] : undefined, files = code.filter(c => c !== sheet)
+  const sheet = /\.(css|scss|sass|less|pcss)$/.test(code[0]?.id ?? '') ? code[0] : undefined
+  // On Tailwind 3 the names go in the app's config
+  const config = code.find(c => c.id === o.config), files = code.filter(c => c !== sheet && c !== config)
   const lines = sheet?.kind === 'code' && sheet.value ? sheet.value.edits.reduce((n, e) => n + e.after.split('\n').length - e.before.split('\n').length, 0) : 0
   const classes = o.roles.reduce((n, r) => n + r.classes, 0) + (o.merged ?? []).reduce((n, m) => n + m.classes, 0)
   // Every class that reads the new token: its own color's, and the ones merged into it
@@ -316,11 +318,12 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
     {o.stay.some(s => !kept.includes(s)) && <><h2 className="ovs">Stay classes<small>{o.stay.filter(s => !kept.includes(s)).length}</small></h2>
       <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place.</p></>}
     {!!o.left && <div className="cnote"><p>{plural(o.left, 'other color')} typed in your code {o.left === 1 ? 'was' : 'were'} left as {o.left === 1 ? 'it is' : 'they are'}.</p></div>}
-    <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + (sheet ? 2 : 1), 'file')}</small></h2>
+    <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(code.length + 1, 'file')}</small></h2>
     <FileRows rows={[
       // Its tokens are the rows above, so the system file's row doesn't open
       { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: fresh ? '+' + plural(fresh, 'token') : '' },
       ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: listed(blocksOf(o, editsOf(sheet))), unit: '+' + plural(lines, 'line'), code: [sheet] }] : []),
+      ...(config ? [{ key: config.id, icon: 'file-code', name: config.id, what: 'theme.extend.colors', unit: '+' + plural(o.roles.filter(r => !r.had).length, 'color'), code: [config] }] : []),
       ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: clean ? 'classes read the tokens' : swapped, unit: clean ? '+' + lineCounts(others)[0] + ' −' + lineCounts(others)[1] : plural(classes, 'class', 'classes'), code: others }] : [])]} />
     {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCount(edits)[0]}</i> <i className="m">−{lineCount(edits)[1]}</i></span></div>
       {diffRows(edits, shown.id)}</div>}
@@ -349,18 +352,20 @@ export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: P
   if (o.roles.length !== 1 || o.questions.length || o.merged?.length) return <>{why}<ColorRolesBody proposal={proposal} applied={applied} agent /></>
   const r = o.roles[0]
   const code = proposal.changes.filter(c => c.kind === 'code')
-  const files = code.length - 1, blocks = code[0] ? blocksOf(o, editsOf(code[0])) : []
+  const config = code.find(c => c.id === o.config), sheet = /\.(css|scss|sass|less|pcss)$/.test(code[0]?.id ?? '') ? code[0] : undefined, pages = code.filter(c => c !== sheet && c !== config)
+  const files = pages.length, blocks = sheet ? blocksOf(o, editsOf(sheet)) : []
   const sw = <span style={{ display: 'block', width: 120, height: 72, borderRadius: 'var(--r-object)', background: r.css }} />
   const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
   return <>
     <div className="cmp"><div className="cc"><div className="cl"><b>{l1}</b><small>{r.value}</small></div><div className="cv2">{sw}</div><div className="cf">A Tailwind class in {plural(r.classes, 'place')}, {plural(files, 'file')}. No token holds it.</div></div>
       <div className="cc"><div className="cl"><b>{l2}</b><small>{r.name}</small></div><div className="cv2">{sw}</div><div className="cf">Same color. The classes read {r.name}.</div></div></div>
     {why}
-    <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>1 token · {plural(files + 1, 'file')}</small></h2>
+    <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>1 token · {plural(code.length, 'file')}</small></h2>
       <FileRows rows={[
         { key: 'token', icon: 'palette', name: r.name, what: 'new · ' + r.css + (modes.length > 1 ? ' · ' + modes.join(' and ') : '') },
-        ...(code[0] ? [{ key: code[0].id, icon: 'file-css', name: code[0].id, what: 'adds --' + r.name + ' under ' + listed(blocks.filter(b => b !== '@theme inline')) + (blocks.includes('@theme inline') ? ', and --color-' + r.name + ' in @theme inline' : ''), code: [code[0]] }] : []),
-        { key: 'files', icon: 'file-code', name: plural(files, 'file'), what: r.classes + ' ' + r.value + (r.classes === 1 ? ' class becomes ' : ' classes become ') + r.name, code: code.slice(1) }]} /></div>
+        ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: 'adds --' + r.name + ' under ' + listed(blocks.filter(b => b !== '@theme inline')) + (blocks.includes('@theme inline') ? ', and --color-' + r.name + ' in @theme inline' : ''), code: [sheet] }] : []),
+        ...(config ? [{ key: config.id, icon: 'file-code', name: config.id, what: 'adds ' + r.name + ' under theme.extend.colors', code: [config] }] : []),
+        { key: 'files', icon: 'file-code', name: plural(files, 'file'), what: r.classes + ' ' + r.value + (r.classes === 1 ? ' class becomes ' : ' classes become ') + r.name, code: pages }]} /></div>
   </>
 }
 

@@ -393,7 +393,9 @@ function configLines(repo: Repo, item: Pick<Proposal, 'changes' | 'before'>, sys
   // A renamed token is the one that left: its color is where it was
   const gone = new Map(item.changes.flatMap((change, i) => { const place = change.kind === 'token' && change.value === null && themePath(item.before[i] as Token); return place ? [[place, item.before[i] as Token] as const] : [] }))
   // A move can bring the app's own colors in and give one another value in the same change: the config still has the old one
-  const moving = (change: Change) => origin?.kind === 'move-in' && change.kind === 'token' && themePath(change.value as Token | null) ? { ...change.value as Token, value: null } as unknown as Token : null
+  // So can a new color this change writes into the config itself, given another value by a follow-up
+  const configs = tailwindConfigs(repo), adds = item.changes.some(change => change.kind === 'code' && change.value && configs.some(config => config.path === change.id))
+  const moving = (change: Change) => (origin?.kind === 'move-in' || adds) && change.kind === 'token' && themePath(change.value as Token | null) ? { ...change.value as Token, value: null } as unknown as Token : null
   const before = item.changes.map((change, i) => item.before[i] ?? (change.kind === 'token' && gone.get(themePath(change.value as Token) ?? '') || moving(change)))
   // A color that follows another token changes with it, and the config holds its value, not the link
   const changes = [...item.changes], ids = new Set(changes.map(change => change.kind === 'token' ? change.id : '')), was = resolver(system, []), will = resolver(system, changes)
@@ -401,13 +403,14 @@ function configLines(repo: Repo, item: Pick<Proposal, 'changes' | 'before'>, sys
   for (const [id, token] of Object.entries(system.tokens)) if (!ids.has(id) && themePath(token) && [undefined, ...modesOf(system)].some(mode => known(was, id, mode) !== known(will, id, mode))) { changes.push({ kind: 'token', id, value: token }); before.push({ ...token, value: null } as unknown as Token) }
   const moved = changes.filter((change, i) => change.kind === 'token' && change.value && themePath(before[i] as Token | null))
   if (!moved.length) return undefined
-  const configs = tailwindConfigs(repo)
   // A system kept apart from its app, or an app on another Tailwind now: no config here holds the color
   if (!configs.length || !usesTailwind3(repo)) return undefined
   if (configs.length > 1) throw new Error('This app has ' + configs.length + ' Tailwind configs, so Declar can’t tell which one holds ' + moved[0].id + '. Nothing was changed.')
   const config = configs[0], own = item.changes.find(change => change.kind === 'code' && change.id === config.path)
   const back = configBack(config, changes, before, modesOf(system).length ? modesOf(system) : ['Default'], will, own?.kind === 'code' ? own.value?.edits : [])
-  return back && { path: config.path, ...back }
+  // A color the config doesn't have yet has no value to list as changed
+  const fresh = new Set(origin?.kind === 'move-in' ? [] : item.changes.flatMap((change, i) => change.kind === 'token' && !item.before[i] && !gone.size ? [change.id] : []))
+  return back && { path: config.path, ...back, rows: back.rows.filter(row => !fresh.has(row.token)) }
 }
 function stylesheetLines(repo: Repo, item: Proposal, system: System, origin?: Proposal['origin']): Proposal {
   if (item.outside || !item.changes.some(change => change.kind === 'token')) return item
@@ -834,7 +837,8 @@ export function addToDraft(draft: Proposal, newer: Proposal, keepTitle = false):
     if (change.kind === 'code' && next.kind === 'code' && change.value && next.value) {
       const held = new Map(change.value.edits.map(edit => [edit.line, edit])), lines = new Set(next.value.edits.map(edit => edit.line))
       changes.push({ kind: 'code', id: change.id, value: { edits: [...change.value.edits.filter(edit => !lines.has(edit.line)), ...next.value.edits.map(edit => { const was = held.get(edit.line); return was ? mergeLineEdits(was, edit) : edit })].sort((a, b) => a.line - b.line) } })
-    } else changes.push(next)
+    // Where the code holds a color stays known when a follow-up gives only its new value
+    } else changes.push(change.kind === 'token' && next.kind === 'token' && change.value && next.value && themePath(change.value as Token) && !themePath(next.value as Token) ? { ...next, value: { ...next.value as Token, extensions: { ...(next.value as Token).extensions, 'org.declar.code': (change.value as Token).extensions!['org.declar.code'] } } } as Change : next)
     before.push(newer.before[j])
     // A file both takes edit says nothing of its own: its lines follow the tokens and files named around it
     if (change.kind === 'code') return

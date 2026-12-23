@@ -132,6 +132,47 @@ try {
     await other.close()
     await page.close()
   }
+  // The same app on Tailwind 3, with no :root: the name goes in its tailwind.config, and Revert puts every file back
+  for (const width of [1440, 390]) {
+    const at = what => what + ' on Tailwind 3 at ' + width
+    const url = await serve(), path = app('three-' + width), read = file => readFileSync(join(path, file), 'utf8')
+    const config = "/** @type {import('tailwindcss').Config} */\nexport default {\n  content: ['./src/**/*.tsx'],\n  theme: {\n    extend: {},\n  },\n  plugins: [],\n}\n"
+    writeFileSync(join(path, 'tailwind.config.js'), config)
+    writeFileSync(join(path, 'src/app/globals.css'), '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n')
+    writeFileSync(join(path, 'src/app/layout.tsx'), 'import "./globals.css"\nexport default function Layout({ children }) {\n  return <body className="bg-white text-gray-900">{children}</body>\n}\n')
+    execFileSync('git', ['add', '-A'], { cwd: path }); execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'three'], { cwd: path })
+    const kept = ['tailwind.config.js', 'src/app/globals.css', 'src/app/share/page.tsx'], before = kept.map(read)
+    const id = (await post(url, '/api/workspace/open', { path })).repo.id
+    await post(url, '/api/workspace/' + id + '/import-start', {})
+    for (let i = 0; i < 50 && !(await get(url, '/api/workspace/' + id + '/import')).run?.proposal; i++) await new Promise(done => setTimeout(done, 200))
+    const imported = (await get(url, '/api/workspace/' + id + '/import')).run
+    if (!imported?.proposal) { failures.push(at('the import drafted no change: ' + JSON.stringify(imported?.status))); continue }
+    const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } })
+    page.setDefaultTimeout(20000); shot = page
+    await page.goto(url + '/#/p/' + id + '/changes/all/' + imported.proposal); await page.waitForTimeout(1500)
+    await page.getByRole('button', { name: 'Apply change' }).first().click()
+    const find = async () => (await get(url, '/api/workspace/' + id)).proposals.find(p => p.status === 'pending' && p.origin?.kind === 'color-roles')
+    for (let i = 0; i < 100 && !await find(); i++) await new Promise(done => setTimeout(done, 300))
+    const clean = await find()
+    if (!clean) { failures.push(at('no cleanup was drafted')); continue }
+    await page.goto(url + '/#/p/' + id + '/changes/all/' + clean.id); await page.waitForTimeout(1500)
+    const row = page.locator('.std .pfl .pfw', { hasText: 'tailwind.config.js' }), said = (await row.locator('.pf').innerText()).replace(/\s+/g, ' ').trim()
+    expect(said === (width === 390 ? 'tailwind.config.js +1 color' : 'tailwind.config.js theme.extend.colors · +1 color'), at('What changes names the config: ' + JSON.stringify(said)))
+    expect(await page.locator('.std .pfl .pfw', { hasText: 'globals.css' }).count() === 0, at('no stylesheet row'))
+    await row.locator('.pf').click(); await page.waitForTimeout(300)
+    expect(/colors: \{ brand: '#9BDF26' \}/.test((await row.locator('.pfx').innerText()).replace(/\s+/g, ' ')), at('the config row opens to its lines'))
+    expect(!await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), at('the page fits its width'))
+    await page.screenshot({ path: join(temp, 'three-' + width + '.png') })
+    await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(2500)
+    expect(read(kept[0]) === config.replace('extend: {},', "extend: {\n      colors: { brand: '#9BDF26' }\n    },"), at('applied, the config has the name: ' + read(kept[0])))
+    expect(read(kept[1]) === before[1] && read(kept[2]) === before[2].replaceAll('[#9BDF26]', 'brand'), at('applied, only the color classes changed besides'))
+    const undo = page.getByRole('button', { name: /^(Undo|Revert)/ }).first()
+    if (await undo.count()) { await undo.click(); await page.waitForTimeout(2000) }
+    const back = (await get(url, '/api/workspace/' + id)).proposals.find(p => p.status === 'pending' && p.revertOf === clean.id)
+    if (back) { await page.goto(url + '/#/p/' + id + '/changes/all/' + back.id); await page.waitForTimeout(1500); await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(2000) }
+    kept.forEach((file, i) => expect(read(file) === before[i], at('reverted, ' + file + ' is as it was')))
+    await page.close()
+  }
 } catch (error) {
   failures.push('Threw: ' + error.message)
   if (shot) await shot.screenshot({ path: join(temp, 'failure.png') }).catch(() => {})

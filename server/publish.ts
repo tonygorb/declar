@@ -107,7 +107,8 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
       for (const change of item.changes) {
         if (change.kind !== 'code') continue
         const edits = (change.value as { edits: { before: string; after: string }[] }).edits
-        if (/\.(css|scss|sass|less|pcss)$/.test(change.id)) {
+        if (change.id === item.origin.config) what.set(change.id, [...(what.get(change.id) ?? []), plural(roles, 'role') + ' under theme.extend.colors'])
+        else if (/\.(css|scss|sass|less|pcss)$/.test(change.id)) {
           // Only the blocks it changes: with nothing named, a merge adds a Tailwind name alone
           const blocks = blocksOf(item.origin, edits), own = blocks.filter(b => b !== '@theme inline'), theme = blocks.length > own.length
           what.set(change.id, [...(what.get(change.id) ?? []), own.length ? (roles ? plural(roles, 'role') : plural(into.length, 'token')) + ' under ' + own.join(' and ') + (theme ? ', and in @theme inline' : '') : 'a Tailwind name in @theme inline'])

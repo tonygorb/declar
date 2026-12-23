@@ -322,7 +322,7 @@ export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | '
     // Its revert goes back to that class color, never to black (test round 9, Ada nearly rejected her undo)
     const born = proposal.origin?.kind === 'color-roles' ? proposal.origin : reverted?.kind === 'color-roles' ? reverted : undefined
     if (born) {
-      const roles = born.roles.flatMap(role => { const read = role.css && !(before.tokens[role.name] && after.tokens[role.name]) ? readValue(role.css) : undefined; return read && !('issue' in read) && read.type === 'color' ? [[role.name, { type: 'color', value: read.value, description: '' }] as const] : [] })
+      const roles = born.roles.flatMap(role => { const read = role.css && !(before.tokens[role.id ?? role.name] && after.tokens[role.id ?? role.name]) ? readValue(role.css) : undefined; return read && !('issue' in read) && read.type === 'color' ? [[role.id ?? role.name, { type: 'color', value: read.value, description: '' }] as const] : [] })
       const withRoles = (system: System) => ({ ...system, tokens: { ...Object.fromEntries(roles) as System['tokens'], ...system.tokens } })
       if (roles.length) { before = withRoles(before); after = withRoles(after) }
     }

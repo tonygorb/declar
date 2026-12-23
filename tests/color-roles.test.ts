@@ -185,7 +185,7 @@ test('answering a colors change folded into another draft keeps what that draft 
 })
 
 // 22 Dec, on a real shadcn app: @theme inline means nothing to Tailwind 3, so the ten classes a cleanup renamed had no rule at all
-test('an app on Tailwind 3 is never given names its classes can’t read, by Declar or by an outside agent', async () => {
+test('an app on Tailwind 3 with no config to hold them is never given names, by Declar or by an outside agent', async () => {
   const { writesByHand } = await import('../server/standard.ts')
   const make = (name: string, files: Record<string, string>) => {
     const path = join(root, name)
@@ -205,8 +205,8 @@ test('an app on Tailwind 3 is never given names its classes can’t read, by Dec
   for (const repo of Object.values(three)) {
     assert.equal(writesByHand(repo), false)
     for (const context of [{ author: 'Declar' }, { author: 'Codex', origin: { kind: 'agent' as const, agent: 'Codex', calls: [] } }]) {
-      assert.throws(() => systemTool(repo, 'make_cleanup', cleanup, context), context.origin ? /only for Declar’s own agent/ : /This app uses Tailwind 3\./)
-      assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [{ value: 'white', name: 'surface' }], questions: [] }, context), /This app uses Tailwind 3\./)
+      assert.throws(() => systemTool(repo, 'make_cleanup', cleanup, context), context.origin ? /only for Declar’s own agent/ : /This app uses Tailwind 3 and has no Tailwind config file/)
+      assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [{ value: 'white', name: 'surface' }], questions: [] }, context), /This app uses Tailwind 3 and has no Tailwind config file/)
     }
     assert.equal(store.workspace(repo).proposals.length, 0)
     assert.equal(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), typed)
