@@ -11,12 +11,14 @@ import { after, test } from 'node:test'
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'declar-live-start-')))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 after(() => rmSync(root, { recursive: true, force: true }))
-const { openDoor, runCopy } = await import('../server/live.ts'), { getRepo } = await import('../server/store.ts')
+const { openDoor, runCopy, servesRoute } = await import('../server/live.ts'), { getRepo } = await import('../server/store.ts')
 
 /** Start's plugins: one takes the inside of a server function out of what a browser gets, one answers every page by running the app */
 const start = (parts: string) => `const names = ${parts}
 const all = {
   compiler: { name: 'tanstack-start-core::server-fn:client', transform(code, id) { if (/functions\\.js$/.test(id)) return { code: code.replace(/\\.handler\\(.*\\)/, '.handler("asks the server")'), map: { version: 3, sources: ['functions.js'], sourcesContent: [code], names: [], mappings: 'AAAA' } } } },
+  // As Start's own does it: only for a file's bare address, and only for a route it knows
+  routes: { name: 'tanstack-router:code-splitter:compile-reference-file', enforce: 'pre', transform(code, id) { if (/thing\\.js$/.test(id)) return code.replace(/server: .*(?= \\}\\))/, '') } },
   pages: { name: 'tanstack-start-core:dev-server', configureServer(server) { return () => server.middlewares.use(async (req, res) => { await server.ssrLoadModule('/src/lib/functions.js'); res.end('PLANTED drawn by the server') }) } },
   loads: { name: 'an-add-on', async configureServer(server) { await server.ssrLoadModule('/src/lib/functions.js') } },
   // From 1.168 on: parts of a file by a word in the address, which hold what the compiler would have taken out
@@ -39,6 +41,8 @@ function app(name: string, parts: string[]) {
     'src/lib/keys.server.js': 'export const key = "PLANTED in a server-only file"',
     'src/server/data.js': 'export const data = "PLANTED in the server folder"',
     'src/lib/functions.js': 'import { createServerFn } from "@tanstack/react-start"\nglobalThis.process?.stdout?.write("PLANTED ran")\nexport const save = createServerFn().handler(() => "PLANTED in a server function")',
+    'src/routes/api.thing.js': 'const createFileRoute = path => options => options\nexport const Route = createFileRoute("/api/thing")({ server: { handlers: { GET: () => "PLANTED in a route" } } })',
+    'src/routes/unknown.js': 'const createFileRoute = path => options => options\nexport const Route = createFileRoute("/unknown")({ server: { handlers: { GET: () => "PLANTED in a route nobody knows" } } })',
     'src/components/Save.jsx': 'import { save } from "../lib/functions.js"\nexport function Save() { return <b onClick={save}>Save</b> }'
   })) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), text) }
   // Its packages lie in the app itself, as an install puts them: a link that leads out of an app isn't followed
@@ -55,7 +59,7 @@ test('a TanStack Start app opens on a component, and its server code neither run
   const door = await openDoor(() => 'http://127.0.0.1:1'), stop = new AbortController()
   let copy: Awaited<ReturnType<typeof runCopy>> | undefined
   try {
-    copy = await runCopy(app('app', ['compiler', 'pages', 'parts', 'entry', 'run']), '', () => example, door, stop.signal, true)
+    copy = await runCopy(app('app', ['compiler', 'routes', 'pages', 'parts', 'entry', 'run']), '', () => example, door, stop.signal, true)
     const page = await ask(door.origin, '/', 'iframe')
     assert.equal(page.status, 200); assert.match(page.text, /<html lang="en" class="dark">/); assert.match(page.text, /<body class="calm">/); assert.doesNotMatch(page.text, /PLANTED/)
     assert.equal((await ask(door.origin, '/src/components/Save.jsx')).status, 200)
@@ -69,6 +73,14 @@ test('a TanStack Start app opens on a component, and its server code neither run
       const got = await ask(door.origin, path)
       assert.notEqual(got.status, 200, path); assert.doesNotMatch(inside(got.text), /PLANTED/, path)
     }
+    // A route's server part is taken out only at the file's bare address: a word after it changes nothing, or shuts it
+    const words = ['v=1', 'v=abc', 't=1', 'direct', 'import&v=1', 'v=1&import', 't=1&v=1', 'import', 'import&t=17', 'x', 'raw2', 'next-word=1', 'tsr-split=component', 'tsr-shared=1', 'worker', 'url&t=1', 'T=1', 't=1&t=2', '%69mport', '?v=1', '&', '=']
+    for (const file of ['/src/routes/api.thing.js', '/src/routes/unknown.js', '/src/lib/functions.js']) for (const base of ['', at, '/@id']) for (const word of ['', ...words]) {
+      const path = base + file + (word && '?' + word), got = await ask(door.origin, path)
+      assert.doesNotMatch(inside(got.text), /PLANTED (in|part)/, path)
+      if (!base && file.includes('api') && ['', 't=1', 'import', 'import&t=17'].includes(word)) assert.equal(got.status, 200, path)
+      if (file.includes('unknown')) assert.notEqual(got.status, 200, path)
+    }
     assert.doesNotMatch(String(copy.output()), /PLANTED ran/)
   } finally { copy?.stop(); door.close() }
 })
@@ -79,3 +91,8 @@ for (const [what, parts, why] of [['has a part Declar doesn’t know', ['compile
     try { await assert.rejects(runCopy(app('app' + parts.join(''), [...parts]), '', () => example, door, new AbortController().signal, true).then(copy => copy.stop()), (error: Error & { detail?: string }) => { assert.match(error.message, /didn’t start/); assert.match(error.detail ?? '', why); assert.doesNotMatch(error.detail ?? '', /PLANTED ran/); return true }) }
     finally { door.close() }
   })
+
+test('a route that still has its server part is known by what it says', () => {
+  for (const text of ['createFileRoute("/a")({ server: { handlers: {} } })', 'createFileRoute("/a")({ component: A, "server": x })', 'createRootRoute({ server })', 'createFileRoute("/a")({ ["server"]: x })', 'createFileRoute("/a")({ s\\u0065rver: x })', 'createFileRoute("/a")({ server: ']) assert.equal(servesRoute(text), true, text)
+  for (const text of ['createFileRoute("/a")({ component: A })', 'const a = "server"; createFileRoute("/a")({})', 'start({ server: { port: 1 } })']) assert.equal(servesRoute(text), false, text)
+})

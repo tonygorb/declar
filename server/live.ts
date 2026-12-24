@@ -453,6 +453,18 @@ const types: Record<string, string> = { js: 'text/javascript', mjs: 'text/javasc
 const viteWords = /^(import|url|raw|inline|react|component|used|direct|v=[\da-f]{1,16}|t=\d{1,16})=?$/
 /** Server code of a TanStack Start app by its place, and any script asked for as it was written */
 const closedOff = (path: string, words: string[]) => /(^|\/)[^/]*\.server(\.\w+)*$|^(?!.*\/node_modules\/).*\/server\//i.test(path) || /\.[cm]?[jt]sx?$/i.test(path) && words.some(w => /^(raw|url|inline)/.test(w))
+/** A route that still has its server part, whatever let it through. One that can't be read counts as such */
+export function servesRoute(text: string) {
+  if (!/\bcreate\w*Route\w*\b/.test(text) || !/\bserver\b|\\u/.test(text)) return false
+  let found = false
+  const visit = (node: Node) => {
+    if (found || !node || typeof node !== 'object') return
+    if (node.type === 'CallExpression' && node.arguments.some((a: Node) => a.type === 'ObjectExpression' && a.properties.some((p: Node) => (p.key?.name ?? p.key?.value) === 'server' && !p.computed || p.computed && p.key?.value === 'server'))) { found = true; return }
+    for (const key in node) if (key !== 'loc') { const kid = node[key]; if (Array.isArray(kid)) kid.forEach(visit); else if (kid && typeof kid.type === 'string') visit(kid) }
+  }
+  try { visit((parse(text, { sourceType: 'module', plugins: ['typescript', 'jsx'] }) as unknown as { program: Node }).program) } catch { return true }
+  return found
+}
 /** What an address stands for: a file of the copy the door reads itself, or one the dev server has to make first. Undefined for all
  *  else. The app's own code never sees an address a component wrote: a name that ends like a file (/api/logout.svg) isn't one */
 export function servedBy(kind: Kind['name'], dir: string, cwd: string, base: string, dist: string, /** Its code holds server code beside the rest: only what the dev server has taken that out of is given */ start = false) {
@@ -481,8 +493,13 @@ export function servedBy(kind: Kind['name'], dir: string, cwd: string, base: str
     // and the dev server would hand those out as they were written
     const flat = (at: string) => at.split(sep).join('/')
     if (start && file && !flat(file).includes('/node_modules/') && (realpathSync.native(file) !== file || closedOff(flat(file.slice(real.length)), words) || path !== (path.startsWith('/@fs/') ? '/@fs/' + flat(file).replace(/^\//, '') : '/' + posix.relative(flat(realpathSync(cwd)), flat(file))))) return undefined
-    // Start puts an empty stand-in where the app's page would have brought in a server-only file
-    if (start && /^\/@id\/__x00__tanstack-start-import-protection:[\w:=-]+$/.test(path) && !words.length) return { make: address.pathname }
+    if (start) {
+      // Start puts an empty stand-in where the app's page would have brought in a server-only file
+      if (/^\/@id\/__x00__tanstack-start-import-protection:[\w:=-]+$/.test(path) && !words.length) return { make: address.pathname }
+      // Its tools leave a route's server code in as soon as a word follows the file's name. The two words the dev server writes there
+      // itself, for a changed file and one named while the page runs, change nothing about the file: it is asked for without them
+      if (file ? !flat(file).includes('/node_modules/') && /\.[cm]?[jt]sx?$/i.test(path) : path.startsWith('/@id/')) { if (!words.every(w => /^(t=\d{1,16}|import=?)$/.test(w))) return undefined; address = new URL(address.pathname, address) }
+    }
     return file || /^\/@(vite\/(client|env)|react-refresh)$/.test(path) || /^\/@id\/(__x00__)?@?\w[\w.-]{0,60}([/:]@?\w[\w.-]{0,60}){0,8}$/.test(path) && !words.some(w => /^(raw|url|inline)/.test(w)) ? { make: address.pathname + address.search } : undefined
   }
 }
@@ -534,7 +551,10 @@ export function openDoor(parent: () => string): Promise<Door> {
         let text = ''
         from.setEncoding('utf8'); from.on('data', data => { text += data })
         // A script's source map holds the file as it was written, server code and all
-        if (!page) return void from.on('end', () => res.writeHead(from.statusCode ?? 502, head).end(text.replace(/\bsourceMappingURL=data:[^\s"'`]*/g, '')))
+        if (!page) return void from.on('end', () => {
+          if (!url.pathname.includes('/node_modules/') && servesRoute(text)) { door.refused = [...door.refused.slice(-99), 'server code ' + url.pathname]; return res.writeHead(403).end() }
+          res.writeHead(from.statusCode ?? 502, head).end(text.replace(/\bsourceMappingURL=data:[^\s"'`]*/g, ''))
+        })
         from.on('end', () => {
           res.writeHead(from.statusCode ?? 502, { ...head, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': rules(own, parent()), 'referrer-policy': 'no-referrer' })
           const start = '<script>' + guard + '</script><style>nextjs-portal,vite-error-overlay{display:none!important}</style>'
