@@ -139,7 +139,7 @@ export function Components(p: AreaProps) {
   const std = useStandard(workspace)
   // Drawn somewhere, but on no page Declar could open: a page behind a sign-in may show them
   const behind = onScreens === undefined ? 0 : all.filter(([id, item]) => noPicture(item.name, usages.get(id), std?.components.find(c => c.file === item.source || c.name === item.name)) === true).length
-  const found = std?.componentsFrom ? new Map(std.components.map(c => [c.file, c])) : undefined
+  const found = std?.componentsFrom ? new Map(std.components.flatMap(c => [[c.file, c], [c.file + '#' + c.name, c]] as const)) : undefined, foundOf = (item: { name: string; source: string }) => found?.get(item.source + '#' + item.name) ?? found?.get(item.source)
   const json = !!found && all.some(([, item]) => found.has(item.source))
   // With no picture and no drawing there is nothing to show in a mode: the count alone, no picker (sc-components-not-captured)
   const inMode = modes.length > 1 && (onScreens !== undefined ? all.length > 0 : all.some(([, item]) => drawn(item.specimen)))
@@ -156,7 +156,7 @@ export function Components(p: AreaProps) {
   const caption = (c: FoundComponent) => (c.variants || c.sizes ? [c.variants ? plural(c.variants, 'variant') : '', c.sizes ? plural(c.sizes, 'size') : ''].filter(Boolean).join(', ') : plural(c.parts, 'part')) + ' · imported in ' + plural(c.importedIn, 'file')
   // The ones with a picture come first (sc-components-some-pictures)
   if (!live) shown.sort((a, b) => Number(!usages.get(a[0])?.first) - Number(!usages.get(b[0])?.first))
-  const about = (id: string, item: { name: string; source: string }) => <>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <><Icon name="warning" size={14} />Source file missing</> : found?.has(item.source) ? caption(found.get(item.source)!) : usages.get(id)?.count ? usedLine(usages.get(id)!) : item.source}</>
+  const about = (id: string, item: { name: string; source: string }) => <>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <><Icon name="warning" size={14} />Source file missing</> : foundOf(item) ? caption(foundOf(item)!) : usages.get(id)?.count ? usedLine(usages.get(id)!) : item.source}</>
   // A phone has no room for it in the tile: one row over the list says it and asks for all (cp-phone-one-cant, cp-phone-several-cant)
   const lone = p.compact && fix && p.onAsk && !p.readOnly ? all.filter(([id]) => live!.components[id]?.cant?.fix) : []
   const Cant = ({ id, name }: { id: string; name: string }) => lone.some(([its]) => its === id) ? <div className={cx(json ? 't' : 'stage', 'ltile none')}><span>Can’t be shown yet</span></div> : <Unshown className={cx(json ? 't' : 'stage', 'ltile')} name={name} cant={live!.components[id].cant!} onAsk={p.onAsk && !p.readOnly && !p.compact ? () => fixing(id) : undefined} />
@@ -209,7 +209,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   // D118 (sc-std-component): a component components.json names is read from its file and the app's tags: each variant's and
   // size's places, the tokens its classes read and the values they write that no token holds
   const std = useStandard(workspace)
-  const found = item ? std?.components.find(c => c.file === item.source && (std.componentsFrom || c.name === item.name)) : undefined
+  const found = item ? std?.components.find(c => c.file === item.source && c.name === item.name) ?? (std?.componentsFrom ? std.components.find(c => c.file === item.source) : undefined) : undefined
   // Tokens in the system's own order (its file), as the token pages list them
   const keys = Object.keys(system.tokens)
   const order = (name: string) => { const i = keys.indexOf(system.tokens[name] ? name : name.replace(/-/g, '.')); return i < 0 ? keys.length : i }
