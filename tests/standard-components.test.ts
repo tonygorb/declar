@@ -77,3 +77,19 @@ export default () => <><Button variant='outline' size='sm'>A</Button><Button var
   assert.deepEqual(found.variantList!.map(v => [v.name, v.places, !!v.byCondition]), [['default', 1, false], ['outline', 1, false], ['secondary', 1, false], ['link', 0, false]])
   assert.deepEqual(found.sizeList!.map(v => [v.name, v.places]), [['default', 2], ['sm', 1], ['icon', 0]])
 })
+
+test('an app whose parts are each used once lists what it draws from its components folder', () => {
+  const path = join(root, 'once')
+  for (const dir of ['src/components', 'src/pages']) mkdirSync(join(path, dir), { recursive: true })
+  writeFileSync(join(path, 'src/components/SideNav.tsx'), 'const SideNav = () => <nav>Menu</nav>\nexport default SideNav\n')
+  writeFileSync(join(path, 'src/components/ThemeProvider.tsx'), 'export function ThemeProvider({ children }) { return children }\n')
+  writeFileSync(join(path, 'src/components/Unused.tsx'), 'export function Unused() { return <p>Old</p> }\n')
+  writeFileSync(join(path, 'src/pages/Home.tsx'), 'export default function Home() { return <main>Hi</main> }\n')
+  writeFileSync(join(path, 'src/App.tsx'), `import SideNav from './components/SideNav'
+import { ThemeProvider } from './components/ThemeProvider'
+import Home from './pages/Home'
+export default function App() { return <ThemeProvider><SideNav /><Home /></ThemeProvider> }
+`)
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path })
+  assert.deepEqual(standardOf({ id: 'o', path, name: 'app' } as never).components.map(c => [c.name, c.importedIn]), [['SideNav', 1]])
+})

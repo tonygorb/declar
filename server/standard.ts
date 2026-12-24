@@ -60,12 +60,12 @@ const pascal = (file: string) => file.replace(/\.[jt]sx?$/, '').split(/[-_]/).ma
 
 /** Every component the app's other files draw, by the file that defines it: "src/ui/dialog.tsx" → Dialog → the files with <Dialog>.
  *  Re-exports (an index.ts) are followed to the definition */
-function drawnIn(files: { path: string; text: string }[]) {
+function drawnIn(files: { path: string; text: string }[], exported = exportsOf) {
   const code = files.filter(f => /\.[jt]sx?$/.test(f.path)), names = code.map(f => f.path), text = new Map(code.map(f => [f.path, f.text]))
   const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js']
   const origin = (file: string, name: string, depth = 0): string | undefined => {
     const body = text.get(file) ?? ''
-    if (exportsOf(body).includes(name)) return file
+    if (exported(body).includes(name)) return file
     if (depth < 4) for (const m of body.matchAll(/export\s*(?:\*|\{([^}]*)\})\s*from\s*['"]([^'"]+)['"]/g)) {
       if (m[1] && !new RegExp('\\b' + name + '\\b').test(m[1])) continue
       for (const next of resolveIn(file, m[2], names, endings)) { const found = origin(next, name, depth + 1); if (found) return found }
@@ -105,7 +105,11 @@ function placesOfComponents(repo: Repo, files: { path: string; text: string }[])
     const names = wholes(exportsOf(f.text)), own = names.find(name => name === pascal(f.path.replace(/^.*\//, '')))
     return (own ? [own] : names).map(name => ({ file: f.path, name, inFiles: inFiles(f.path, name) }))
   }).sort((a, b) => a.file.localeCompare(b.file))
-  const found = [...drawn].filter(([file]) => !page.test(file)).flatMap(([file, names]) => wholes([...names].filter(([, at]) => at.size >= reused).map(([name]) => name)).map(name => ({ file, name, inFiles: inFiles(file, name) })))
+  const drawnAtLeast = (times: number, files = [...drawn]) => files.filter(([file]) => !page.test(file)).flatMap(([file, names]) => wholes([...names].filter(([, at]) => at.size >= times).map(([name]) => name)).map(name => ({ file, name, inFiles: names.get(name)!.size })))
+  let found = drawnAtLeast(reused)
+  // Decided overnight (24 Dec): none drawn that often, but the app keeps a components folder. What it draws from
+  // there is listed, in place of "No components yet" beside 12 of them. A provider shows nothing of its own
+  if (!found.length) found = drawnAtLeast(1, [...drawnIn(files, text => [...exportsOf(text), ...[...text.matchAll(/export\s+default\s+([A-Z]\w*)/g)].map(m => m[1])])].filter(([file]) => /(^|\/)components\//.test(file))).filter(c => !/Provider$/.test(c.name))
   return found.sort((a, b) => b.inFiles - a.inFiles || a.name.localeCompare(b.name))
 }
 
