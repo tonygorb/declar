@@ -30,7 +30,7 @@ export function textOf(repo: Repo, file: string) {
   } catch { return undefined }
 }
 /** Packages that only work on a server, or that run code while the app is built */
-const serverOnly = /^(server-only|next\/(headers|server|cache|after|og)|react-dom\/server.*|fs-extra|child_process|.*\.macro|.*\/macro)$/
+const serverOnly = /^(server-only|vite|vitest|webpack|rollup|rolldown|esbuild|tsup|turbo|terser|typescript|@swc\/core|@babel\/(core|parser|traverse)|babel-plugin-.*|postcss|tailwindcss|eslint|prettier|express|react-scripts|@vitejs\/.*|@tailwindcss\/(vite|postcss|cli)|next\/dist\/.*|vite\/.*|next\/(headers|server|cache|after|og)|react-dom\/server.*|fs-extra|child_process|.*\.macro|.*\/macro)$/
 
 /** The part of a file that is one component: another component in the same file can change without it */
 export function partNamed(text: string, name: string) {
@@ -75,6 +75,7 @@ export function checkExample(text: string, name: string, app: { root: string; fi
       const asked = posix.join(app.root || '.', from.slice(1)), found = endings.map(end => asked + end).find(f => app.files.includes(f))
       if (!found || asked.startsWith('..')) throw new Error('The example imports ' + from + ', which isn’t a file of the app.')
       if (/^\s*(['"])use server\1/.test(app.text?.(found) ?? '')) throw new Error('The example imports ' + from + ', which runs on the server.')
+      if (/(^|\/)(([\w-]+\.)+config|\.\w[\w.-]*|route|middleware|proxy|instrumentation(-client)?|setupProxy)\.\w+$|(^|\/)pages\/api\//.test(found)) throw new Error('The example imports ' + from + ', which isn’t part of a page.')
       const to = posix.relative(folder, found.replace(/(\/index)?\.[jt]sx?$/, ''))
       edits.push({ start: node.source.start, end: node.source.end, text: JSON.stringify(to.startsWith('.') ? to : './' + to) })
       continue

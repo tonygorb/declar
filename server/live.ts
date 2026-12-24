@@ -4,8 +4,9 @@
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
-import { basename, extname, join, posix, sep } from 'node:path'
+import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, renameSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { basename, extname, join, posix, sep, dirname } from 'node:path'
 import { parse } from '@babel/parser'
 import type { Repo } from '../shared/workspace.ts'
 import { repoFiles } from './adopt.ts'
@@ -13,8 +14,8 @@ import { box, canBox, fontDoor } from './box.ts'
 import { devScript, freePort, reason } from './capture.ts'
 import { folderIn, packagesOf, type Example } from './examples.ts'
 import { resolveIn } from './loaded.ts'
-import { endsWithDeclar, stopTree } from './platform.ts'
-import { bareEnv, clearLeft, copyApp, mayCopy, placeIn } from './screen-proof.ts'
+import { endsWithDeclar, stopTree, ownFolder, withKeeper } from './platform.ts'
+import { bareEnv, clearLeft, copyApp, mayCopy, placeIn, copyPackages, copySources, packageFolders } from './screen-proof.ts'
 import { dataPath } from './store.ts'
 
 type Node = { type: string; start: number; end: number; [key: string]: any }
@@ -328,6 +329,41 @@ async function warm(port: number, page: string, signal: AbortSignal) {
 export type Copy = { url: string; kind: Kind['name']; /** Only a Mac shuts the copy itself in */ shut: boolean; output: () => string; stop: () => void }
 /** Runs a copy of the app that opens on its components. It has none of the app's secrets and nothing of the person's account; on a
  *  Mac it is also shut in (server/box.ts). Only what the app's kind is started with runs, never a script of the app's own */
+/** Says when the app's packages last changed: an install touches one of these */
+function packagesStamp(repo: Repo) {
+  return [1, ...packageFolders(repo).flatMap(at => ['package.json', 'node_modules', 'node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.yarn-state.yml', 'node_modules/.yarn-integrity'].map(f => posix.join(at, f) + ' ' + stamp(join(repo.path, at, f))))].join('\n')
+}
+/** Copying an app's packages is most of the wait, so a fresh copy of them is laid ready for the next time. No app has ever run in it:
+ *  a start takes it away for itself, and another is made from the project's own packages */
+function takePackages(pack: string, repo: Repo, dir: string, now: string) {
+  try {
+    if (readFileSync(join(pack, 'stamp'), 'utf8') !== now) return false
+    rmSync(join(pack, 'stamp'))
+    for (const at of packageFolders(repo)) { mkdirSync(join(dir, at), { recursive: true }); renameSync(join(pack, at, 'node_modules'), join(dir, at, 'node_modules')) }
+    return true
+  } catch { for (const at of packageFolders(repo)) rmSync(join(dir, at, 'node_modules'), { recursive: true, force: true }); return false }
+}
+const laying = new Set<string>()
+function keepPackages(pack: string, repo: Repo) {
+  // Only a Mac shares the files between copies, so elsewhere this would take the space of the packages again
+  if (process.platform !== 'darwin' || laying.has(pack) || existsSync(join(pack, 'stamp'))) return
+  laying.add(pack)
+  const making = join(pack, '..', 'parts-' + process.pid + '-' + randomUUID() + '-packages')
+  void (async () => {
+    const was = packagesStamp(repo)
+    ownFolder(making)
+    await copyPackages(repo, making)
+    if (packagesStamp(repo) !== was) return
+    writeFileSync(join(making, 'stamp'), was)
+    await rm(pack, { recursive: true, force: true }); renameSync(making, pack)
+  })().catch(() => undefined).finally(() => { laying.delete(pack); void rm(making, { recursive: true, force: true }).catch(() => undefined) })
+}
+/** Tools that load a program from the temporary folder refuse one that others can change from above (swc says "native binding") */
+function refusedFolder(tmp: string, output: string) {
+  if (process.platform === 'win32' || !/native binding/i.test(output)) return undefined
+  for (let at = realpathSync(tmp); at !== dirname(at); at = dirname(at)) { const mode = statSync(at).mode; if (mode & 0o022 && !(mode & 0o1000)) return 'other people on this computer can change the folder ' + at + ', and your app’s tools refuse to run below it' }
+  return undefined
+}
 export async function runCopy(repo: Repo, root: string, examples: () => Record<string, Example>, door: Door, signal: AbortSignal, /** The person was told that this computer can't close the copy off, and said yes */ unlocked = false): Promise<Copy> {
   if (!canBox() && !unlocked) throw new NotLive('this computer can’t close the copy off')
   const kind = kindOf(repo, root), id = 'parts-' + process.pid + '-' + randomUUID(), dir = join(dataPath, 'runtime', id), home = dir + '-home', walls = dir + '-box'
@@ -350,11 +386,12 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
       return set
     }
     const set = setNow()
-    clearLeft(join(dataPath, 'runtime'))
+    const runtime = join(dataPath, 'runtime')
+    clearLeft(runtime)
     const tmp = join(home, 'tmp')
-    for (const at of [dir, tmp]) mkdirSync(at, { recursive: true })
-    mkdirSync(walls, { recursive: true, mode: 0o700 })
-    await copyApp(repo, dir)
+    for (const at of [dataPath, runtime, dir, home, tmp, walls]) ownFolder(at)
+    const pack = join(runtime, 'packages-' + repo.id), stampNow = packagesStamp(repo)
+    if (takePackages(pack, repo, dir, stampNow)) await copySources(repo, dir); else await copyApp(repo, dir)
     if (signal.aborted) throw new Error('Stopped')
     let put = new Map<string, string>()
     const place = (files: Map<string, string>) => { for (const [file, text] of files) if (put.get(file) !== text) placeIn(dir, file, text); for (const file of put.keys()) if (!files.has(file)) placeIn(dir, file, mayCopy(repo, file) ? textAt(repo, file) : undefined); put = files }
@@ -369,7 +406,9 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     const env = { ...bareEnv(home), ...fonts.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, PORT: String(port), HOST: '127.0.0.1', BROWSER: 'none', FORCE_COLOR: '0' }
     let run = { file: process.execPath, args: start as string[] }
     if (canBox()) run = (await box(join(walls, 'live.sb'), [realpathSync(dir), realpathSync(home)], [realpathSync(repo.path)], [fonts.port, port], kind.name === 'next')).wrap(run)
-    child = spawn(run.file, run.args, { cwd, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
+    run = withKeeper(run)
+    child = spawn(run.file, run.args, { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] })
+    child.stdin!.on('error', () => undefined)
     endsWithDeclar(child)
     const hear = (data: Buffer) => { output = (output + data).slice(-12_000) }
     child.stdout!.on('data', hear); child.stderr!.on('data', hear)
@@ -379,7 +418,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     const until = Date.now() + 90_000
     for (let status = 0; status !== 200;) {
       if (signal.aborted) throw new Error('Stopped')
-      if (ended || Date.now() > until || status >= 300) throw Object.assign(new NotLive(status >= 300 && status < 400 ? 'your app sends every page somewhere else first, like a sign-in' : 'the copy of your app didn’t start'), { detail: reason(output) ?? output.slice(-1500), status })
+      if (ended || Date.now() > until || status >= 300) throw Object.assign(new NotLive(status >= 300 && status < 400 ? 'your app sends every page somewhere else first, like a sign-in' : refusedFolder(tmp, output) ?? 'the copy of your app didn’t start'), { detail: reason(output) ?? output.slice(-1500), status })
       status = await page()
       if (!status) await new Promise(done => setTimeout(done, 200))
     }
@@ -404,6 +443,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     let last = Promise.resolve()
     door.before = () => last = last.then(update, update)
     door.to = { port, page: set.page, serves: servedBy(kind.name, dir, cwd, set.base, set.dist), fonts: google }
+    keepPackages(pack, repo)
     return { url: 'http://127.0.0.1:' + port, kind: kind.name, shut: canBox(), output: () => output, stop }
   } catch (error) { stop(); throw error }
 }

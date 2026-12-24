@@ -32,7 +32,7 @@ export function liveState(repo: Repo) {
   const run = now?.repo === repo.id ? now : undefined, kept = keptExamples(repo), wanted = wantedExamples(repo, readSystem(repo).system)
   if (run) run.asked = Date.now()
   return {
-    state: run?.state ?? 'off' as const, agreed: !!readData<{ yes?: string }>(repo, 'live.json', {}).yes, shut: canBox(), agent: providerNames[getSettings().profile.provider],
+    state: run?.state ?? 'off' as const, agreed: agreed(repo), shut: canBox(), agent: providerNames[getSettings().profile.provider],
     ...(run?.why ? { why: run.why } : {}), ...(run?.detail ? { detail: run.detail } : {}), ...(run?.trouble ? { trouble: run.trouble } : {}),
     writing: !!run?.writing, waiting: wanted.map(w => w.id),
     components: Object.fromEntries([...Object.entries(kept.not).map(([id, n]) => [id, { why: n.why }]), ...Object.entries(kept.made).map(([id, e]) => [id, { takes: !!e.takes, ...(e.width ? { width: e.width } : {}), ...(run?.state === 'ready' && door ? { frame: frameAt(door, { name: id }) } : {}) }])]) as Record<string, { why?: string; takes?: boolean; width?: number; frame?: string }>
@@ -40,10 +40,12 @@ export function liveState(repo: Repo) {
 }
 
 /** `yes` is the person's own answer to the question before the first run */
-export function startLive(repo: Repo, yes = false) {
+type Yes = { yes?: string; /** Said knowing that this computer can't close the copy off */ open?: true }
+const agreed = (repo: Repo) => { const said = readData<Yes>(repo, 'live.json', {}); return !!said.yes && (canBox() || !!said.open) }
+export function startLive(repo: Repo, yes = false, open = false) {
   if (!door) throw new Error('Declar is still starting. Try again.')
-  if (yes) writeData(repo, 'live.json', { yes: new Date().toISOString() })
-  else if (!readData<{ yes?: string }>(repo, 'live.json', {}).yes) throw new Error('Declar runs a copy of your app to show its components. Say yes to that first.')
+  if (yes) writeData(repo, 'live.json', { yes: new Date().toISOString(), ...(open ? { open } : {}) })
+  if (!agreed(repo)) throw new Error('Declar runs a copy of your app to show its components. Say yes to that first.')
   if (now?.repo === repo.id && now.state !== 'failed') { if (!now.writing) void write(repo, now); return liveState(repo) }
   stopLive()
   const run: Run = { repo: repo.id, state: 'starting', writing: false, stop: new AbortController(), asked: Date.now() }
@@ -56,7 +58,7 @@ async function begin(repo: Repo, run: Run) {
     // An app that can't run costs the person no agent usage
     kindOf(repo, rootOf(repo))
     void write(repo, run)
-    const copy = await runCopy(repo, rootOf(repo), () => keptExamples(repo).made, door!, run.stop.signal, true)
+    const copy = await runCopy(repo, rootOf(repo), () => keptExamples(repo).made, door!, run.stop.signal, !!readData<Yes>(repo, 'live.json', {}).open)
     if (run.stop.signal.aborted) return copy.stop()
     run.copy = copy
     run.state = 'ready'
@@ -78,7 +80,8 @@ async function write(repo: Repo, run: Run) {
     run.trouble = undefined
     const next = async () => {
       for (let turn; !run.stop.signal.aborted && (turn = turns.shift());) try {
-        const some = turn, made = takeExamples(repo, root, some, await textTurn(repo, getSettings().profile.provider, examplePrompt(some, app), exampleInstructions, [], turnMs))
+        const some = turn, made = takeExamples(repo, root, some, await textTurn(repo, getSettings().profile.provider, examplePrompt(some, app), exampleInstructions, [], turnMs, run.stop.signal))
+        if (run.stop.signal.aborted) return
         // One place at a time in the file, and an example that failed before makes room for the one that works
         keepExamples(repo, had => { const drop = <T>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([id]) => !some.some(w => w.id === id))); return { made: { ...drop(had.made), ...made.made }, not: { ...drop(had.not), ...made.not } } })
       } catch (error) { run.trouble = (error as Error).message }
@@ -94,7 +97,7 @@ function watch(run: Run) {
   }, 30_000)
   timer.unref()
 }
-export function stopLive(repo?: Repo) {
+export function stopLive(repo?: { id: string }) {
   if (!now || repo && now.repo !== repo.id) return
   now.stop.abort(); now.copy?.stop(); now = undefined
 }

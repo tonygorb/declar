@@ -590,7 +590,7 @@ const adapters: Record<Provider, (turn: Turn) => Promise<void>> = { claude, code
 
 /** One turn with no tools and no conversation, for text Declar keeps (the review loop's why, design answer 14 Dec 08:30):
  *  the agent's whole answer, or an error when it fails or runs past `ms` */
-export async function textTurn(repo: Repo, provider: Provider, text: string, instructions: string, pictures: { name: string; png: Buffer }[], ms: number) {
+export async function textTurn(repo: Repo, provider: Provider, text: string, instructions: string, pictures: { name: string; png: Buffer }[], ms: number, stop?: AbortSignal) {
   const cwd = join(dataPath, 'runtime', 'review-' + provider)
   mkdirSync(join(cwd, 'images'), { recursive: true })
   const images = pictures.map(picture => {
@@ -599,7 +599,7 @@ export async function textTurn(repo: Repo, provider: Provider, text: string, ins
     return { path, data: picture.png.toString('base64'), media: 'image/png' }
   })
   let said = ''
-  await adapters[provider]({ repo, cwd, text, base: '', useSystem: false, instructions, signal: AbortSignal.timeout(ms), images,
+  await adapters[provider]({ repo, cwd, text, base: '', useSystem: false, instructions, signal: stop ? AbortSignal.any([stop, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms), images,
     emit: event => { if (event.type === 'delta') said += event.text } })
   return said
 }

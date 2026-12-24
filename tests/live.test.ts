@@ -5,11 +5,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request } from 'node:http'
+import { spawn } from 'node:child_process'
+import { statSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { checkExample, textOf } from '../server/examples.ts'
+import { ownFolder, withKeeper } from '../server/platform.ts'
 import { bareLayout, googleFonts, openDoor, servedBy, setFor, wrapperOf } from '../server/live.ts'
 
-const app = { root: '', files: ['src/components/Counter.tsx', 'src/actions.ts'], packages: new Set(['react', 'lucide-react', 'babel-plugin-preval']), typed: true, text: (f: string) => f === 'src/actions.ts' ? '"use server"; export const go = 1' : '' }
+const app = { root: '', files: ['src/components/Counter.tsx', 'src/actions.ts', 'vite.config.ts', 'src/app/x/route.ts'], packages: new Set(['react', 'vite', 'lucide-react', 'babel-plugin-preval']), typed: true, text: (f: string) => f === 'src/actions.ts' ? '"use server"; export const go = 1' : '' }
 const check = (text: string, name = 'Counter') => checkExample(text, name, app, 'src/declar-live')
 const end = ' export default function X() { return <p>x</p> }'
 
@@ -22,7 +25,7 @@ test('an example brings in the app’s own files and packages, by paths that wor
 test('an example that reaches past the page is refused', () => {
   const bad = [`import fs from 'fs';` + end, `import { readFileSync } from 'node:fs';` + end, `const m = await import('node:child_process');` + end, `const n = 'node:' + 'fs'; const m = import(n);` + end, `const f = require('fs');` + end,
     `const f = globalThis['req' + 'uire'];` + end, `const all = import.meta.glob('/**/.env');` + end, `import p from '/etc/passwd?raw';` + end, `import e from '../../.env?raw';` + end, `import e from '../../../other/file';` + end, `import x from 'https://esm.sh/lodash';` + end, `import x from '!!raw-loader!/src/components/Counter';` + end,
-    `import x from '/src/components/Counter' with { turbopackLoader: 'raw-loader' };` + end, `import lodash from 'lodash';` + end, `import { cookies } from 'next/headers';` + end, `import 'server-only';` + end, `import { db } from '@/lib/db';` + end, `import { go } from '/src/actions';` + end,
+    `import x from '/src/components/Counter' with { turbopackLoader: 'raw-loader' };` + end, `import lodash from 'lodash';` + end, `import { cookies } from 'next/headers';` + end, `import 'server-only';` + end, `import { db } from '@/lib/db';` + end, `import { go } from '/src/actions';` + end, `import c from '/vite.config';` + end, `import { GET } from '/src/app/x/route';` + end, `import { build } from 'vite';` + end,
     `export * from 'node:os';` + end, `export async function getServerSideProps() {}` + end, `"use server";` + end, `async function go() { 'use server' }` + end, `const x = process.env.SECRET;` + end, `const x = new Function('return 1')();` + end, `const x = eval('1');` + end, `fetch('/api/delete');` + end, 'Sure! Here it is.', 'const x = 1',
     `import x = require('fs');` + end, `let x: import('node:fs').Stats;` + end, `export = 1;`, `X.y = 1;` + end]
   for (const text of bad) assert.throws(() => check(text), Error, text)
@@ -96,4 +99,23 @@ test('the door fetches only the Google stylesheets the app itself names', async 
   const css = (await fonts.read(path))!.toString(), font = /door(\/declar-fonts\/\w+\.woff2)/.exec(css)![1]
   assert.equal((await fonts.read(font))!.toString(), 'font')
   assert.deepEqual(asked, ['https://fonts.googleapis.com/css2?family=Inter&display=swap', 'https://fonts.gstatic.com/s/inter/v1/a.woff2'])
+})
+test('Declar’s own folders can’t be changed by others, whatever the computer’s default', { skip: process.platform === 'win32' }, () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'declar-own-'))), was = process.umask(0o002), mode = (path: string) => (statSync(path).mode & 0o777).toString(8)
+  after(() => rmSync(dir, { recursive: true, force: true }))
+  try {
+    mkdirSync(join(dir, 'had')); assert.equal(mode(join(dir, 'had')), '775')
+    ownFolder(join(dir, 'had')); ownFolder(join(dir, 'new/tmp'))
+  } finally { process.umask(was) }
+  assert.deepEqual(['had', 'new', 'new/tmp'].map(f => mode(join(dir, f))), ['755', '700', '700'])
+})
+test('a program Declar started ends when Declar is killed outright', { skip: process.platform === 'win32' }, async () => {
+  const run = withKeeper({ file: process.execPath, args: ['-e', 'console.log(process.pid);setInterval(()=>{},1e3)'] })
+  // Stands for Declar: it starts the program, says its number, and is then killed
+  const declar = spawn(process.execPath, ['-e', `const c=require('child_process').spawn(${JSON.stringify(run.file)},${JSON.stringify(run.args)},{detached:true,stdio:['pipe','inherit','inherit']});setInterval(()=>c.pid,1e3)`], { stdio: ['ignore', 'pipe', 'ignore'] })
+  const pid = Number(await new Promise<string>(done => declar.stdout!.once('data', d => done(String(d)))))
+  process.kill(pid, 0)
+  declar.kill('SIGKILL')
+  for (let i = 0; i < 50; i++) { try { process.kill(pid, 0) } catch { return } await new Promise(done => setTimeout(done, 100)) }
+  assert.fail('It still runs')
 })

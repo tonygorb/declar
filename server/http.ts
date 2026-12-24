@@ -169,10 +169,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'POST' && url.pathname === '/api/export/reveal') { const input = z.object({ name: z.string().min(1).max(255) }).parse(payload); return json(res, revealDownload(input.name)) }
       // Trash (D099): Remove moves a project here; Restore takes it back; Delete now and Delete all forget Declar's data for it
       if (req.method === 'GET' && url.pathname === '/api/trash') return json(res, trashed())
-      if (req.method === 'POST' && url.pathname === '/api/trash') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); trashRepo(id); return json(res, { ok: true }) }
+      if (req.method === 'POST' && url.pathname === '/api/trash') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); stopLive({ id }); trashRepo(id); return json(res, { ok: true }) }
       if (req.method === 'POST' && url.pathname === '/api/restore') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); restoreRepo(id); return json(res, { ok: true }) }
       if (req.method === 'POST' && url.pathname === '/api/trash/empty') { emptyTrash(); return json(res, { ok: true }) }
-      if (req.method === 'POST' && url.pathname === '/api/forget') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); return json(res, forgetRepo(id)) }
+      if (req.method === 'POST' && url.pathname === '/api/forget') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); stopLive({ id }); return json(res, forgetRepo(id)) }
       if (req.method === 'POST' && url.pathname === '/api/profile') return json(res, setProfile(payload))
       if (req.method === 'POST' && url.pathname === '/api/github') { setGithubOff(z.object({ off: z.boolean() }).parse(payload).off); return json(res, await connections()) }
       // Clone from GitHub (frame clone-github): your repos, a place for the clone, and the clone itself
@@ -331,7 +331,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'screen-restore') return json(res, restoreScreen(repo, z.object({ path: z.string().min(1).max(2048) }).parse(payload).path))
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
         if (action === 'import-signin') return json(res, z.object({ done: z.boolean().optional() }).parse(payload ?? {}).done ? await signedIn(repo) : openSignIn(repo))
-        if (action === 'live-start') return json(res, startLive(repo, z.object({ yes: z.literal(true).optional() }).parse(payload ?? {}).yes))
+        if (action === 'live-start') return json(res, (({ yes, open }) => startLive(repo, yes, open))(z.object({ yes: z.literal(true).optional(), open: z.literal(true).optional() }).parse(payload ?? {})))
         if (action === 'live-stop') { stopLive(repo); return json(res, liveState(repo)) }
         if (action === 'import-again') { const input = z.object({ thread: z.uuid().optional(), behind: z.boolean().optional() }).parse(payload ?? {}); return json(res, captureAgain(repo, input.thread, input.behind)) }
         if (action === 'screen-apply') {
