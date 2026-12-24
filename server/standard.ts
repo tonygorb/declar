@@ -150,7 +150,9 @@ function detailOf(text: string, name: string, files: { path: string; text: strin
     const literal = new Map<string, number>(), cond = new Map<string, number>()
     let unset = 0
     for (const t of tags) {
-      const a = new RegExp(group + '=(?:"([^"]*)"|\\{([^}]*)\\})').exec(t.attrs)
+      // variant="ghost", variant='ghost' and variant={'ghost'} are the same choice
+      const m = new RegExp('(?:^|\\s)' + group + '=(?:"([^"]*)"|\'([^\']*)\'|\\{\\s*(["\'`])([\\w-]*)\\3\\s*\\}|\\{([^}]*)\\})').exec(t.attrs)
+      const a = m && [m[0], m[1] ?? m[2] ?? m[4], m[5]]
       if (!a) { unset++; continue }
       if (a[1] !== undefined) literal.set(a[1], (literal.get(a[1]) ?? 0) + 1)
       else for (const k of keys) if (new RegExp('["\']' + k.key + '["\']').test(a[2])) cond.set(k.key, (cond.get(k.key) ?? 0) + 1)
