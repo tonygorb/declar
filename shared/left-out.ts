@@ -36,11 +36,14 @@ export function leftOut(captures: LeftOutCapture[], agent: string): LeftOut | un
   return { total: pages.length, done, signin: signin.length, first: first.join(' '), ...(then.length ? { then: then.join(' ') } : {}), ...(broken.length ? { request: requestFor(broken) } : {}), retry: (broken.length ? broken : [...slow, ...rest]).map(c => c.id) }
 }
 
+/** An app's error can repeat a key or a database address with its password: neither goes in words made to be pasted */
+export const withoutSecrets = (text: string) => text.replace(/(\w+:\/\/)[^\s/@]+@/g, '$1…@').replace(/\b(?:sk|pk|rk|ghp|gho|github_pat|xox[abp]|AKIA|AIza|eyJ)[-_\w.*]{6,}/g, '…').replace(/[\w+/=-]{32,}/g, word => /\d/.test(word) && /[a-z]/i.test(word) ? '…' : word)
+
 /** The request for the person's own agent. It names each page, what the app said and its file, and never asks for a check to be
  *  switched off: a page that needs a sign-in is not in it */
 function requestFor(pages: LeftOutCapture[]) {
   const shown = pages.slice(0, 8), one = pages.length === 1
-  const lines = shown.map(c => '- ' + addressName(c.path) + (c.from ? ' (' + c.from + ')' : '') + ': ' + (c.why === 'blank' ? 'it opens, but nothing shows' : c.detail ?? c.error))
+  const lines = shown.map(c => '- ' + addressName(c.path) + (c.from ? ' (' + c.from + ')' : '') + ': ' + (c.why === 'blank' ? 'it opens, but nothing shows' : withoutSecrets(c.detail ?? c.error ?? '')))
   return (one ? 'A page in this app doesn’t open properly on the dev server:' : 'These pages in this app don’t open properly on the dev server:') + '\n' + lines.join('\n') + (pages.length > shown.length ? '\n- and ' + (pages.length - shown.length) + ' more' : '')
     + '\n\nFind the cause and fix it in the code. Keep what ' + (one ? 'the page shows and does' : 'each page shows and does') + '. Don’t hide the error, and don’t turn off or weaken the sign-in or any other check.'
     + '\nIf the cause is a setting this computer doesn’t have, like a key or a database address, don’t make one up. Tell me its name and where to add it.'

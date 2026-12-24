@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { pageName } from '../server/adopt.ts'
 import { pagePath } from '../server/capture.ts'
 import { unreadOf } from '../server/standard.ts'
-import { addressName, leftOut, type LeftOutCapture } from '../shared/left-out.ts'
+import { addressName, leftOut, withoutSecrets, type LeftOutCapture } from '../shared/left-out.ts'
 
 let n = 0
 const page = (name: string, status: 'done' | 'failed', more: Partial<LeftOutCapture> = {}): LeftOutCapture => ({ id: 'p' + n++, name, path: '/' + name.toLowerCase(), status, ...more })
@@ -61,4 +61,11 @@ test('a page is named by what it is, not by the words of a link that happens to 
   assert.equal(pageName('AI Analytics', '/app/analytics', { title: 'Studio — Acme', heading: 'Analytics & Insights' }, []), 'AI Analytics')
   assert.equal(pageName('Dashboard', '/app', { title: 'Dashboard', heading: 'Good morning, Anaya.' }, []), 'Dashboard')
   assert.equal(pageName('A/B Testing', '/#/ab-testing', { title: 'x', heading: undefined }, []), 'A/B Testing')
+})
+
+test('an error that repeats a key or a password is copied without it', () => {
+  assert.equal(withoutSecrets('Invalid API Key provided: sk_test_51H8abcDEF'), 'Invalid API Key provided: …')
+  assert.equal(withoutSecrets('connect postgres://admin:hunter2@db.local:5432/app'), 'connect postgres://…@db.local:5432/app')
+  assert.equal(withoutSecrets('Bad token a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8'), 'Bad token …')
+  assert.equal(withoutSecrets('Cannot read properties of undefined (reading map)'), 'Cannot read properties of undefined (reading map)')
 })
