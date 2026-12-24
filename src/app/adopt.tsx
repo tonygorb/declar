@@ -9,7 +9,7 @@ import type { reviewOf, ScreenState } from '../../server/review.ts'
 import { applyChanges, type Proposal, type System } from '../../shared/system.ts'
 import { changeTail, importCounts, list, modeValue, statusOf } from '../../shared/changes.ts'
 import { listed, providerNames, type Provider, type Thread, type Workspace } from '../../shared/workspace.ts'
-import { leftOut, pagesIn } from '../../shared/left-out.ts'
+import { leftOut, pagesIn, skippedIn } from '../../shared/left-out.ts'
 import { api, request } from '../api.ts'
 import './adopt.css'
 import './review.css'
@@ -140,7 +140,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
   const waiting = run.status === 'asking' || run.status === 'wont-start'
   const ended = run.status === 'done' || run.status === 'stopped'
   const capturing = run.captures.find(c => c.status === 'capturing')
-  const left = ended ? leftOut(run.captures, providerNames[agent ?? 'claude']) : undefined
+  const left = ended ? leftOut(run.captures, providerNames[agent ?? 'claude'], skippedIn(run.steps).limit) : undefined
   // Not one page loaded: the step says why
   const nothing = !run.captures.some(c => c.status === 'done') && !left ? run.steps.find(step => step.bad && step.text.startsWith('Couldn’t capture')) : undefined
   const port = run.error && (/^EADDRINUSE :(\d{2,5})$/.exec(run.error)?.[1] ?? /^Port (\d{2,5}) is in use$/.exec(run.error)?.[1])

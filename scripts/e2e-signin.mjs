@@ -21,7 +21,7 @@ writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, na
 writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'members', scripts: { dev: 'node dev.mjs' }, dependencies: { next: '15.0.0' } }))
 // The code names its pages; the app's server answers a few addresses itself, and opening one of those does something
 mkdirSync(join(path, 'node_modules/next'), { recursive: true }); writeFileSync(join(path, 'node_modules/next/package.json'), JSON.stringify({ name: 'next', version: '15.0.0' }))
-for (const file of ['page.tsx', 'account/page.tsx', 'billing/page.tsx', 'invoices/[id]/page.tsx', 'team/join/route.ts']) { mkdirSync(join(path, 'app', file, '..'), { recursive: true }); writeFileSync(join(path, 'app', file), file.endsWith('.ts') ? 'export function GET() {}\n' : 'export default function Page() { return <main /> }\n') }
+for (const file of ['page.tsx', 'account/page.tsx', 'billing/page.tsx', 'broken/page.tsx', 'invoices/[id]/page.tsx', 'team/join/route.ts']) { mkdirSync(join(path, 'app', file, '..'), { recursive: true }); writeFileSync(join(path, 'app', file), file.endsWith('.ts') ? 'export function GET() {}\n' : 'export default function Page() { return <main /> }\n') }
 const theirs = 'zelda-quimby-7731'
 const appPort = await freePort()
 writeFileSync(join(path, 'dev.mjs'), `import { createServer } from 'node:http'
@@ -32,12 +32,13 @@ const nav = '<nav><a href="/">Home</a> <a href="/account">Account</a> <a href="/
 createServer((req, res) => {
   const signed = /(^|; )session=${session}(;|$)/.test(req.headers.cookie ?? ''), url = new URL(req.url, 'http://x')
   if (url.pathname === '/enter') { appendFileSync(${JSON.stringify(log)}, 'signed in\\n'); res.writeHead(303, { location: '/account', 'set-cookie': 'session=${session}; HttpOnly; Path=/; SameSite=Lax' }); return res.end() }
-  if ((['/account', '/billing'].includes(url.pathname) || url.pathname.startsWith('/invoices/')) && !signed) { res.writeHead(302, { location: '/sign-in' }); return res.end() }
+  if ((['/account', '/billing', '/broken'].includes(url.pathname) || url.pathname.startsWith('/invoices/')) && !signed) { res.writeHead(302, { location: '/sign-in' }); return res.end() }
   res.setHeader('content-type', 'text/html')
   if (url.pathname === '/sign-in') return res.end(html('Sign in', '<form method="post" action="/enter"><input name="email" type="email"><input name="password" type="password"><button>Sign in</button></form>' + (person() === 'in' ? '<script>localStorage.setItem("kept", "${stored}"); document.querySelector("form").submit()</script>' : '')))
   if (url.pathname === '/account') return res.end(html('Account', nav + '<p>Your plan: Studio</p><a href="/team/join">Join</a> <a href="/team/leave">Leave</a> <a href="/plan/bigger">More</a> <a href="/orders/7731/refund">Refund</a> <a href="/invoices/${theirs}">Invoice for Zelda Quimby</a>'))
   if (/^.(team|plan|orders)/.test(url.pathname)) appendFileSync(${JSON.stringify(log)}, 'acted ' + url.pathname + '\\n')
   if (url.pathname === '/invoices/${theirs}') return res.end(html('Zelda Quimby', nav + '<p>Paid</p>'))
+  if (url.pathname === '/broken') return res.destroy()
   if (url.pathname === '/billing') return res.end(html('Billing', nav + '<p>Paid in May</p>'))
   if (url.pathname === '/') return res.end(html('Home', nav + '<p>Welcome</p><a href="/orders/1/again">Order again</a>'))
   res.writeHead(404); res.end(html('Not found', ''))
@@ -62,12 +63,12 @@ try {
   await post('/api/workspace/' + id + '/import-again', {})
   await post('/api/workspace/' + id + '/import-answer', { choice: 'run', remember: true })
   let now = await until(r => r?.status === 'done')
-  check('The two pages behind the sign-in wait for it', /\/ done/.test(states(now)) && /\/account signin/.test(states(now)) && /\/billing signin/.test(states(now)), states(now))
+  check('The pages behind the sign-in wait for it', /\/ done/.test(states(now)) && /\/account signin/.test(states(now)) && /\/billing signin/.test(states(now)), states(now))
 
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   await page.goto(url + '/#/p/' + id + '/screens')
-  const row = page.locator('.behind', { hasText: '2 pages need a sign-in. Declar opens your app in its own window, and never sees your password.' })
-  await row.waitFor({ timeout: 15000 }).then(() => check('Screens says two pages need a sign-in', true), async () => { check('Screens says two pages need a sign-in', false, page.url() + ' ' + (await page.locator('body').innerText()).slice(0, 400)); throw new Error('no row') })
+  const row = page.locator('.behind', { hasText: '3 pages need a sign-in. Declar opens your app in its own window, and never sees your password.' })
+  await row.waitFor({ timeout: 15000 }).then(() => check('Screens says three pages need a sign-in', true), async () => { check('Screens says three pages need a sign-in', false, page.url() + ' ' + (await page.locator('body').innerText()).slice(0, 400)); throw new Error('no row') })
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'signin-row.png') })
 
   await page.setViewportSize({ width: 390, height: 844 })
@@ -104,7 +105,7 @@ try {
   await banner.getByRole('button', { name: 'I’ve signed in' }).click()
   now = await until(r => r.status === 'done' && !r.signin)
   check('The pages behind it are captured', /\/account done/.test(states(now)) && /\/billing done/.test(states(now)), states(now))
-  check('They are marked as the person’s own, the public one is not', now.captures.filter(c => c.member).map(c => c.path).sort().join() === '/account,/billing,/invoices/' + theirs, JSON.stringify(now.captures.map(c => [c.path, c.member])))
+  check('They are marked as the person’s own, the public one is not', now.captures.filter(c => c.member).map(c => c.path).sort().join() === '/account,/billing,/broken,/invoices/' + theirs, JSON.stringify(now.captures.map(c => [c.path, c.member])))
   check('The steps say one count', now.steps.filter(s => /^Captured /.test(s.text)).length === 1, JSON.stringify(now.steps))
   await row.waitFor({ state: 'detached', timeout: 15000 }).then(() => check('The row is gone', true), () => check('The row is gone', false))
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'signin-done.png') })
@@ -113,7 +114,9 @@ try {
   check('No link without a page in the code was opened', !readFileSync(log, 'utf8').includes('acted'), readFileSync(log, 'utf8'))
   check('The steps say so', now.steps.some(st => st.text === 'Didn’t open 3 links found while signed in') && now.steps.every(st => !(st.text + st.value).includes('7731')), JSON.stringify(now.steps))
 
-  check('The conversation says what came of it', now.recapture?.line === 'You signed in, so I captured the pages behind it. I have all 4 pages now.', now.recapture?.line)
+  check('The conversation says what came of it', now.recapture?.line === 'You signed in, so I could open more pages. I have 4 of your 5 pages now.', now.recapture?.line)
+
+  check('A signed-in page that fails for no known reason says only that', now.captures.some(c => c.path === '/broken' && c.status === 'failed' && c.error === 'This page didn’t open') && !JSON.stringify(now).includes('ERR_'), JSON.stringify(now.captures.filter(c => c.path === '/broken')))
 
   // What a person says of a signed-in screen goes in the repo: never its address
   const shot = now.captures.find(c => c.path === '/invoices/' + theirs)
@@ -124,6 +127,7 @@ try {
   // Capture again keeps the sign-in while Declar is open
   await post('/api/workspace/' + id + '/import-again', {})
   now = await until(r => r.status === 'done' && !!r.recapture?.line)
+  check('Pages it had already are not called new', !/new page/.test(now.recapture.line), now.recapture.line)
   check('No link was opened then either', !readFileSync(log, 'utf8').includes('acted'), readFileSync(log, 'utf8'))
   check('Capture again uses the same sign-in', /\/account done/.test(states(now)) && /\/billing done/.test(states(now)), states(now))
 

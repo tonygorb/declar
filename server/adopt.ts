@@ -30,7 +30,7 @@ import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { aliasChains, pagePath, withAliases } from './capture.ts'
 import { choicesOf, componentDoc } from './props.ts'
-import { addressName, leftOut, withoutSecrets } from '../shared/left-out.ts'
+import { addressName, afterSignIn, leftOut, skippedIn, withoutSecrets } from '../shared/left-out.ts'
 import { Album, picturesOf } from './pictures.ts'
 import { appPages, filled, isPattern, languageOf, mayAct, never, ownPassword, pageAt, serverRoutes, signInPath } from './pages.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Browser, type Marks, type Probe, type Running } from './capture.ts'
@@ -555,7 +555,7 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
   // A capture-only run (Capture screens from Preview or Screens, no import) says what it captured, in the past tense, once:
   // its conversation draws run.summary itself, so no copy goes into the thread (journey sims round 1, S4)
   if (!run.source.file) {
-    const left = leftOut(run.captures, '')
+    const left = leftOut(run.captures, '', skippedIn(run.steps).limit)
     const done = run.captures.filter(capture => capture.status === 'done'), names = [...new Set(done.map(capture => capture.name.replace(/, (Dark|Light)$/, '')))]
     run.summary = run.steps.some(step => step.text === 'Skipped screens') ? 'Screens skipped. Capture them from Screens when you’re ready.'
       : back ? 'I couldn’t capture your app this time' + (why ? ': ' + why : '') + '. The screens from before are still here.'
@@ -981,7 +981,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
         // As the person, only a page the code has, one they added or one they signed in for: any other link still waits for them
         if (not?.why === 'signin' && member && context !== member && (item.from || session!.paths.has(item.path) || run.added?.some(page => page.path === item.path))) return capturePage(item, member)
         if (not && item.mode === first) { const now = importRun(repo)!; save(repo, { ...now, captures: now.captures.filter(c => c.path !== item.path || c.mode === first || c.status === 'done') }) }
-        update(repo, item.id, { status: 'failed', member: context === member ? true : undefined, file: undefined, marks: undefined, pixels: undefined, ...(not ?? { error: /Timeout/i.test(message) ? 'Still loading after 30s' : message.split('\n')[0].slice(0, 120) }) })
+        update(repo, item.id, { status: 'failed', member: context === member ? true : undefined, file: undefined, marks: undefined, pixels: undefined, ...(not ?? { error: /Timeout/i.test(message) ? 'Still loading after 30s' : context === member ? 'This page didn’t open' : message.split('\n')[0].slice(0, 120) }) })
         // The sign-in it was sent to is a screen of the app too
         if (not?.why === 'signin' && not.detail && item.mode === first) follow([{ path: not.detail, title: '' }])
       }
@@ -1012,7 +1012,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
       if (stray.size) importStep(repo, { text: plural(stray.size, 'link') + (stray.size === 1 ? ' has' : ' have') + ' no page in your code', value: [...stray].slice(0, 3).join(', ') + (stray.size > 3 ? ' and ' + (stray.size - 3) + ' more' : '') })
       // Counted only: such an address can hold the person's own data
       if (theirs.size) importStep(repo, { text: 'Didn’t open ' + plural(theirs.size, 'link') + ' found while signed in', value: '' })
-      if (over.size) importStep(repo, { text: 'Left out ' + plural(over.size, 'linked page'), value: [...over].slice(0, 3).join(', ') + (over.size > 3 ? '…' : '') })
+      if (over.size) importStep(repo, { text: 'Stopped at ' + mostLinked + ' linked pages', value: over.size + ' left out' })
     }
     run = importRun(repo)!
     const pages = listed(run.captures), done = new Set(pages.filter(c => c.status === 'done').map(c => c.path)).size
@@ -1021,8 +1021,8 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
     // The conversation said how many pages waited for a sign-in: what came of it
     const asked = signedIn && !signal.aborted && run.recapture ? threads(repo).find(item => item.id === run.recapture!.thread) : undefined
     if (asked) {
-      const left = leftOut(run.captures, providerNames[asked.provider])
-      run.recapture!.line = (run.captures.some(c => c.member && c.status === 'done') ? 'You signed in, so I captured the pages behind it. ' : '') + (left ? 'I have ' + done + ' of your ' + plural(left.total, 'page') + ' now.' + (left.signin ? ' ' + plural(left.signin, 'page') + ' still ' + (left.signin === 1 ? 'needs' : 'need') + ' a sign-in.' : '') : 'I have all ' + plural(done, 'page') + ' now.')
+      const left = leftOut(run.captures, providerNames[asked.provider], skippedIn(run.steps).limit)
+      run.recapture!.line = afterSignIn(run.captures, run.steps)
       asked.messages.push({ role: 'assistant', text: run.recapture!.line + (left?.then ? '\n\n' + left.then : ''), proposals: [],
         ...(left?.request ? { next: [{ icon: 'copy', label: 'Copy request', action: 'copy:' + left.request }, { icon: 'arrows-clockwise', label: 'Check again', action: 'capture' }] } : {}) })
       saveThread(repo, asked)
@@ -1053,7 +1053,8 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
         run.recapture.line = 'I captured your app again. ' + different
         // More than one screen waits (sc-review-big): what changed in a few words, the style files that changed, and Import from
         // code when they did (D091: it merges, never removes)
-        const fresh = run.captures.filter(c => review.states[c.id] === 'new'), gone = review.gone
+        // A page captured before and not reviewed yet is still New on Screens, but it wasn't found just now
+        const fresh = run.captures.filter(c => review.states[c.id] === 'new' && run.recapture!.before[c.path + '\n' + c.mode] === undefined), gone = review.gone
         const big = changed.length + fresh.length + gone.length > 1
         let styles = ''
         if (big && run.recapture.from) try {
@@ -1084,7 +1085,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
           ...(moved.length ? {} : { next: [{ icon: 'images', label: 'See the screens', action: 'open:screens' }] }) }
       }
       // The pages it left out, each with its reason, and the request for the ones that show an error
-      const left = done ? leftOut(run.captures, providerNames[thread?.provider ?? getSettings().profile.provider]) : undefined
+      const left = done ? leftOut(run.captures, providerNames[thread?.provider ?? getSettings().profile.provider], skippedIn(run.steps).limit) : undefined
       if (left) message = { ...message, text: [message.text, [left.signin ? plural(left.signin, 'page') + (left.signin === 1 ? ' needs' : ' need') + ' a sign-in.' : '', left.then ?? ''].filter(Boolean).join(' ')].filter(Boolean).join('\n\n'),
         ...(left.request && !message.next ? { next: [{ icon: 'copy', label: 'Copy request', action: 'copy:' + left.request }, { icon: 'arrows-clockwise', label: 'Check again', action: 'capture' }] } : {}) }
       if (thread) { thread.messages.push(message); saveThread(repo, thread) }

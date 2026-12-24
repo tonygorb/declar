@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { pageName } from '../server/adopt.ts'
 import { pagePath } from '../server/capture.ts'
 import { unreadOf } from '../server/standard.ts'
-import { addressName, leftOut, noPicture, withoutSecrets, type LeftOutCapture } from '../shared/left-out.ts'
+import { addressName, afterSignIn, leftOut, noPicture, skippedIn, withoutSecrets, type LeftOutCapture } from '../shared/left-out.ts'
 
 let n = 0
 const page = (name: string, status: 'done' | 'failed', more: Partial<LeftOutCapture> = {}): LeftOutCapture => ({ id: 'p' + n++, name, path: '/' + name.toLowerCase(), status, ...more })
@@ -103,4 +103,33 @@ test('the sentence about the agent comes right after the pages it is about', () 
   const page = (path: string, why: 'error' | 'blank' | 'address') => ({ id: path, name: path, path, status: 'failed', why, error: why })
   assert.equal(leftOut([page('/a', 'error'), page('/b', 'error'), page('/blog/:slug', 'address')], 'Claude Code')!.then,
     '2 show an error, so I left them out. Claude Code may be able to fix these in your code. Copy the request, paste it there, then check again. /blog/[slug] needs a real address. Use Add screen to add one.')
+})
+
+test('a value after the word alone or in an address goes, and a word that explains the error stays', () => {
+  assert.equal(withoutSecrets('Invalid token abc123def456 given'), 'Invalid token … given')
+  assert.equal(withoutSecrets('GET http://localhost:3000/x?key=abc123def&page=2 failed'), 'GET http://localhost:3000/x?key=…&page=2 failed')
+  assert.equal(withoutSecrets('secret: undefined'), 'secret: undefined')
+  assert.equal(withoutSecrets('{ password: null, token: "hunter22" }'), '{ password: null, token: … }')
+  assert.equal(withoutSecrets('Unexpected token < in JSON at position 0'), 'Unexpected token < in JSON at position 0')
+  assert.equal(withoutSecrets('secret: undefined-7731'), 'secret: …')
+  assert.equal(withoutSecrets('password="null!Horse7"'), 'password=…')
+  assert.equal(withoutSecrets('password=empty,Horse7'), 'password=…')
+  assert.equal(withoutSecrets("secret: 'undefined'"), "secret: 'undefined'")
+})
+
+test('after a sign-in, all is said only when nothing was left out', () => {
+  const done = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'P' + i, path: '/' + i, status: 'done', ...(i ? { member: true } : {}) }))
+  const step = (text: string) => ({ text })
+  assert.equal(afterSignIn(done(9), [step('Captured 9 pages'), step('3 links have no page in your code')]), 'You signed in, so I could open more pages. I have all 9 pages now.')
+  for (const text of ['Stopped at 40 linked pages', 'Didn’t open 1 page that may change something', 'Didn’t open 3 links found while signed in']) assert.equal(afterSignIn(done(9), [step(text)]), 'You signed in, so I could open more pages. I have 9 pages now.', text)
+  assert.equal(afterSignIn([...done(7), { id: 'x', name: 'X', path: '/x', status: 'failed', why: 'signin' as const, error: 'Needs a sign-in' }], []), 'You signed in, so I could open more pages. I have 7 of your 8 pages now. 1 page still needs a sign-in.')
+})
+
+test('a capture that stopped at the limit says so', () => {
+  const steps = [{ text: 'Stopped at 40 linked pages' }], page = { id: 'a', name: 'Home', path: '/', status: 'done' }
+  assert.equal(skippedIn(steps).limit, 40)
+  const left = leftOut([page], 'Claude', skippedIn(steps).limit)!
+  assert.equal(left.first, 'I captured 1 page.')
+  assert.equal(left.then, 'I stopped at 40 linked pages. Use Add screen for any other.')
+  assert.equal(leftOut([page], 'Claude', skippedIn([]).limit), undefined)
 })
