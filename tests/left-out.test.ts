@@ -98,3 +98,9 @@ test('a request for a page behind the sign-in keeps the person’s data out', ()
   assert.match(out!.request!, /- \/invoices\/\[id\] \(app/)
   assert.doesNotMatch(out!.request!, /zelda|7731/i)
 })
+
+test('the sentence about the agent comes right after the pages it is about', () => {
+  const page = (path: string, why: 'error' | 'blank' | 'address') => ({ id: path, name: path, path, status: 'failed', why, error: why })
+  assert.equal(leftOut([page('/a', 'error'), page('/b', 'error'), page('/blog/:slug', 'address')], 'Claude Code')!.then,
+    '2 show an error, so I left them out. Claude Code may be able to fix these in your code. Copy the request, paste it there, then check again. /blog/[slug] needs a real address. Use Add screen to add one.')
+})

@@ -27,12 +27,13 @@ export function leftOut(captures: LeftOutCapture[], agent: string): LeftOut | un
   const then: string[] = [], them = (n: number) => ', so I left ' + (n === 1 ? 'it' : 'them') + ' out.'
   if (errors.length) then.push((errors.length === 1 ? errors[0].name + ' shows an error' : errors.length + ' show an error') + them(errors.length))
   if (blank.length) then.push((blank.length === 1 ? blank[0].name + ' is blank' : blank.length + ' are blank') + them(blank.length))
+  // Right after the pages it is about: at the end it read as if the agent should find the addresses
+  const broken = [...errors, ...blank]
+  if (broken.length) then.push(agent + ' may be able to fix ' + (broken.length === 1 ? 'this' : 'these') + ' in your code. Copy the request, paste it there, then check again.')
   if (slow.length) then.push((slow.length === 1 ? slow[0].name + ' was' : slow.length + ' were') + ' still loading after 30 seconds' + them(slow.length))
   if (rest.length) then.push(rest.length === 1 ? rest[0].name + ' couldn’t be captured: ' + rest[0].error + '.' : rest.length + ' couldn’t be captured.')
   if (opens.length) then.push(opens.length === 1 ? opens[0].name + ' opens another page instead' + them(1) : opens.length + ' open another page instead' + them(opens.length))
   if (address.length) then.push(address.length === 1 ? addressName(address[0].path) + ' needs a real address. Use Add screen to add one.' : address.length + ' need a real address, like ' + addressName(address[0].path) + '. Use Add screen to add one.')
-  const broken = [...errors, ...blank]
-  if (broken.length) then.push(agent + ' may be able to fix this in your code. Copy the request, paste it there, then check again.')
   return { total: pages.length, done, signin: signin.length, first: first.join(' '), ...(then.length ? { then: then.join(' ') } : {}), ...(broken.length ? { request: requestFor(broken) } : {}), retry: (broken.length ? broken : [...slow, ...rest]).map(c => c.id) }
 }
 

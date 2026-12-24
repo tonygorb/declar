@@ -583,7 +583,7 @@ function AddScreen({ repo, run, close, onAdded }: { repo: string; run: ImportRun
   const example = run.url ? new URL('/settings', run.url).href : 'http://localhost:3000/settings'
   const add = async () => { setBusy(true); setError(''); try { await importApi.add(repo, url, name); await onAdded(); close() } catch (e) { setError((e as Error).message) } finally { setBusy(false) } }
   const { leave, confirm } = useDiscard(!!url.trim() || !!name.trim(), close, name.trim() || 'this screen')
-  return <><Dialog title="Add a screen" icon="app-window" width={460} close={leave} lede="Declar reads your app’s pages from its code and follows its links. Add one it can’t reach, like a page that needs a real address.">
+  return <><Dialog title="Add a screen" icon="app-window" width={460} close={leave} lede="Declar finds pages in your app’s code and through its links. Add one it can’t find, like a page that needs a real address.">
     <label className="fl2"><small>Address</small><div className="in"><input value={url} placeholder={example} aria-label="Address" onChange={e => { setUrl(e.target.value); setError('') }} onKeyDown={e => { if (e.key === 'Enter' && url.trim()) void add() }} /></div></label>
     <label className="fl2"><small>Name</small><div className="in"><input value={name} placeholder="Settings" aria-label="Name" maxLength={120} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && url.trim()) void add() }} /></div></label>
     {error && <p className="d-err">{error}</p>}
