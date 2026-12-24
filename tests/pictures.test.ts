@@ -37,7 +37,9 @@ test('Pictures come whole from below the fold and out of a scroll box, a closed 
     assert.equal(taken.find(item => item.name === 'Note'), undefined)
     assert.deepEqual(taken.find(item => item.name === 'Badge')!.choices?.map(c => c.word), ['loud'])
     assert.equal(left, '')
-    assert.deepEqual(marks.components.map(c => [c.name, c.count, c.crop]), [['Card', 1, undefined], ['Badge', 2, undefined]])
+    // Note isn't on it, and without React's names Declar can't be sure
+    assert.deepEqual(marks.components.map(c => [c.name, c.count, c.unsure]), [['Card', 1, undefined], ['Note', 0, true], ['Badge', 2, undefined]])
+    assert.ok(marks.components.every(c => !c.crop))
     assert.ok(existsSync(join(dir, 'shot.png')))
   } finally { await b.close() }
 })
