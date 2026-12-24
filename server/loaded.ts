@@ -54,7 +54,10 @@ export function resolveIn(from: string, name: string, files: string[], endings =
   const { paths, byName } = indexOf(files)
   const at = (path: string) => { for (const ending of endings) if (paths.has(path + ending)) return [path + ending]; return [] }
   const beside = at(posix.normalize(posix.join(posix.dirname(from), clean)))
-  if (beside.length || /^\.\.?\//.test(clean)) return beside
+  // './card.js' is card.tsx or card.ts where TypeScript is written for Node: it names the file a build makes (its own files only, never chart.js)
+  const compiled = (): string[] => /^(\.\.?|[@~#])\//.test(clean) && /\.jsx?$/.test(clean) && endings.includes('.tsx') ? resolveIn(from, clean.replace(/\.jsx?$/, ''), files, endings) : []
+  if (beside.length) return beside
+  if (/^\.\.?\//.test(clean)) return compiled()
   // @/styles/app.css, ~/app.css, @acme/ui/globals.css, /src/app.css: the longest ending the repo has
   const parts = clean.replace(/^[/~]+/, '').split('/')
   for (let i = 0; i < parts.length; i++) {
@@ -62,7 +65,7 @@ export function resolveIn(from: string, name: string, files: string[], endings =
     const found = [...new Set(endings.flatMap(ending => { const path = tail + ending; return (byName.get(path.slice(path.lastIndexOf('/') + 1)) ?? []).filter(file => file === path || file.endsWith('/' + path)) }))]
     if (found.length) return found
   }
-  return []
+  return compiled()
 }
 
 /** The color-scheme the app's page sets outside its stylesheets, as a stylesheet would say it: the page's meta tag, Next's viewport,

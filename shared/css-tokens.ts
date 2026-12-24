@@ -342,6 +342,14 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   if (first === 'Default' && perMode.has('Dark') && !perMode.has('Light')) {
     perMode.set('Light', perMode.get('Default')!); perMode.delete('Default'); first = 'Light'
   }
+  // :root holds what every theme shares, and each theme its own colors: a name only the themes set had no value in "Default", so it
+  // was left out. The first theme that says nothing else than :root does, Light where there is one, is then the first mode
+  const root = perMode.get('Default'), themes = [...perMode.keys()].filter(mode => mode !== 'Default').sort((a, b) => Number(b === 'Light') - Number(a === 'Light'))
+  if (first === 'Default' && root && themes.length > 1) {
+    const agrees = (mode: string) => [...perMode.get(mode)!].every(([key, found]) => !root.has(key) || JSON.stringify(root.get(key)) === JSON.stringify(found))
+    const base = [...perMode.get(themes[0])!.keys()].some(key => !root.has(key) && themes.every(mode => perMode.get(mode)!.has(key))) ? themes.find(agrees) : undefined
+    if (base) { perMode.set(base, new Map([...root, ...perMode.get(base)!])); perMode.delete('Default'); first = base }
+  }
   // A type style whose letter spacing lives in its own em variable takes it in px, at its own size.
   for (const [typeVar, trackVar] of Object.entries(options.letterSpacing ?? {})) {
     const em = new RegExp(trackVar + '\\s*:\\s*(-?[\\d.]+)em').exec(text)
