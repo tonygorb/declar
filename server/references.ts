@@ -1,7 +1,7 @@
 // Start from references: what Declar can measure from a link before the agent drafts a system. The agent has no browser and
 // no eyes (it runs with Declar's tools only), so Declar reads the page's own colors, fonts and corner radii and hands them over as data.
 import { lookup } from 'node:dns/promises'
-import { isIP } from 'node:net'
+import { BlockList, isIP } from 'node:net'
 import type { Reference } from '../shared/workspace.ts'
 import openFonts from '../shared/open-fonts.json' with { type: 'json' }
 
@@ -142,7 +142,7 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   for (const m of css.matchAll(/border-radius\s*:\s*(\d+(?:\.\d+)?)(px|rem)/gi)) bump(radii, Number(m[1]) * (m[2].toLowerCase() === 'rem' ? 16 : 1) >= 9999 ? '9999px' : m[1] + m[2])
   const lower = html.toLowerCase(), titleAt = lower.indexOf('<title'), titleOpen = titleAt === -1 ? -1 : lower.indexOf('>', titleAt), titleClose = titleOpen === -1 ? -1 : lower.indexOf('</title>', titleOpen)
   const title = titleClose === -1 ? undefined : html.slice(titleOpen + 1, titleClose).replace(/\s+/g, ' ').trim().slice(0, 120) || undefined
-  const themeColor = /<meta[^>]+name=["']theme-color["'][^>]*content=["']([^"']+)["']/i.exec(html)?.[1]
+  const themeColor = tagsOf(html, 'meta').map(tag => { const at = tag.search(/name=["']theme-color["']/i); return at < 0 ? undefined : /content=["']([^"']+)["']/i.exec(tag.slice(at))?.[1] }).find(Boolean)
   return {
     url, ...(title ? { title } : {}), ...(themeColor ? { themeColor } : {}),
     colors: top(colors, 16).map(([hex, uses]) => ({ hex, uses, ...(sources.has(hex) ? { source: sources.get(hex) } : {}), ...(themes[sources.get(hex) ?? ''] ? { theme: themes[sources.get(hex)!] } : {}) })), variables,
@@ -292,15 +292,22 @@ export function openFont(name: string): string | undefined {
   }
 }
 
-const privateAddress = (address: string) => {
-  if (isIP(address) === 4) {
-    const [a, b] = address.split('.').map(Number)
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
+/** A page's tags of one kind, found in one pass: a page can hold any number that never close */
+export function tagsOf(html: string, name: 'link' | 'meta') {
+  const start = new RegExp('<' + name + '\\b', 'gi'), out: string[] = []
+  for (let found = start.exec(html); found; found = start.exec(html)) {
+    const end = html.indexOf('>', found.index)
+    if (end < 0) break
+    out.push(html.slice(found.index, end + 1)); start.lastIndex = end + 1
   }
-  const v = address.toLowerCase()
-  if (v.startsWith('::ffff:')) return privateAddress(v.slice(7))
-  return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe8') || v.startsWith('fe9') || v.startsWith('fea') || v.startsWith('feb')
+  return out
 }
+
+const closed = new BlockList()
+for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]] as const) closed.addSubnet(net, bits, 'ipv4')
+// This computer, the local networks, and the ranges that carry an IPv4 address inside, which could be any of the above
+for (const [net, bits] of [['::', 96], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]] as const) closed.addSubnet(net, bits, 'ipv6')
+export const privateAddress = (address: string) => closed.check(address.replace(/%.*$/, ''), isIP(address) === 6 ? 'ipv6' : 'ipv4')
 
 /** A link is read only if it is a public web address: Declar runs on the person's computer, so it never reaches into their network. */
 export async function publicUrl(text: string) {
@@ -342,7 +349,7 @@ async function get(text: string, limit: number, signal: AbortSignal, hops = 0): 
 // --color-brand-bg in the 39th (465 KB in all, read once on 13 Dec with OK). Reading only the first 3 found no colors at all.
 // So every linked sheet is read, up to 80, 1 MB each and 6 MB together, 6 at a time, within 20 seconds; what doesn't fit is skipped.
 export const sheetLimits = { count: 80, each: 1_000_000, total: 6_000_000, together: 6, seconds: 20 }
-export const stylesheetHrefs = (html: string) => [...html.matchAll(/<link\b[^>]*>/gi)].map(m => m[0]).filter(tag => /rel=["']?stylesheet/i.test(tag)).map(tag => /href=["']([^"']+)["']/i.exec(tag)?.[1]).filter((href): href is string => !!href)
+export const stylesheetHrefs = (html: string) => tagsOf(html, 'link').filter(tag => /rel=["']?stylesheet/i.test(tag)).map(tag => /href=["']([^"']+)["']/i.exec(tag)?.[1]).filter((href): href is string => !!href)
 /** The page's stylesheets in their order, read within the limits; a sheet that fails or doesn't fit is left out */
 export async function readSheets(hrefs: string[], read: (href: string, limit: number, signal: AbortSignal) => Promise<string>, signal: AbortSignal) {
   const within = AbortSignal.any([signal, AbortSignal.timeout(sheetLimits.seconds * 1000)])

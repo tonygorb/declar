@@ -39,7 +39,7 @@ const taken = () => new Promise<Set<number>>((resolve, reject) => execFile('/usr
 /** Where Supabase's local database and its parts are, started or not */
 const supabase = (port: number) => port >= 54320 && port <= 54330
 /** Where the programs that run the app live, when that is inside the person's home (nvm, volta): their own folder, never the home itself */
-function programs(home: string) {
+export function programs(home: string) {
   const out = new Set<string>()
   for (const file of [process.execPath, which('node'), which('npm')]) {
     if (!file || !existsSync(file)) continue

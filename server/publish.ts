@@ -15,6 +15,7 @@ import { versionOf, type ChatMessage, type Repo, type Thread } from '../shared/w
 import { captureAgain, importRun } from './adopt.ts'
 import { madeStandalone } from './home.ts'
 import { command } from './process.ts'
+import { safeGit } from './git-safe.ts'
 import { assertApprovedOnDisk, getSettings, markPublished, proposalsOf, publicationState, readSystem, savePublication, saveThread, setPublishedState, settleStyles, systemFile, threads, workspace } from './store.ts'
 
 const active = new Set<string>()
@@ -325,8 +326,9 @@ async function merged(repo: Repo, paths: string[], head: string, upstream: strin
   return out
 }
 // git show and merge-file output exactly as written (command() trims, which would drop a file's last newline)
-const rawCommand = (file: string, args: string[], cwd: string) => new Promise<string | undefined>(done =>
-  execFile(file, args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 45000 }, (error, stdout) => done(error ? undefined : stdout)))
+const rawCommand = (file: 'git', args: string[], cwd: string) => new Promise<string | undefined>(done => {
+  const safe = safeGit(cwd, args)
+  execFile(file, safe.args, { cwd, env: safe.env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 45000 }, (error, stdout) => done(error ? undefined : stdout)) })
 // git diff --no-index exits 1 when the files differ; read its output anyway
 // With a revision, the file as that revision has it is the old side (empty when it isn't there)
 const noIndex = async (repo: Repo, path: string, rev?: string) => {
@@ -334,7 +336,7 @@ const noIndex = async (repo: Repo, path: string, rev?: string) => {
   const old = temp ? join(temp, 'old') : '/dev/null'
   if (temp) writeFileSync(old, await showFile(repo, rev!, path))
   try {
-    const out = await new Promise<string>(done => execFile('git', ['diff', '--no-color', '--no-index', '-U1', '--', old, path], { cwd: repo.path, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (_error, stdout) => done(stdout || '')))
+    const out = await new Promise<string>(done => { const safe = safeGit(repo.path, ['diff', '--no-color', '--no-index', '-U1', '--', old, path]); execFile('git', safe.args, { cwd: repo.path, env: safe.env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (_error, stdout) => done(stdout || '')) })
     return out
   } finally { if (temp) rmSync(temp, { recursive: true, force: true }) }
 }

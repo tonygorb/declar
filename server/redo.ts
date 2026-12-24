@@ -15,6 +15,7 @@ import { diffBox, readPng, type Box, type ChangedFile } from './compare.ts'
 import { formatLike } from './format.ts'
 import { importRun, pixelsOf, probeFor, update, type Capture, type ImportRun } from './adopt.ts'
 import { entryOf, knownAs, readReview } from './review.ts'
+import { safeGit } from './git-safe.ts'
 import { codeEdits, putCode, dataPath, gitSync, proposalsOf, readSource, readSystem, systemFile } from './store.ts'
 
 /** A screen's redo: the draft it made and its preview capture, or why it couldn't run */
@@ -81,11 +82,12 @@ export async function previewDraft(repo: Repo, run: ImportRun, capture: Capture,
   if (!dev) throw new Error('this app has no dev script to run a copy of')
   mkdirSync(join(dataPath, 'runtime'), { recursive: true })
   const dir = join(dataPath, 'runtime', 'preview-' + randomUUID())
-  gitSync(repo.path, 'worktree', 'add', '--detach', dir, 'HEAD')
+  gitSync(repo.path, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', dir, 'HEAD')
   let app: Running | undefined
   let instance: Awaited<ReturnType<typeof browser>> | undefined
   try {
-    const edits = execFileSync('git', ['diff', '--binary', 'HEAD'], { cwd: repo.path, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    const read = safeGit(repo.path, ['diff', '--binary', 'HEAD'])
+    const edits = execFileSync('git', read.args, { cwd: repo.path, env: read.env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     if (edits.trim()) execFileSync('git', ['apply', '--whitespace=nowarn'], { cwd: dir, input: edits })
     linkPackages(join(repo.path, 'node_modules'), join(dir, 'node_modules'))
     const copy = { ...repo, path: realpathSync(dir) }

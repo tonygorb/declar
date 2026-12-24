@@ -4,9 +4,10 @@
 // clean environment (docs/js-tokens.md). Only exported plain objects are kept, a leaf when it is a string or a number.
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { programs } from './box.ts'
 import { readValue } from '../shared/css-tokens.ts'
 import { valueText } from '../shared/tokens.ts'
 import { cssValue, modesOf, sourceParts, type System, type Token } from '../shared/system.ts'
@@ -25,12 +26,19 @@ export function sandboxLayers(version = process.versions.node, platform = proces
 type Exported = Record<string, Record<string, string | number>>
 /** Runs a file in the sandbox and returns what it exports, or why it couldn't be read. `readable` is the folder it may read. */
 export function runSandboxed(file: string, readable: string, limit = sandboxLimit): { exports: Exported } | { error: string } {
+  const layers = sandboxLayers()
+  // Node alone can't hold a package's code in, so without macOS's limits it isn't run
+  if (!layers.macSandbox) return { error: 'reading it runs its code, and Declar can close that off only on a Mac' }
   const entry = realpathSync(file)
   const cwd = mkdtempSync(join(tmpdir(), 'declar-js-'))
-  const layers = sandboxLayers()
   const node = [process.execPath, '--permission', '--allow-fs-read=' + realpathSync(readable), '--allow-fs-read=' + guard, '--allow-fs-read=' + reader,
     '--max-old-space-size=256', '--disallow-code-generation-from-strings', '--import', pathToFileURL(guard).href, reader, entry]
-  const [command, ...args] = layers.macSandbox ? ['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(deny network*)', ...node] : node
+  // The package's code runs as soon as the folder is opened, so macOS holds it: no network, and nothing of the person's to read, which
+  // a link inside node_modules could otherwise lead to (Node follows links out of the folder it allows)
+  const home = realpathSync(homedir()), subpaths = (list: string[]) => list.map(path => '(subpath ' + JSON.stringify(path) + ')').join(' ')
+  const profile = '(version 1)(allow default)(deny network*)(deny file-read-data ' + subpaths(['/Users', '/Volumes', '/private/tmp', '/private/var', home]) + ')(allow file-read-data '
+    + subpaths([realpathSync(readable), realpathSync(dirname(guard)), realpathSync(cwd), ...programs(home)]) + ')'
+  const [command, ...args] = ['/usr/bin/sandbox-exec', '-p', profile, ...node]
   try {
     const run = spawnSync(command, args, { cwd, env: {}, timeout: limit, killSignal: 'SIGKILL', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     if (run.error && (run.error as NodeJS.ErrnoException).code === 'ETIMEDOUT' || run.signal === 'SIGKILL') return { error: 'it took too long to load' }

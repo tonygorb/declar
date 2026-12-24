@@ -427,7 +427,7 @@ function checkCode(repo: Repo, input: unknown, main?: string) {
     try { real = realpathSync(resolve(root, file)) } catch { throw new Error(file + ' isn’t in this repo.') }
     if (real !== resolve(root, file) || !real.startsWith(root + sep)) throw new Error(file + ' isn’t a file in this repo.')
     // A redraft on main (D114) edits main's version of the file, as Declar gave it in the brief
-    const lines = (main && /^[0-9a-f]{40}$/.test(main) ? execFileSync('git', ['show', main + ':' + file], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }) : readFileSync(real, 'utf8')).split(/\r?\n/)
+    const lines = (main && /^[0-9a-f]{40}$/.test(main) ? execFileSync('git', ['show', '--no-ext-diff', '--no-textconv', main + ':' + file], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }) : readFileSync(real, 'utf8')).split(/\r?\n/)
     for (const edit of change.value?.edits ?? []) {
       const was = String(edit.before ?? '').split('\n').length
       if (lines.slice(edit.line - 1, edit.line - 1 + was).join('\n') !== edit.before) throw new Error(file + ' line ' + edit.line + ' doesn’t read as your edit says. Read it again with read_styles and copy the line exactly.')

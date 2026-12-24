@@ -4,7 +4,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { exportSystem } from '../shared/system.ts'
 import { addAgentFolders, startAside } from './platform.ts'
-import { getRepo, readSystem, systemFile } from './store.ts'
+import { closeData, getRepo, readSystem, systemFile } from './store.ts'
 
 try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -24,6 +24,7 @@ try {
   } else {
     // Opening outside a Git repo still opens Declar, which says why on Home; the other commands need the repo
     const folder = values.repo || process.cwd()
+    if (action === 'open' || action === 'mcp') closeData()
     let repo: ReturnType<typeof getRepo> | undefined
     try { repo = getRepo(folder) } catch (error) {
       // A Library system's read-only copy lives in Declar's data folder, not a Git repo: its agent's tools serve it as it is

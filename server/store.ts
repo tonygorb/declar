@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveSecond } from '../shared/second.ts'
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { atEnd, replaceFile, windows } from './platform.ts'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
@@ -17,6 +17,7 @@ import { mergeLineEdits, syncAddedLines, writeBack, type Resolve } from '../shar
 import { hasPair } from '../shared/css-tokens.ts'
 import { loadedSheets, pageScheme } from './loaded.ts'
 import { devScripts } from './capture.ts'
+import { safeGit } from './git-safe.ts'
 import { fadedTwice, tailwindConfigs, usesTailwind3 } from './tailwind.ts'
 import { configBack, withEdits } from './tailwind-colors.ts'
 import { goneNames, readsNames, usedStill } from './names-gone.ts'
@@ -30,7 +31,13 @@ const serialize = (data: unknown) => JSON.stringify(data, null, 2) + '\n'
 /** Installed packages are never the app's own files. An app without a .gitignore (6 of 69 public ones, 23 Dec) lists all of them,
  *  past the output Node holds by default: Declar then saw no app at all */
 const ownFiles = (args: string[]) => !args.includes('ls-files') ? args : [...args, ...(args.includes('--') ? [] : ['--']), ':(exclude,glob)**/node_modules/**']
-export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', ownFiles(args), { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, maxBuffer: 64 * 1024 * 1024 }).trim()
+export const gitSync = (cwd: string, ...given: string[]) => { const { args, env } = safeGit(cwd, ownFiles(given)); return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, maxBuffer: 64 * 1024 * 1024 }).trim() }
+
+/** Declar's data folder is the person's alone: it holds their drafts, their pages' pictures and the files they dropped */
+export function closeData() {
+  mkdirSync(dataPath, { recursive: true, mode: 0o700 })
+  try { chmodSync(dataPath, 0o700) } catch { /* a folder someone else owns stays as it is */ }
+}
 
 const moved = 'This project’s folder moved. Open it from its new place.'
 export function getRepo(path: string): Repo {
@@ -261,7 +268,7 @@ function approvedText(repo: Repo, raw: string) {
   try { approved = readFileSync(approvedFile(repo), 'utf8') } catch { noteApproved(repo, raw); return undefined }
   if (approved === raw) return undefined
   let committed: string | undefined
-  try { committed = execFileSync('git', ['show', 'HEAD:' + systemFile], { cwd: repo.path, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }) } catch { committed = undefined }
+  try { committed = execFileSync('git', ['show', '--no-ext-diff', '--no-textconv', 'HEAD:' + systemFile], { cwd: repo.path, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }) } catch { committed = undefined }
   // Git for Windows checks files out with CRLF line ends: the same text all the same
   if (committed !== undefined && lf(committed) === lf(raw)) { noteApproved(repo, raw); return undefined }
   return approved
