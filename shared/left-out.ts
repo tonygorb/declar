@@ -52,8 +52,8 @@ export const withoutSecrets = (text: string) => text
   .replace(/\b(bearer|basic)\s+[\w+/=.~-]{6,}/gi, '$1 …')
   // In an address, and last, after the word alone ("token abc123"): a value has a digit in it
   .replace(/([?&][\w.-]*(?:key|token|secret|password|sig|signature|auth|session|code)=)[^&\s"'<>]+/gi, '$1…')
-  .replace(/((?:pass(?:word|wd|phrase)?|pwd|secret|token|credentials?|(?:api|access|private|secret|signing|encryption)[-_ ]?key)\\*["']?\s*[=:]\s*)(?!(["']?)(?:undefined|null|empty|missing|required|invalid)\2(?:[,;]?(?:\s|$)|[)}\]]))(?:\\+"[^"]*"|\\+'[^']*'|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)/gi, '$1…')
-  .replace(/\b(token|secret|password|key)(\s+["'`]?)(?=[^\s"'`<>=:]*\d)[^\s"'`<>=:]{6,}=*/gi, '$1$2…')
+  .replace(/((?:pass(?:word|wd|phrase)?|pwd|secret|token|credentials?|(?:api|access|private|secret|signing|encryption)[-_ ]?key)\\*["']?\s*[=:]\s*)(?!(["']?)(?:undefined|null|empty|missing|required|invalid)\2(?:[,;]?(?:\s|$)|[)}\]]))(?:\\+"[^"]*"|\\+'[^']*'|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:(?:token|secret|password|key)\s+)?\S+)/gi, '$1…')
+  .replace(/\b(token|secret|password|key)(\s+["'`]?)(?=[^\s"'`<>]*\d)[^\s"'`<>]{6,}/gi, '$1$2…')
   .replace(/\b(?:sk|pk|rk|gh[pousr]|github_pat|glpat|whsec|npm|xox[abeprs]|AKIA|ASIA|AIza|eyJ)[-_\w.*]{6,}/g, '…')
   .replace(/[\w+/=-]{32,}/g, word => /\d/.test(word) && /[a-z]/i.test(word) ? '…' : word)
 

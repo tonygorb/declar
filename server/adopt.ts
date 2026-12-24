@@ -860,6 +860,8 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
     const addressOf = (path: string) => pagePath(new URL(root + (known.hash ? '/#' + path : path) || '/', home))
     const inApp = (path: string) => { const at = path.startsWith(root + '/') || path === root ? path.slice(root.length) || '/' : path; return known.hash ? (/^\/?#(\/.*)/.exec(at)?.[1] ?? '/') : at.replace(/#.*$/, '') }
     const given = new Map<string, string>()
+    /** The patterns whose value was first met while signed in: a page under one holds the same private value */
+    const theirsGiven = new Set<string>()
     let linked = 0
     /** A page joins Screens once, in both modes */
     const join1 = (path: string, name: string, more: Partial<Capture> = {}, chosen = false) => {
@@ -879,16 +881,19 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
       if (dark && page.status === 'waiting') now.captures.push(besideOf(page, dark))
       save(repo, now)
     }
+    /** A page has its address now, so the line that asked for one goes */
+    const addressMet = (pattern: string) => {
+      const now = importRun(repo)!, kept = now.captures.filter(c => c.why !== 'address' || c.path !== addressOf(pattern))
+      if (kept.length < now.captures.length) { now.captures = kept; save(repo, now) }
+    }
     const follow = (links: { path: string; title: string }[], /** Found on a page behind the person's sign-in */ inside = false) => {
       if (only) return
       for (const link of links) {
         const at = inApp(link.path), page = pageAt(at, known.pages)
         if (never.test(at) || pageAt(at, server) || pageAt(link.path, server) || pageAt(at.slice(languageOf(at).length), server)) continue
         // Many addresses of one kind (/blog/one, /blog/two) are one screen: the first one stands for it
-        if (page && isPattern(page.path)) { if (!given.has(page.path)) { given.set(page.path, at)
-          // It has its address now, so the line that asked for one goes
-          const now = importRun(repo)!, kept = now.captures.filter(c => c.why !== 'address' || c.path !== addressOf(page.path))
-          if (kept.length < now.captures.length) { now.captures = kept; save(repo, now) }
+        if (page && isPattern(page.path)) { if (!given.has(page.path)) { given.set(page.path, at); if (inside) theirsGiven.add(page.path)
+          addressMet(page.path)
           join1(link.path, inside ? addressName(page.path) : link.title || nameOf(link.path), { from: page.file, ...(inside ? { known: page.path } : {}) }) } continue }
         if (page) { join1(link.path, (!inside && link.title) || nameOf(link.path), { from: page.file }); continue }
         if (importRun(repo)!.captures.some(c => c.path === link.path)) continue
@@ -962,7 +967,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
         const marks = await shoot(context, address.href, join(dir, file), item.mode !== first, probe, undefined, {
           opened: async (page, http, errors) => { const not = await whatElse(page, item, http, errors, run.url!, known.pages.length > 0); if (not) throw Object.assign(new Error(not.error), { not }) },
           taken: async (page, marks, found) => {
-            if (item.mode === first) follow(await routes(page, run.url!, 500).then(list => list.slice(1)), context === member)
+            if (item.mode === first) follow(await routes(page, run.url!, 500).then(list => list.slice(1)), context === member || !!item.known)
             for (const taken of await picturesOf(page, probe, found, album, dir, n => item.id + '-c' + n + '.png', surfaceOf)) {
               const mark = marks.components.find(c => c.name === taken.name) ?? marks.components[marks.components.push({ name: taken.name, count: 0 }) - 1]
               if (taken.pic) mark.pic = taken.pic
@@ -1004,7 +1009,9 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
       // A page whose address holds a value: the addresses met on the way may give it now; the rest say what they need
       for (const page of known.pages) if (isPattern(page.path) && !given.has(page.path) && !never.test(page.path)) {
         const real = filled(page.path, given), path = addressOf(real ?? page.path)
-        join1(path, real ? nameOf(real) : addressName(page.path), real ? { from: page.file } : { from: page.file, status: 'failed', why: 'address', error: 'Needs a real address' })
+        if (real) addressMet(page.path)
+        const inside = !!real && [...theirsGiven].some(from => page.path.startsWith(from + '/'))
+        join1(path, real && !inside ? nameOf(real) : addressName(page.path), real ? { from: page.file, ...(inside ? { known: page.path } : {}) } : { from: page.file, status: 'failed', why: 'address', error: 'Needs a real address' })
       }
       await Promise.all([line(), line()])
       tidy(repo)
