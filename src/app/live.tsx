@@ -86,7 +86,7 @@ export const darkMode = (mode: string) => /dark|night|black/i.test(mode)
  *  cp-list-starting, cp-wont-start) */
 export function LiveRow({ live, one }: { /** On a component's own page (sc-std-component-before) */ one?: boolean; live: LiveState & { start: (yes?: boolean) => void } }) {
   if (live.state === 'starting' || live.state === 'off' && live.agreed) return <div className="behind lask" role="status"><span className="d-dots"><i /><i /><i /><i /></span><span>Starting a copy of your app to show these live.</span></div>
-  if (live.state === 'off') return <div className="behind lask"><Icon name="app-window" size={16} /><span>Declar runs a copy of your app. {live.agent} writes examples, using your plan.{!live.shut && ' On this computer the copy isn’t closed off. It runs like your app does when you start it yourself, but without your keys.'}</span>
+  if (live.state === 'off') return <div className="behind lask"><Icon name="app-window" size={16} /><span>Declar runs a copy of your app. {live.agent} writes and updates examples on your plan.{!live.shut && ' On this computer the copy isn’t closed off. It runs like your app does when you start it yourself, but without your keys.'}</span>
     <div className="btns"><button className="d-btn primary" onClick={() => live.start(true)}>{one ? 'Show it live' : 'Show them live'}</button></div></div>
   const again = (first: boolean) => <button className={cx('d-btn', first && 'primary')} onClick={() => live.start()}>Check again</button>
   return <div className="behind lask"><Icon name="app-window" size={16} /><span>{live.stuck === 'packages' ? 'Your app’s packages aren’t installed yet. Run ' + live.install + ' in its folder, then try again.'
