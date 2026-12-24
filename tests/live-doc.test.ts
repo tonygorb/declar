@@ -9,7 +9,7 @@ import { after, test } from 'node:test'
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'declar-live-doc-')))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 after(() => rmSync(root, { recursive: true, force: true }))
-const { liveDoc } = await import('../server/live-doc.ts'), { allDrawn, examplePrompt, failedExample, keepExamples, keptExamples, rulesOf, takeExamples, wantedExamples } = await import('../server/examples.ts')
+const { liveDoc } = await import('../server/live-doc.ts'), { allDrawn, examplePrompt, failedExample, keepExamples, keptExamples, rulesOf, takeExamples, unshownIn, wantedExamples } = await import('../server/examples.ts')
 const { shortly, startRequest } = await import('../server/live-run.ts'), { namesFor, wrapperOf } = await import('../server/live.ts'), { choicesOf } = await import('../server/props.ts'), { getRepo } = await import('../server/store.ts')
 type System = Parameters<typeof liveDoc>[1]
 
@@ -71,6 +71,7 @@ test('one that fails is written once more, and then the person is told', () => {
   failedExample(repo, 'button', 'It drew nothing.')
   assert.equal(keptExamples(repo).not.button.last, true)
   assert.deepEqual(wantedExamples(repo, system), [])
+  assert.match(unshownIn(repo, ['component:button', 'token:a'])[0], /"It drew nothing\."/); assert.deepEqual(unshownIn(repo, ['component:other', 'button']), [])
 })
 test('an example that asks for a file its package doesn’t have is refused before it can stop the page', () => {
   const { repo, system } = made({ 'src/components/button.tsx': button, 'package.json': '{"dependencies":{"react":"18","kit":"1"}}', 'node_modules/kit/package.json': '{"name":"kit"}', 'node_modules/kit/a.js': '' }, { button: ['Button', 'src/components/button.tsx'] })

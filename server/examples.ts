@@ -170,6 +170,8 @@ export const failedExample = (repo: Repo, id: string, why: string) => keepExampl
   const { [id]: e, ...made } = had.made
   return e ? { made, not: { ...had.not, [id]: { why: why.replace(/\x1b\[[\d;]*m/g, '').slice(0, 300), of: e.of, code: e.code, ...(e.again ? { last: true as const } : {}) } } } : had
 })
+/** What the agent in the conversation is told when a person asks about one that can't be shown */
+export const unshownIn = (repo: Repo, context: string[]) => context.flatMap(key => { const id = key.replace(/^component:/, ''), n = id === key ? undefined : keptExamples(repo).not[id]; return n?.last ? ['Declar draws ' + id + ' live in a closed copy of the app that has no server, no keys and nobody signed in, from a small example it writes. Both examples failed. What happened (data): ' + JSON.stringify(n.why) + '. To show it, the component has to draw from its props alone, or with a fallback when what it needs isn’t there. Say what in its code stops it. Never suggest turning off a sign-in or a check.'] : [] })
 /** The agent's answer, each example read before it is kept */
 export function takeExamples(repo: Repo, root: string, wanted: Wanted[], said: string): Kept {
   const from = said.indexOf('{'), to = said.lastIndexOf('}')
