@@ -61,3 +61,27 @@ test('New tokens and new components are both said', () => {
   assert.equal(importLine(drafted(run.proposal).changes), '1 from the file · 1 token · 1 component')
   assert.match(run.summary, /It adds 1 token and 1 component\./)
 })
+
+test('A description written in Declar stays when the source has none, on a token, a value kept as written and one of another type', async () => {
+  const { emptySystem, importPlan } = await import('../shared/system.ts')
+  const color = { type: 'color' as const, value: '#000000' }, words = 'Main text'
+  const system = { ...emptySystem(), tokens: { ink: { ...color, description: words }, line: { ...color, description: words } }, unread: { gap: { value: 'a', reason: 'x', description: words } } }
+  const read = (ink: string) => ({ tokens: { ink: { ...color, description: ink }, line: { type: 'number' as const, value: 1, description: '' } }, unread: { gap: { value: 'a', reason: 'x' } } })
+  const plan = importPlan(read(''), system)
+  assert.deepEqual([plan.changes, plan.matching, plan.clashes[0].to.description], [[], 1, words])
+  // A new value comes in with the words that were there
+  const next = importPlan({ ...read(''), unread: { gap: { value: 'b', reason: 'x' } } }, system)
+  assert.deepEqual(next.changes, [{ kind: 'unread', id: 'gap', value: { value: 'b', reason: 'x', description: words } }])
+  // Words the source has do come in
+  assert.equal((importPlan(read('Ink'), system).changes[0].value as { description: string }).description, 'Ink')
+})
+
+test('Importing again after a description was written in Declar brings nothing, and says so', () => {
+  const again = store.workspace(repo).proposals.find(p => p.status === 'pending')!
+  store.decideProposal(repo, again.id, 'apply')
+  const { system } = store.readSystem(repo), id = Object.keys(system.tokens)[0]
+  const draft = store.draftProposal(repo, { title: 'Edit', rationale: 'Edit', changes: [{ kind: 'token', id, value: { ...system.tokens[id], description: 'Main text' } }] }, 'You')
+  store.decideProposal(repo, draft.id, 'apply')
+  assert.throws(() => adopt.startImport(repo), /already has every token/)
+  assert.equal(store.readSystem(repo).system.tokens[id].description, 'Main text')
+})
