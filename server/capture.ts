@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { find, type Candidate, type ChoicePics, type Pic } from './pictures.ts'
 import type { Repo } from '../shared/workspace.ts'
 
 // ---------- The dev script
@@ -166,7 +167,8 @@ function out(file: string, args: string[]) {
 export function reason(output: string) {
   const inUse = /EADDRINUSE[^\d]*(?:[\w.:[\]]*?:)?(\d{2,5})/.exec(output)
   if (inUse) return 'EADDRINUSE :' + inUse[1]
-  const port = /port (\d{2,5}) is (?:already )?in use/i.exec(output)
+  // Create React App: "Something is already running on port 3000."
+  const port = /port (\d{2,5}) is (?:already )?in use/i.exec(output) ?? /already running on port (\d{2,5})/i.exec(output)
   if (port) return 'Port ' + port[1] + ' is in use'
   // The package manager itself failed to load (journey sims round 5, F8: "Cannot find module …corepack…"): plain words in the
   // sentence; the raw line stays in the output, under see what I did
@@ -224,17 +226,18 @@ export type Marks = {
   tokens: { key: string; count: number; boxes?: { crop: Crop; el: string; prop: string }[] }[]
   /** crop: the first instance's rectangle in pixels of the 1440x900 screen, and bg the surface it sits on (the nearest opaque
    *  background behind it), so the component pages show it as it really appears (sc-components, sc-component) */
-  components: { name: string; count: number; at?: Box; crop?: Crop; bg?: string
-    /** Each variant found on the screen: how many, and its first instance (sc-component "Variants in your app") */ variants?: { word: string; count: number; crop: Crop; bg: string }[]
+  components: { name: string; count: number; /** On the page with nothing of its own to show, like a dialog nobody opened */ closed?: number; at?: Box; crop?: Crop; bg?: string
+    /** Each variant found on the screen: how many, and its first instance (sc-component "Variants in your app") */ variants?: { word: string; count: number; crop?: Crop; bg?: string }[]
     /** The tokens the rules that style it read, aliases resolved (sc-component "Tokens") */ tokens?: string[]
     /** Every instance on the screen (up to 50) and its variant, so a screen opened from Used on rings each one (sc-component-used-on) */ boxes?: { crop: Crop; word?: string }[]
-    /** Every variant word the source names, found here or not */ words?: string[] }[]
+    /** Every variant word the source names, found here or not, and the prop that takes them */ words?: string[]; prop?: string
+    /** Its picture, whole and sharp, taken on this page (server/pictures.ts), and each choice of its look seen here */ pic?: Pic; choices?: ChoicePics }[]
   findings: { id: string; label: string; why: string; at?: Box }[]
   /** The page answered with an HTTP error (a 500 under Next.js's error dialog): the shot is kept, since the error is about the
    *  app, but it isn't the page's design, so Screens says so instead of "No findings" (journey sims round 2) */ http?: number
 }
 export type Probe = { vars: Record<string, string>
-  /** A token that points at others (color.action → color.brand): an element reading it uses those too (usability recheck-3378320) */ through?: Record<string, string[]>; components: { name: string; selector: string; /** The function the app's code draws it with (Button), found exactly in React's development build */ drawn?: string; /** The variant prop's words, the default last-resort (sc-component) */ variants?: { words: string[]; fallback?: string } }[]; findings: { id: string; label: string; why: string; selectors: string[] }[] }
+  /** A token that points at others (color.action → color.brand): an element reading it uses those too (usability recheck-3378320) */ through?: Record<string, string[]>; components: { name: string; selector: string; /** The function the app's code draws it with (Button), found exactly in React's development build */ drawn?: string; /** Its source is React's (.jsx, .tsx), so what React recorded decides */ react?: true; /** It draws an icon itself */ icon?: true; /** The variant prop's words, the default last-resort (sc-component) */ variants?: { prop?: string; words: string[]; fallback?: string }; /** Its look props with the words each takes (variant, size), for its pictures */ choices?: { prop: string; words: string[]; fallback?: string }[] }[]; findings: { id: string; label: string; why: string; selectors: string[] }[] }
 
 export const viewport = { width: 1440, height: 900 }
 
@@ -274,7 +277,13 @@ export function aliasChains(tokens: Record<string, { value?: unknown }>) {
 
 export async function routes(page: any, url: string, limit: number): Promise<{ path: string; title: string }[]> {
   const origin = new URL(url).origin
-  const links: { href: string; text: string }[] = await page.$$eval('a[href]', (anchors: HTMLAnchorElement[]) => anchors.map(a => ({ href: a.href, text: (a.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40) })))
+  const links: { href: string; text: string }[] = await page.$$eval('a[href]', (anchors: HTMLAnchorElement[]) => anchors.map(a => {
+    // A menu's words name its page, without the count beside them ("Approvals 3"); a link in the text ("Read more") doesn't
+    const walk = document.createTreeWalker(a, NodeFilter.SHOW_TEXT)
+    let text = ''
+    if (a.closest('nav, aside, header, footer, [role="navigation"], [class*="nav" i], [class*="side" i], [class*="menu" i]')) while (!text && walk.nextNode()) { const part = (walk.currentNode.textContent || '').trim().replace(/\s+/g, ' '); if (/\p{L}{2}/u.test(part)) text = part.slice(0, 40) }
+    return { href: a.href, text }
+  }))
   const out = [{ path: pagePath(new URL(url)), title: '' }]
   for (const link of links) {
     let target: URL
@@ -288,8 +297,11 @@ export async function routes(page: any, url: string, limit: number): Promise<{ p
   return out
 }
 
-export async function shoot(context: any, url: string, file: string, dark: boolean, probe: Probe, timeout = 30000): Promise<Marks> {
+export async function shoot(context: any, url: string, file: string, dark: boolean, probe: Probe, timeout = 30000,
+  /** opened: the page stands and is about to be kept, unless this throws; taken: its picture and marks are done, and it is still open */ also?: { opened?: (page: any, http: number, errors: string[]) => Promise<void>; taken?: (page: any, marks: Marks, found: Candidate[][]) => Promise<void> }): Promise<Marks> {
   const page = await context.newPage()
+  const errors: string[] = []
+  page.on('pageerror', (error: Error) => { if (errors.length < 5) errors.push(error.message.split('\n')[0].slice(0, 300)) })
   try {
     await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' })
     const answer = await page.goto(url, { waitUntil: 'load', timeout })
@@ -318,8 +330,13 @@ export async function shoot(context: any, url: string, file: string, dark: boole
       if (next.equals(last)) break
       last = next
     }
+    await also?.opened?.(page, http, errors)
     writeFileSync(file, last)
+    // Down the page once and back: what fades in or loads on the way there stands before the components are looked for
+    await page.evaluate(async () => { for (let y = 0; y < Math.min(document.documentElement.scrollHeight, 12000); y += 700) { scrollTo(0, y); await new Promise(done => setTimeout(done, 60)) } scrollTo(0, 0); await new Promise(done => setTimeout(done, 60)) })
+    const found: Candidate[][] = await page.evaluate(find, probe)
     const marks: Marks = await page.evaluate(mark, probe)
+    await also?.taken?.(page, marks, found)
     return http >= 400 ? { ...marks, http } : marks
   } finally { await page.close() }
 }
@@ -330,26 +347,10 @@ function mark(probe: Probe): Marks {
   const visible = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < H && r.right > 0 && r.left < W && getComputedStyle(el).visibility !== 'hidden' }
   const at = (el: Element) => { const r = el.getBoundingClientRect(); return { x: Math.round(Math.min(W - 10, Math.max(10, r.left + Math.min(r.width / 2, 24))) / W * 1000) / 10, y: Math.round(Math.min(H - 10, Math.max(10, r.top + r.height / 2)) / H * 1000) / 10 } }
   const all = (selector: string) => { try { return [...document.querySelectorAll(selector)].filter(visible) } catch { return [] } }
-  // Each component's elements, so the rules that style them name its tokens
-  // React's development build records which component drew each element (what React DevTools reads), so an instance is found by
-  // the component itself, whatever its classes. A production build renames them: there, and in other frameworks, the selector finds it
-  const drawn = new Map<string, Element[]>()
-  type Fiber = { type?: unknown; return?: Fiber; alternate?: Fiber; _debugInfo?: { name?: string }[] }
-  const nameOf = (type: unknown): string | undefined => { const t = type as { displayName?: string; name?: string; render?: unknown; type?: unknown } | null | undefined; return !t || typeof t === 'string' ? undefined : t.displayName || t.name || nameOf(t.render) || nameOf(t.type) }
-  const counted = new Set<unknown>()
-  for (const el of document.querySelectorAll('body *')) {
-    const key = Object.keys(el).find(k => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'))
-    if (!key || !visible(el)) continue
-    const draw = (name: string | undefined, by: unknown) => { if (name && !counted.has(by)) { counted.add(by); drawn.set(name, [...(drawn.get(name) ?? []), el]) } }
-    let fiber: Fiber | undefined = (el as unknown as Record<string, Fiber>)[key]
-    // Up to the next element: every component between them starts at this one. Server components are named in _debugInfo
-    do {
-      for (const info of fiber!._debugInfo ?? []) draw(info.name, info)
-      fiber = fiber!.return
-      if (fiber && typeof fiber.type !== 'string' && !counted.has(fiber.alternate)) draw(nameOf(fiber.type), fiber)
-    } while (fiber && typeof fiber.type !== 'string')
-  }
-  const compEls = probe.components.map(c => new Set((c.drawn && drawn.get(c.drawn)) || all(c.selector)))
+  // Each component's elements (server/pictures.ts find), so the rules that style them name its tokens
+  type Found = { els: Element[]; choices: Record<string, string> }[] & { closed?: number }
+  const found = (window as unknown as { __declarFound: Found[] }).__declarFound
+  const compEls = found.map(list => new Set(list.flatMap(group => group.els)))
   const compTokens = probe.components.map(() => new Set<string>())
   // Only the declaration that wins counts, as the browser resolves it (usability color-usage-c5905ef): for each element and
   // property, the matched rule with the highest !important, layer, specificity and source order, unless the element's own style
@@ -445,25 +446,22 @@ function mark(probe: Probe): Marks {
   }
   const surface = (el: Element) => { for (let node: Element | null = el.parentElement; node; node = node.parentElement) { const bg = getComputedStyle(node).backgroundColor; const alpha = /rgba?\([^)]*?,\s*([\d.]+)\)/.exec(bg)?.[1]; if (bg !== 'transparent' && (alpha === undefined ? /^rgb\(/.test(bg) : Number(alpha) >= 1)) return bg } return 'rgb(255, 255, 255)' }
   const box = (el: Element) => { const r = el.getBoundingClientRect(); const x = Math.max(0, Math.floor(r.left)), y = Math.max(0, Math.floor(r.top)); return { x, y, w: Math.max(1, Math.min(W, Math.ceil(r.right)) - x), h: Math.max(1, Math.min(H, Math.ceil(r.bottom)) - y) } }
-  // A variant is the word in an element's class or a data-* attribute; an element with none is the prop's default (design
-  // answer 14 Dec 09:25: Declar's own .d-btn is Secondary, .d-btn.primary Primary)
-  const variantOf = (el: Element, words: string[], fallback?: string) => {
-    const marks = [...el.classList, ...[...el.attributes].filter(a => a.name.startsWith('data-')).map(a => a.value)].map(v => v.toLowerCase())
-    return words.find(word => marks.some(m => m === word.toLowerCase() || m.endsWith('-' + word.toLowerCase()) || m.endsWith('--' + word.toLowerCase()))) ?? fallback
-  }
+  // Counted over the whole page; the first one, and the ones a screen opened from Used on rings, are those in the picture. A variant
+  // is the word React was given, or the one its class or a data-* attribute holds
   const components = probe.components.map((c, i) => {
-    const els = [...compEls[i]]
-    if (!els.length) return { name: c.name, count: 0 }
-    const variants: { word: string; count: number; crop: ReturnType<typeof box>; bg: string }[] = []
-    if (c.variants) for (const el of els) {
-      const word = variantOf(el, c.variants.words, c.variants.fallback)
+    const list = found[i], all = list.map(group => ({ el: group.els[0], word: c.variants?.prop ? group.choices[c.variants.prop] : undefined }))
+    if (!all.length) return { name: c.name, count: 0, closed: list.closed } as { name: string; count: number; closed?: number }
+    const inView = all.filter(item => visible(item.el))
+    const variants: { word: string; count: number; crop?: ReturnType<typeof box>; bg?: string }[] = []
+    for (const { el, word } of [...inView, ...all.filter(item => !inView.includes(item))]) {
       if (!word) continue
       const seen = variants.find(v => v.word === word)
-      if (seen) seen.count++; else variants.push({ word, count: 1, crop: box(el), bg: surface(el) })
+      if (seen) seen.count++; else variants.push({ word, count: 1, ...(visible(el) ? { crop: box(el), bg: surface(el) } : {}) })
     }
-    const boxes = els.slice(0, 50).map(el => { const word = c.variants ? variantOf(el, c.variants.words, c.variants.fallback) : undefined; return { crop: box(el), ...(word ? { word } : {}) } })
-    return { name: c.name, count: els.length, boxes, at: at(els[0]), crop: box(els[0]), bg: surface(els[0]), ...(c.variants ? { words: c.variants.words } : {}), ...(variants.length ? { variants } : {}), ...(compTokens[i].size ? { tokens: [...compTokens[i]] } : {}) }
-  }).filter(c => c.count)
+    const boxes = inView.slice(0, 50).map(({ el, word }) => ({ crop: box(el), ...(word ? { word } : {}) }))
+    const at1 = inView[0]?.el
+    return { name: c.name, count: all.length, boxes, ...(at1 ? { at: at(at1), crop: box(at1), bg: surface(at1) } : {}), ...(c.variants ? { words: c.variants.words, prop: c.variants.prop } : {}), ...(variants.length ? { variants } : {}), ...(compTokens[i].size ? { tokens: [...compTokens[i]] } : {}) }
+  }).filter(c => c.count || (c as { closed?: number }).closed)
   // A token's places, for the spotlight viewer: the ones on the capture (an element with no box or outside the 1440 x 900 view
   // has nowhere to ring), in reading order, the first 50
   const named = (el: Element) => { const i = compEls.findIndex(set => set.has(el)); return i < 0 ? el.tagName.toLowerCase() : probe.components[i].name }

@@ -262,8 +262,9 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
 // ---------- Screens: the area that lists the captures
 const captureLine = (run?: ImportRun | null) => {
   if (!run) return 'No captures yet'
-  const pages = listed(run.captures), done = pages.filter(c => c.status === 'done').length
-  const modes = [...new Set(pages.filter(c => c.status === 'done').map(c => c.mode))]
+  // Each page once, whatever its modes: Home in Dark was counted as a page of its own (24 Dec)
+  const pages = { length: new Set(run.captures.map(c => c.path)).size }, done = new Set(run.captures.filter(c => c.status === 'done').map(c => c.path)).size
+  const modes = [...new Set(run.captures.filter(c => c.status === 'done').map(c => c.mode))]
   const where = run.url ? ' · ' + new URL(run.url).host : ''
   if (run.status === 'asking') return 'Waiting for your answer'
   if (run.status === 'wont-start') return 'Couldn’t start the app · see the conversation'

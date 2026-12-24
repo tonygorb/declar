@@ -29,7 +29,9 @@ import { inSystemNames } from '../shared/figma-names.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { aliasChains, pagePath, withAliases } from './capture.ts'
-import { componentDoc } from './props.ts'
+import { choicesOf, componentDoc } from './props.ts'
+import { Album, picturesOf } from './pictures.ts'
+import { appPages, filled, isPattern, languageOf, never, ownPassword, pageAt, signInPath } from './pages.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { baselineFile, baselineFindings, headCommit, nameOf, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
@@ -357,6 +359,8 @@ export function adopt(repo: Repo, author: string) {
 // ---------- The import run
 export type Step = { text: string; value: string; bad?: boolean }
 export type Capture = { id: string; name: string; path: string; mode: string; status: 'waiting' | 'capturing' | 'done' | 'failed'; error?: string; file?: string; marks?: Marks
+  /** Why a page has no picture (24 Dec): it needs a sign-in, its address holds a value no link gave, it opens another page, it
+   *  shows an error (detail: what the app said) or it stays blank */ why?: 'signin' | 'address' | 'opens' | 'error' | 'blank' | 'link'; detail?: string; /** The code that draws it, when Declar knows */ from?: string
   /** The capture record the review loop reads (design, D103; server/review.ts): the repo's HEAD when
    *  the screen was captured, when, and its pixels' fingerprint (pixelsOf) */
   commit?: string; at?: string; pixels?: string; /** A page's Dark beside its Light: shared/workspace.ts listed */ beside?: boolean
@@ -380,6 +384,7 @@ export type ImportRun = {
   /** Pages added by address (Add screen, D104): kept in the list, so Capture again captures them too, as Percy's list of pages */ added?: { path: string; name: string }[]
   /** Pages taken off Screens (sc-app-screen-menu): Capture again leaves them out; Undo puts their captures back */ removed?: { path: string; captures: Capture[]; added?: { path: string; name: string } }[]
   /** A JavaScript tokens package to read once the install the card asks for has run (D097) */ pending?: string
+  /** Links in the app whose page isn't there */ dead?: string[]
   captures: Capture[]; /** The screens there were when Capture again began: back in place when it captures none */ held?: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; /** D124: the import is applied and the code writes its styles by hand: Declar's agent cleans it up next (sc-clean-report) */ cleanup?: 'due' | 'started'; questions: Question[]; changes: Change[]; summary: string; /** What the summary says, written out again when read */ facts?: SummaryFacts
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
 }
@@ -707,9 +712,22 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
 }
 
 /** Probes for a capture: the system's variables (as it will be after the import), its components, Check's findings. */
-/** The component's variant words from its source file, when it names one Declar may read (sc-component) */
-function variantProbe(repo: Repo, component: { source: string; name: string }) {
-  try { const found = componentDoc(repo, component.source, component.name)?.variants; return found ? { variants: { words: found.words, fallback: found.fallback } } : {} } catch { return {} }
+/** The component's variant words from its source file, when it names one Declar may read (sc-component), and every prop that
+ *  changes its look, for its pictures: cva's variants, else the variant prop react-docgen read */
+function variantProbe(repo: Repo, component: { source: string; name: string }, text = '') {
+  let found: ReturnType<typeof componentDoc>
+  try { found = componentDoc(repo, component.source, component.name) } catch { /* no source to read */ }
+  const doc = found?.variants, choices = choicesOf(text, component.name), first = choices.find(c => c.prop === 'variant')
+  const variants = doc ?? first
+  const all = [...choices, ...(doc?.prop && !choices.some(c => c.prop === doc.prop) ? [{ prop: doc.prop, words: doc.words, ...(doc.fallback ? { fallback: doc.fallback } : {}) }] : [])]
+  return { ...(/\.[jt]sx$/.test(component.source) ? { react: true as const, ...(drawsIcon(text, component.name) ? { icon: true as const } : {}) } : {}), ...(variants ? { variants: { prop: variants.prop, words: variants.words, fallback: variants.fallback } } : {}), ...(all.length ? { choices: all } : {}) }
+}
+
+/** Whether what the component draws is an icon: its first element is an svg, or one of an icon library's */
+function drawsIcon(text: string, name: string) {
+  const own = text.slice(Math.max(0, text.search(new RegExp('(?:function|const|class)\\s+' + name.replace(/\W/g, '') + '\\b'))))
+  const root = /(?:return|=>)\s*\(?\s*<([\w.]+)/.exec(own)?.[1] ?? ''
+  return root === 'svg' || /icon/i.test(root) || (/^[A-Z]\w*$/.test(root) && new RegExp('import[^;]*\\b' + root + '\\b[^;]*from\\s*[\'"][^\'"]*(?:lucide|icon|phosphor|tabler)', 'i').test(text))
 }
 
 /** A component's own file, when it is code Declar may read */
@@ -726,13 +744,75 @@ export function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: 
   const builtIn: Record<string, string> = { button: 'button, [role="button"], .btn, .button', input: 'input:not([type="hidden"]), textarea', select: 'select, [role="combobox"]', card: '[class*="card"]', badge: '[class*="badge"], [class*="tag"], [class*="chip"]', toggle: '[role="switch"], input[type="checkbox"]' }
   // A kind Declar knows is found by what it is; any other by what its own code puts on the page, else by its name
   const styled = styledClasses(sources(repo).filter(file => /\.(css|scss|less)$/i.test(file.path)).map(file => file.text))
-  const components = Object.values(after.components).map(c => ({ name: c.name, drawn: exportName(c), ...variantProbe(repo, c),
+  const components = Object.values(after.components).map(c => ({ name: c.name, drawn: exportName(c), ...variantProbe(repo, c, codeOfComponent(repo, c.source)),
     selector: (c.specimen && builtIn[c.specimen]) || selectorOf(c, codeOfComponent(repo, c.source), styled) || builtIn[c.name.toLowerCase()] || selectorByName(c.name) }))
   const findings = check(after, checked(repo)).findings.filter(f => f.kind === 'hard-coded')
   return {
     findings,
     probe: { vars, through: aliasChains(after.tokens), components, findings: findings.map(f => ({ id: f.id, label: f.title, why: f.places![0].file + ':' + f.places![0].line + ' · ' + f.action, selectors: [...new Set(f.places!.map(p => p.selector))].slice(0, 20) })) }
   }
+}
+
+/** What a picture's component sits on, read at the picture's corner; undefined when it is one flat color, so nothing shows */
+const surfaceOf = (png: Buffer) => {
+  const image = readPng(png)
+  if (!image) return undefined
+  const { data, channels: step } = image
+  for (let i = step; i < data.length; i += step) if (Math.abs(data[i] - data[0]) + Math.abs(data[i + 1] - data[1]) + Math.abs(data[i + 2] - data[2]) > 6) return `rgb(${data[0]}, ${data[1]}, ${data[2]})`
+}
+/** Pages found only by links: a site with hundreds (posts, products) shows this many of them, and says how many it left out */
+const mostLinked = 40
+type Not = Pick<Capture, 'error' | 'why' | 'detail'>
+const importStep = (repo: Repo, step: Step) => { const run = importRun(repo)!; run.steps.push(step); save(repo, run) }
+
+/** What stands on a page instead of the page itself: a sign-in, another page, an error or nothing. Never kept under its name */
+async function whatElse(page: any, item: Capture, http: number, errors: string[], base: string, /** Declar read the app's pages in its code */ coded: boolean): Promise<Not | undefined> {
+  const at = new URL(page.url()), asked = new URL(item.path, base)
+  const seen: { password: boolean; fields: number; links: number; blank: boolean; lost: boolean; error?: string } = await page.evaluate(() => {
+    const shown = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden' }
+    const next = [...document.querySelectorAll('nextjs-portal')].map(p => p.shadowRoot?.querySelector('[data-nextjs-dialog]')).find(d => !!d)
+    const vite = document.querySelector('vite-error-overlay')?.shadowRoot?.querySelector('.message-body, .message')
+    const pack = document.querySelector('iframe#webpack-dev-server-client-overlay')
+    const said = (next?.querySelector('#nextjs__container_errors_desc, [data-nextjs-dialog-body]') ?? next ?? vite) as HTMLElement | null | undefined
+    return { password: [...document.querySelectorAll('input[type="password"]')].some(shown), fields: [...document.querySelectorAll('input:not([type="hidden"]), textarea, select')].filter(shown).length, links: [...document.querySelectorAll('a[href]')].filter(shown).length,
+      lost: /\b404\b|not found|doesn.t exist|does not exist/i.test(document.title + ' ' + document.body.innerText.slice(0, 600)),
+      blank: !document.body.innerText.trim() && ![...document.querySelectorAll('img, svg, canvas, video, iframe, input, button')].some(shown),
+      ...(next || vite || pack ? { error: (said?.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 300) || 'An error covers the page' } : {}) }
+  })
+  const path = (url: URL) => pagePath(url).replace(/\/$/, '') || '/', moved = at.origin !== asked.origin || path(at) !== path(asked)
+  // Sent to a sign-in, or shown one in the page's place. The first page may be the sign-in itself: then it is that screen
+  const sent = moved && (at.origin !== asked.origin || signInPath.test(path(at)) || seen.password)
+  const inPlace = !moved && !item.id.startsWith('p0-') && seen.password && seen.fields <= 3 && seen.links <= 5 && !ownPassword.test(path(asked))
+  if (!signInPath.test(path(asked)) && (http === 401 || sent || inPlace)) return { why: 'signin', error: 'Needs a sign-in', ...(sent && at.origin === asked.origin ? { detail: path(at) } : {}) }
+  // A link in the app that leads nowhere is the link's fault, not a page: the code has no page there, and it answers so
+  const nowhere = !item.from && !item.id.startsWith('p0-') && !seen.error && (http === 404 || (coded && (seen.blank || seen.lost)))
+  if (nowhere) return { why: 'link', error: 'This page isn’t there' }
+  if (seen.error || http >= 400) return http === 404 && !seen.error ? { why: 'error', error: 'This page isn’t there (404)', detail: 'It answers 404' } : { why: 'error', error: 'This page shows an error', detail: seen.error ?? errors[0] ?? 'It answers ' + http }
+  if (seen.blank) return errors.length ? { why: 'error', error: 'This page shows an error', detail: errors[0] } : { why: 'blank', error: 'This page is blank' }
+  // The first page may send you on: it is still the page you start at
+  if (moved && !item.id.startsWith('p0-')) return { why: 'opens', error: 'Opens ' + nameOf(path(at)) + ' instead', detail: path(at) }
+  return undefined
+}
+/** "Captured 17 of 18 pages": each page once, whatever the modes, and why the others aren't there */
+export function capturedStep(run: Pick<ImportRun, 'captures'>): Step {
+  const paths = new Set(run.captures.map(c => c.path)), done = new Set(run.captures.filter(c => c.status === 'done').map(c => c.path))
+  const missed = [...paths].filter(path => !done.has(path)).map(path => run.captures.find(c => c.path === path && c.status === 'failed')).filter(c => !!c)
+  // One reason for several pages is said once: "Billing, Team: Needs a sign-in"
+  const why = new Map<string, string[]>()
+  for (const c of missed) why.set(c.error ?? 'Not captured', [...(why.get(c.error ?? 'Not captured') ?? []), c.name])
+  const value = [...why].map(([error, names]) => names.slice(0, 3).join(', ') + (names.length > 3 ? ' and ' + (names.length - 3) + ' more' : '') + ': ' + error).join(' · ')
+  return { text: 'Captured ' + done.size + ' of ' + plural(paths.size, 'page'), value, bad: missed.length > 0 }
+}
+
+/** An address that only leads to another page of the app, which is on Screens itself, isn't a screen of its own */
+function tidy(repo: Repo) {
+  const run = importRun(repo)!, kept = new Set(run.captures.filter(c => c.why !== 'opens').map(c => c.path.replace(/\/$/, '')))
+  // A page under it (/app sends you to /app/home), or a link no page of the code stands for
+  const door = (c: Capture) => c.why === 'opens' && kept.has(c.detail!.replace(/\/$/, '')) && (!c.from || c.detail!.startsWith(c.path.replace(/\/$/, '') + '/'))
+  const doors = new Set(run.captures.filter(c => door(c) || (c.why === 'link' && !run.added?.some(page => page.path === c.path))).map(c => c.path))
+  const dead = run.captures.filter(c => c.why === 'link' && doors.has(c.path)).map(c => c.path)
+  if (doors.size) save(repo, { ...run, captures: run.captures.filter(c => !doors.has(c.path)), ...(dead.length ? { dead } : { dead: undefined }) })
+  if (dead.length) importStep(repo, { text: plural(dead.length, 'link') + (dead.length === 1 ? ' leads' : ' lead') + ' nowhere', value: dead.slice(0, 3).join(', ') + (dead.length > 3 ? ' and ' + (dead.length - 3) + ' more' : '') })
 }
 
 async function capture(repo: Repo, signal: AbortSignal, only?: string) {
@@ -746,42 +826,127 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
   try {
     instance = await browser(repo)
     const context = await instance.newContext({ viewport, deviceScaleFactor: 1 })
+    // Every page the app's code names, and the ones its links lead to; a page linked from another page counts too
+    const known = appPages(repo), home = new URL(run.url!)
+    let root = home.pathname.replace(/\/$/, '')
+    const addressOf = (path: string) => pagePath(new URL(root + (known.hash ? '/#' + path : path) || '/', home))
+    const inApp = (path: string) => { const at = path.startsWith(root + '/') || path === root ? path.slice(root.length) || '/' : path; return known.hash ? (/^\/?#(\/.*)/.exec(at)?.[1] ?? '/') : at.replace(/#.*$/, '') }
+    const given = new Map<string, string>()
+    let linked = 0
+    /** A page joins Screens once, in both modes */
+    const join1 = (path: string, name: string, more: Partial<Capture> = {}) => {
+      const now = importRun(repo)!
+      if (now.captures.some(c => c.path === path) || (now.removed ?? []).some(item => item.path === path)) return
+      let n = new Set(now.captures.map(c => c.path)).size
+      while (now.captures.some(c => c.id === 'p' + n + '-' + modeSlug(first))) n++
+      // Two pages of one name say where each belongs: "Schedule", then "Crew schedule"
+      const above = path.replace(/^\/?#/, '').split('/').filter(Boolean).at(-2)
+      if (above && now.captures.some(c => c.name === name)) name = nameOf(above) + ' ' + name.replace(/^\w(?=[a-z])/, c => c.toLowerCase())
+      const page: Capture = { id: 'p' + n + '-' + modeSlug(first), name, path, mode: first, status: 'waiting', ...more }
+      const after = now.captures.findIndex(c => c.mode !== first)
+      now.captures.splice(after < 0 ? now.captures.length : after, 0, page)
+      // Every page in Dark too, so no component card shows a Light picture in Dark (22 Dec)
+      if (dark && page.status === 'waiting') now.captures.push(besideOf(page, dark))
+      save(repo, now)
+    }
+    const follow = (links: { path: string; title: string }[]) => {
+      if (only) return
+      for (const link of links) {
+        const at = inApp(link.path), page = pageAt(at, known.pages)
+        if (never.test(at)) continue
+        // Many addresses of one kind (/blog/one, /blog/two) are one screen: the first one stands for it
+        if (page && isPattern(page.path)) { if (!given.has(page.path)) { given.set(page.path, at); join1(link.path, link.title || nameOf(link.path), { from: page.file }) } continue }
+        if (page) { join1(link.path, link.title || nameOf(link.path), { from: page.file }); continue }
+        if (importRun(repo)!.captures.some(c => c.path === link.path)) continue
+        if (linked < mostLinked) { linked++; join1(link.path, link.title || nameOf(link.path)) } else over.add(link.path)
+      }
+    }
+    const over = new Set<string>()
     if (!only) {
       const page = await context.newPage()
       await page.goto(run.url!, { waitUntil: 'load', timeout: 30000 })
       // An app that draws itself in the browser has no links yet when the page loads: settled first, as each capture is, or the
       // same app gave 1, 3 or 7 pages by chance
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
-      const found = await routes(page, run.url!, 7)
+      const found = await routes(page, run.url!, 500), landed = pagePath(new URL(page.url()))
       await page.close()
       run = importRun(repo)!
       // Capture ids name their files: a safe slug of the mode ("sds_light", "SDS Light" → sds-light), as the file route allows
       const off = new Set((run.removed ?? []).map(item => item.path))
-      run.captures = found.filter(route => !off.has(route.path)).map((route, index) => ({ id: 'p' + index + '-' + modeSlug(first), name: route.title || nameOf(route.path), path: route.path, mode: first, status: 'waiting' as const }))
-      // Pages added by address that no link reaches stay on Screens (D104)
-      for (const page of run.added ?? []) if (!run.captures.some(c => c.path === page.path)) run.captures.push({ id: 'p' + run.captures.length + '-' + modeSlug(first), name: page.name, path: page.path, mode: first, status: 'waiting' })
-      if (dark && found[0] && !off.has(found[0].path)) run.captures.push({ id: 'p0-' + modeSlug(dark), name: (found[0].title || nameOf(found[0].path)) + ', ' + dark, path: found[0].path, mode: dark, status: 'waiting' })
-      // Every other page in Dark too, so no component card shows a Light picture in Dark (22 Dec)
-      if (dark) for (const page of [...run.captures]) if (page.mode === first && !run.captures.some(c => c.path === page.path && c.mode === dark)) run.captures.push(besideOf(page, dark))
+      run.captures = off.has(found[0].path) ? [] : [{ id: 'p0-' + modeSlug(first), name: nameOf(found[0].path), path: found[0].path, mode: first, status: 'waiting' }]
+      if (dark && run.captures.length) run.captures.push({ ...besideOf(run.captures[0], dark), beside: undefined })
       save(repo, run)
+      // The address the first page ended on gives its pattern a value (/en for /:lang), which the pages under it need
+      const language = languageOf(inApp(landed))
+      if (language && !pageAt(language, known.pages)) root += language
+      const at = inApp(landed), start = pageAt(at, known.pages)
+      if (start && isPattern(start.path)) given.set(start.path, at)
+      const titles = new Map(found.map(item => [item.path, item.title]))
+      for (const page of known.pages) {
+        const real = isPattern(page.path) ? filled(page.path, given) : page.path
+        if (!real || never.test(real)) continue
+        const path = addressOf(real)
+        // The first page's own address, where it sends you
+        if (path === landed && landed !== found[0].path) continue
+        join1(path, titles.get(path) || nameOf(path), { from: page.file })
+      }
+      follow(found.slice(1).filter(item => item.path !== landed))
+      // Pages added by address that no link reaches stay on Screens (D104)
+      for (const page of run.added ?? []) join1(page.path, page.name)
     }
-    for (const item of importRun(repo)!.captures) {
-      if (signal.aborted) break
-      if (only ? item.id !== only && !(item.beside && item.status === 'waiting') : item.status !== 'waiting') continue
-      update(repo, item.id, { status: 'capturing', error: undefined, compare: undefined })
+    const albums = new Map<string, Album>()
+    const capturePage = async (item: Capture, context: any) => {
+      update(repo, item.id, { status: 'capturing', error: undefined, compare: undefined, why: undefined, detail: undefined })
+      const file = item.id + '.png', album = albums.get(item.mode) ?? new Album()
+      albums.set(item.mode, album)
       try {
-        const file = item.id + '.png'
-        const marks = await shoot(context, new URL(item.path, run.url!).href, join(dir, file), item.mode !== first, probe)
+        const marks = await shoot(context, new URL(item.path, run.url!).href, join(dir, file), item.mode !== first, probe, undefined, {
+          opened: async (page, http, errors) => { const not = await whatElse(page, item, http, errors, run.url!, known.pages.length > 0); if (not) throw Object.assign(new Error(not.error), { not }) },
+          taken: async (page, marks, found) => {
+            if (item.mode === first) follow(await routes(page, page.url(), 500).then(list => list.slice(1)))
+            for (const taken of await picturesOf(page, probe, found, album, dir, n => item.id + '-c' + n + '.png', surfaceOf)) {
+              const mark = marks.components.find(c => c.name === taken.name) ?? marks.components[marks.components.push({ name: taken.name, count: 0 }) - 1]
+              if (taken.pic) mark.pic = taken.pic
+              if (taken.choices) mark.choices = taken.choices
+            }
+          }
+        })
         update(repo, item.id, { status: 'done', file, marks, commit: headCommit(repo), at: new Date().toISOString(), pixels: pixelsOf(join(dir, file)) })
       } catch (error) {
-        const message = (error as Error).message
-        update(repo, item.id, { status: 'failed', error: /Timeout/i.test(message) ? 'Still loading after 30s' : message.split('\n')[0].slice(0, 120) })
+        const message = (error as Error).message, not = (error as { not?: Not }).not
+        if (not && item.mode === first) { const now = importRun(repo)!; save(repo, { ...now, captures: now.captures.filter(c => c.path !== item.path || c.mode === first || c.status === 'done') }) }
+        update(repo, item.id, { status: 'failed', file: undefined, marks: undefined, pixels: undefined, ...(not ?? { error: /Timeout/i.test(message) ? 'Still loading after 30s' : message.split('\n')[0].slice(0, 120) }) })
+        // The sign-in it was sent to is a screen of the app too
+        if (not?.why === 'signin' && not.detail && item.mode === first) follow([{ path: not.detail, title: '' }])
       }
+    }
+    // Two pages at a time: a dev server builds each page when it is first opened, and more at once made it slower
+    let open = 0
+    const line = async () => {
+      while (!signal.aborted) {
+        const all = importRun(repo)!.captures
+        // A page's Dark after its Light: a page that isn't there in Light has none
+        const item = all.find(c => c.status === 'waiting' && (!only || c.id === only || c.beside) && (c.mode === first || !all.some(o => o.path === c.path && o.mode === first && (o.status === 'waiting' || o.status === 'capturing'))))
+        // The other one may still find pages
+        if (!item) { if (!open) return; await new Promise(done => setTimeout(done, 200)); continue }
+        open++
+        try { await capturePage(item, context) } finally { open-- }
+      }
+    }
+    await Promise.all([line(), line()])
+    if (!only && !signal.aborted) {
+      // A page whose address holds a value: the addresses met on the way may give it now; the rest say what they need
+      for (const page of known.pages) if (isPattern(page.path) && !given.has(page.path) && !never.test(page.path)) {
+        const real = filled(page.path, given), path = addressOf(real ?? page.path)
+        join1(path, nameOf(real ?? page.path.replace(/\/[:*][^/]*/g, '')), real ? { from: page.file } : { from: page.file, status: 'failed', why: 'address', error: 'Needs a real address' })
+      }
+      await Promise.all([line(), line()])
+      tidy(repo)
+      if (over.size) importStep(repo, { text: 'Left out ' + plural(over.size, 'linked page'), value: [...over].slice(0, 3).join(', ') + (over.size > 3 ? '…' : '') })
     }
     run = importRun(repo)!
     const pages = listed(run.captures), done = pages.filter(c => c.status === 'done').length
-    const failed = pages.filter(c => c.status === 'failed')
-    if (!only) run.steps.push({ text: 'Captured ' + done + ' of ' + plural(pages.length, 'page'), value: failed.length ? failed.map(c => c.name).join(', ') + ' failed' : '', bad: !!failed.length })
+    if (!only) run.steps.push(capturedStep(run))
     // Capture again ends on one line in the conversation open when it began: how many screens, and how many look different
     if (!only && run.recapture && !signal.aborted) {
       const looks = pages.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) }).length
@@ -910,7 +1075,7 @@ export function stopImport(repo: Repo) {
 
 /** Capture one page again (Try again): starts the app again when Declar started it. */
 /** A page's Dark capture, beside its Light one */
-const besideOf = (page: Capture, dark: string): Capture => ({ id: page.id.replace(/^(p\d+)-.*$/, '$1-' + modeSlug(dark)), name: page.name + ', ' + dark, path: page.path, mode: dark, status: 'waiting', beside: true })
+const besideOf = (page: Capture, dark: string): Capture => ({ id: page.id.replace(/^(p\d+)-.*$/, '$1-' + modeSlug(dark)), name: page.name + ', ' + dark, path: page.path, mode: dark, status: 'waiting', beside: true, ...(page.from ? { from: page.from } : {}) })
 
 export function retryCapture(repo: Repo, id: string) {
   if (active.has(repo.id)) throw new Error('Declar is already capturing.')

@@ -17,10 +17,11 @@ import type { FoundComponent } from '../../server/standard.ts'
 // ---------- Components as they really appear (D103, sc-components, sc-component): cropped from the app's captures in the mode
 // shown, where Declar's probe found them; the drawn specimen only for one no screen uses yet
 type Crop = { x: number; y: number; w: number; h: number }
-type Spot = { id: string; crop: Crop; bg: string }
+/** pic: its own picture (24 Dec), whole and sharp; a capture from before has only its cut-out */
+type Spot = { id: string; crop?: Crop; bg: string; pic?: { file: string; w: number; h: number; v: string } }
 type Usage = { count: number; total: number; screens: { id: string; name: string; count: number; src: string; boxes: SpotOn[] }[]; first?: Spot & { screen: string }
-  variants: Map<string, { count: number; first: Spot & { screen: string } }>; words?: string[]; tokens: string[]; /** The mode its picture is in, when the one asked for has none */ from?: string }
-const cropSrc = (repo: string, spot: Spot) => '/api/workspace/' + repo + '/crop?id=' + spot.id + '&x=' + spot.crop.x + '&y=' + spot.crop.y + '&w=' + spot.crop.w + '&h=' + spot.crop.h
+  variants: Map<string, { count: number; first?: Spot & { screen: string } }>; words?: string[]; /** "size lg" → its picture */ looks: Map<string, Spot & { screen: string }>; prop?: string; tokens: string[]; /** The mode its picture is in, when the one asked for has none */ from?: string }
+const cropSrc = (repo: string, spot: Spot) => spot.pic ? '/api/workspace/' + repo + '/capture?file=' + spot.pic.file + '&v=' + encodeURIComponent(spot.pic.v) : !spot.crop ? undefined : '/api/workspace/' + repo + '/crop?id=' + spot.id + '&x=' + spot.crop.x + '&y=' + spot.crop.y + '&w=' + spot.crop.w + '&h=' + spot.crop.h
 function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
   const modes = modesOf(p.workspace.system).length
   const done = (p.run?.captures ?? []).filter(c => c.status === 'done' && c.file && c.marks)
@@ -29,11 +30,15 @@ function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
   // Never another mode's picture as this one's (22 Dec). A mode Declar doesn't capture (a third theme) shows the first one's, named
   const borrowed = !inMode.length
   const shown = borrowed ? done.filter(c => c.mode === done[0].mode) : inMode
-  const usage: Usage = { count: 0, total: shown.length, screens: [], variants: new Map(), tokens: [], ...(borrowed && modes > 1 ? { from: done[0].mode } : {}) }
+  const usage: Usage = { count: 0, total: shown.length, screens: [], variants: new Map(), looks: new Map(), tokens: [], ...(borrowed && modes > 1 ? { from: done[0].mode } : {}) }
   const tokens = new Set<string>()
   for (const capture of shown) {
     const mark = capture.marks!.components.find(c => c.name === name)
-    if (!mark?.count) continue
+    if (!mark) continue
+    const pictured = (pic: NonNullable<typeof mark.pic>): Spot & { screen: string } => ({ id: capture.id, crop: pic.crop, bg: pic.bg, pic: { file: pic.file, w: pic.w, h: pic.h, v: p.run!.finished || p.run!.started }, screen: capture.name.replace(new RegExp(', ' + capture.mode + '$'), '') })
+    if (mark.pic && !usage.first?.pic) usage.first = pictured(mark.pic)
+    for (const look of mark.choices ?? []) if (!usage.looks.has(look.prop + ' ' + look.word)) usage.looks.set(look.prop + ' ' + look.word, pictured(look.pic))
+    if (!mark.count) continue
     usage.count += mark.count
     // "Home, Dark" is Home here: the page names the mode already
     const screen = capture.name.replace(new RegExp(', ' + capture.mode + '$'), '')
@@ -41,10 +46,11 @@ function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
     const boxes = mark.boxes ?? (mark.crop ? [{ crop: mark.crop }] : [])
     usage.screens.push({ id: capture.id, name: screen, count: mark.count, boxes: boxes.map(b => ({ crop: b.crop, name, ...(b.word ? { detail: word(b.word) } : {}) })), src: '/api/workspace/' + p.workspace.repo.id + '/capture?file=' + capture.file + '&v=' + encodeURIComponent(p.run!.finished || p.run!.started) })
     if (!usage.first && mark.crop) usage.first = { id: capture.id, crop: mark.crop, bg: mark.bg ?? '#ffffff', screen }
-    usage.words ??= mark.words
-    for (const v of mark.variants ?? []) { const seen = usage.variants.get(v.word); if (seen) seen.count += v.count; else usage.variants.set(v.word, { count: v.count, first: { id: capture.id, crop: v.crop, bg: v.bg, screen } }) }
+    usage.words ??= mark.words; usage.prop ??= mark.prop
+    for (const v of mark.variants ?? []) { const seen = usage.variants.get(v.word); const first = v.crop ? { id: capture.id, crop: v.crop, bg: v.bg ?? '#ffffff', screen } : undefined; if (seen) { seen.count += v.count; seen.first ??= first } else usage.variants.set(v.word, { count: v.count, first }) }
     for (const key of mark.tokens ?? []) tokens.add(key)
   }
+  for (const [w, v] of usage.variants) v.first = usage.looks.get((usage.prop ?? 'variant') + ' ' + w) ?? v.first
   usage.screens.sort((a, b) => b.count - a.count)
   usage.tokens = [...tokens]
   return usage
@@ -57,7 +63,7 @@ const word = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
 /** "Primary button" for Button; a name with more than one capital (IconButton) stays as written */
 const named = (name: string) => /^[A-Z][a-z]*$/.test(name) ? name.toLowerCase() : name
 const realStage = (repo: string, spot: Spot, lg?: boolean, open?: () => void) => <div className={cx('stage', open && 'zoom')} style={{ background: spot.bg, boxShadow: 'inset 0 0 0 1px var(--black-a8)' }}
-  {...(open ? { role: 'button', tabIndex: 0, 'aria-label': 'Open ' + (spot as Spot & { screen?: string }).screen, onClick: open, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open() } } } : {})}><img className={cx('real', lg && 'lg')} src={cropSrc(repo, spot)} alt="" /></div>
+  {...(open ? { role: 'button', tabIndex: 0, 'aria-label': 'Open ' + (spot as Spot & { screen?: string }).screen, onClick: open, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open() } } } : {})}><img className={cx('real', lg && 'lg', spot.pic && 'pic')} style={spot.pic ? { '--w': spot.pic.w + 'px', '--r': spot.pic.w / spot.pic.h } as CSSProperties : undefined} src={cropSrc(repo, spot)} alt="" /></div>
 
 // ---------- Specimens: a component drawn in the system's own values (never Declar's), in one mode
 const roles: Record<string, string[]> = {
@@ -170,11 +176,12 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   // A crop opens the screen it was cut from with the instance outlined, the hero and each variant (design 14 Dec 10:35)
   const crop = (spot: Spot & { screen: string }, variant?: string) => {
     const shot = usage?.screens.find(s => s.id === spot.id)
-    if (!shot) return undefined
+    const at = spot.crop
+    if (!shot || !at) return undefined
     // Only the instance that was cut out, lit with its tag (sc-component-crop rings the opened one alone)
-    return () => setOpened({ src: shot.src, screen: spot.screen, what: variant ? word(variant) + ' ' + named(item.name) : item.name, spots: [{ crop: spot.crop, name: item.name, ...(variant ? { detail: word(variant) } : {}) }], lit: 0 })
+    return () => setOpened({ src: shot.src, screen: spot.screen, what: variant ? word(variant) + ' ' + named(item.name) : item.name, spots: [{ crop: at, name: item.name, ...(variant ? { detail: word(variant) } : {}) }], lit: 0 })
   }
-  const firstWord = usage?.first && usage.words ? [...usage.variants.entries()].find(([, v]) => v.first.id === usage.first!.id && v.first.crop.x === usage.first!.crop.x && v.first.crop.y === usage.first!.crop.y)?.[0] : undefined
+  const firstWord = usage?.first?.crop && usage.words ? [...usage.variants.entries()].find(([, v]) => v.first?.crop && v.first.id === usage.first!.id && v.first.crop.x === usage.first!.crop!.x && v.first.crop.y === usage.first!.crop!.y)?.[0] : undefined
   // cva's variant and size, which react-docgen reads as VariantProps and can't list, from the file itself
   const allProps = [...[['variant', found?.variantList], ['size', found?.sizeList]].flatMap(([name, list]) => {
     const l = list as { name: string; isDefault?: boolean }[] | undefined
@@ -194,15 +201,15 @@ export function ComponentPage(p: AreaProps & { id: string }) {
         {usage?.first ? realStage(workspace.repo.id, usage.first, true, crop(usage.first, firstWord)) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} lost={captured(p) && !usage?.count} /></div>}
         {item.example && <CodeBlock className="code" text={item.example} />}</div></section>
     {found?.variantList && <section className="sec"><div className="sh"><h2>Variants</h2><small>{found.variantList.length}</small></div>
-      <div className="inst3">{[...found.variantList].sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || b.places - a.places).map(v => { const shot = usage?.variants.get(v.name); return <div className="canvas" key={v.name}><div className="bar"><span className="t">{word(v.name)}</span><span className="sp" style={{ flex: 1 }} />
+      <div className="inst3">{[...found.variantList].sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || b.places - a.places).map(v => { const shot = usage?.looks.get('variant ' + v.name) ?? usage?.variants.get(v.name)?.first; return <div className="canvas" key={v.name}><div className="bar"><span className="t">{word(v.name)}</span><span className="sp" style={{ flex: 1 }} />
         <small>{!v.places ? 'not used' : v.isDefault ? 'the rest, ' + plural(v.places, 'place') : plural(v.places, 'place') + (v.byCondition ? ', picked by a condition' : '')}</small></div>
-        {shot ? realStage(workspace.repo.id, shot.first, false, crop(shot.first, v.name)) : <div className="stage none" style={usage?.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(v.name)} /></div>}</div> })}</div></section>}
+        {shot ? realStage(workspace.repo.id, shot, false, crop(shot, v.name)) : <div className="stage none" style={usage?.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(v.name)} /></div>}</div> })}</div></section>}
     {found?.sizeList && <section className="sec"><div className="sh"><h2>Sizes</h2><small>{found.sizeList.length}</small></div>
-      <div className="inst3">{found.sizeList.map(z => <div className="canvas" key={z.name}><div className="bar"><span className="t">{z.isDefault ? word(z.name) : z.name}</span><span className="sp" style={{ flex: 1 }} /><small>{z.cls}{!z.isDefault && z.places ? ' · ' + plural(z.places, 'place') : ''}</small></div>
-        <div className="stage none" style={usage?.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={z.isDefault ? word(z.name) : z.name} /></div></div>)}</div></section>}
+      <div className="inst3">{found.sizeList.map(z => { const shot = usage?.looks.get('size ' + z.name); return <div className="canvas" key={z.name}><div className="bar"><span className="t">{z.isDefault ? word(z.name) : z.name}</span><span className="sp" style={{ flex: 1 }} /><small>{z.cls}{!z.isDefault && z.places ? ' · ' + plural(z.places, 'place') : ''}</small></div>
+        {shot ? realStage(workspace.repo.id, shot, false, crop(shot, z.name)) : <div className="stage none" style={usage?.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={z.isDefault ? word(z.name) : z.name} /></div>}</div> })}</div></section>}
     {!found?.variantList && usage?.words && usage.words.length > 0 && <section className="sec"><div className="sh"><h2>Variants in your app</h2><small>{usage.words.length}</small></div>
       <div className="inst3">{usage.words.map(w => { const v = usage.variants.get(w); return <div className="canvas" key={w}><div className="bar"><span className="t">{word(w)}</span><span className="sp" style={{ flex: 1 }} /><small>{v ? plural(v.count, 'time') : 'not found on your screens'}</small></div>
-        {v ? realStage(workspace.repo.id, v.first, false, crop(v.first, w)) : <div className="stage none" style={usage.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} /></div>}</div> })}</div></section>}
+        {v?.first ? realStage(workspace.repo.id, v.first, false, crop(v.first, w)) : <div className="stage none" style={usage.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} /></div>}</div> })}</div></section>}
     {usage && usage.screens.length > 0 && <section className="sec"><div className="sh"><h2>Used on</h2><small>{usage.screens.length}</small></div>
       <div className="used">{usage.screens.map(s => <div key={s.id}><button className="zoom" aria-label={'Open ' + s.name} onClick={() => setOpened({ src: s.src, screen: s.name, what: item.name + ', ' + plural(s.count, 'time'), spots: s.boxes })}><img className="shot" src={s.src} alt="" /></button>{s.name}<small>{plural(s.count, 'time')}</small></div>)}</div></section>}
     {opened && <Spotlight shown={opened} close={() => setOpened(undefined)}

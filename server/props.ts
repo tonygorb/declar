@@ -5,6 +5,7 @@
 import { readFileSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { builtinResolvers, defaultHandlers, parse, utils, type Documentation } from 'react-docgen'
+import { parse as parseCode } from '@babel/parser'
 import type { Repo } from '../shared/workspace.ts'
 import { readSource } from './tools.ts'
 
@@ -58,4 +59,32 @@ export function componentDoc(repo: Repo, source: string, name: string): Componen
   if (!/\.(tsx?|jsx?|mjs)$/i.test(read.file)) return undefined
   const text = read.truncated ? readFileSync(resolve(realpathSync(repo.path), read.file), 'utf8') : read.text
   return docOf(text, read.file, name)
+}
+
+type Node = { type: string; [key: string]: unknown }
+const keyOf = (p: Node) => String((p.key as Node).name ?? (p.key as Node).value)
+const objectAt = (node: Node | undefined, key: string) => (node?.type === 'ObjectExpression' ? (node.properties as Node[]).find(p => p.type === 'ObjectProperty' && keyOf(p) === key)?.value : undefined) as Node | undefined
+/** The looks a component takes, prop by prop, as its file writes them: cva's (or tailwind-variants') variants with their defaults,
+ *  whatever the file's spacing. When a file has several, the one named after the component (badgeVariants for Badge). */
+export function choicesOf(text: string, name: string): { prop: string; words: string[]; fallback?: string }[] {
+  if (!/\b(cva|tv)\s*\(/.test(text)) return []
+  let tree: Node
+  try { tree = parseCode(text, { sourceType: 'module', errorRecovery: true, plugins: ['typescript', 'jsx', 'decorators-legacy'] }).program as unknown as Node } catch { return [] }
+  const found: { named: string; config: Node }[] = []
+  const visit = (node: Node, named: string) => {
+    const here = node.type === 'VariableDeclarator' ? String((node.id as Node).name ?? '') : named
+    if (node.type === 'CallExpression' && /^(cva|tv)$/.test(String((node.callee as Node).name ?? ''))) {
+      const config = (node.arguments as Node[]).find(a => a.type === 'ObjectExpression' && objectAt(a, 'variants'))
+      if (config) found.push({ named: here, config })
+    }
+    for (const [key, value] of Object.entries(node)) if (key !== 'loc' && !key.endsWith('Comments')) for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child === 'object' && 'type' in child) visit(child as Node, here)
+  }
+  visit(tree, '')
+  const config = (found.find(f => f.named.toLowerCase().startsWith(name.toLowerCase())) ?? (found.length === 1 ? found[0] : undefined))?.config
+  if (!config) return []
+  const usual = objectAt(config, 'defaultVariants')
+  return (objectAt(config, 'variants')!.properties as Node[]).filter(p => p.type === 'ObjectProperty' && (p.value as Node).type === 'ObjectExpression').map(p => {
+    const fallback = objectAt(usual, keyOf(p))
+    return { prop: keyOf(p), words: ((p.value as Node).properties as Node[]).filter(q => q.type === 'ObjectProperty').map(keyOf), ...(fallback?.type === 'StringLiteral' ? { fallback: fallback.value as string } : {}) }
+  }).filter(choice => choice.words.length > 1 && !choice.words.every(word => /^(true|false)$/.test(word)))
 }

@@ -578,7 +578,8 @@ test('Capture again only recaptures: the import’s conversation stays as it was
     // Every page in both modes; Screens lists each page once and the first page's Dark, so the counts below stay 3
     assert.deepEqual(first.captures.map(c => [c.id, c.status, !!c.beside]), [['p0-light', 'done', false], ['p1-light', 'done', false], ['p0-dark', 'done', false], ['p1-dark', 'done', true]])
     assert.deepEqual([first.captures[3].mode, first.captures[3].path, first.captures[3].name], ['Dark', '/about', 'About, Dark'])
-    assert.equal(first.steps.find(step => step.text.startsWith('Captured '))!.text, 'Captured 3 of 3 pages')
+    // Two pages: Home in Dark is Home (24 Dec)
+    assert.equal(first.steps.find(step => step.text.startsWith('Captured '))!.text, 'Captured 2 of 2 pages')
     // A page's Dark beside its Light is never reviewed on its own
     const { reviewOf, approveAll } = await import('../server/review.ts')
     approveAll(repo, first.captures)
