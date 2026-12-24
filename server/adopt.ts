@@ -970,12 +970,12 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
             }
           }
         })
-        if (item.mode === first && context !== member) named(item, marks)
+        if (item.mode === first && context !== member && !item.known) named(item, marks)
         const page = context === member ? pageAt(inApp(item.path), known.pages) : undefined
         update(repo, item.id, { status: 'done', file, marks, member: context === member ? true : undefined,
           // Its address may be the person's (/invoices/7731): the code's own, or a short name for one they typed. Any other was
           // met before they signed in
-          known: context !== member ? undefined : page ? (isPattern(page.path) ? page.path : undefined) : run.added?.some(one => one.path === item.path) ? '/signed-in/' + createHash('sha256').update(repo.id + item.path).digest('hex').slice(0, 8) : undefined, commit: headCommit(repo), at: new Date().toISOString(), pixels: pixelsOf(join(dir, file)) })
+          known: item.known ? item.known : context !== member ? undefined : page ? (isPattern(page.path) ? page.path : undefined) : run.added?.some(one => one.path === item.path) ? '/signed-in/' + createHash('sha256').update(repo.id + item.path).digest('hex').slice(0, 8) : undefined, commit: headCommit(repo), at: new Date().toISOString(), pixels: pixelsOf(join(dir, file)) })
       } catch (error) {
         const message = (error as Error).message, not = (error as { not?: Not }).not
         // As the person, only a page the code has, one they added or one they signed in for: any other link still waits for them
@@ -1163,7 +1163,7 @@ export function stopImport(repo: Repo) {
 
 /** Capture one page again (Try again): starts the app again when Declar started it. */
 /** A page's Dark capture, beside its Light one */
-const besideOf = (page: Capture, dark: string): Capture => ({ id: page.id.replace(/^(p\d+)-.*$/, '$1-' + modeSlug(dark)), name: page.name + ', ' + dark, path: page.path, mode: dark, status: 'waiting', beside: true, ...(page.from ? { from: page.from } : {}) })
+const besideOf = (page: Capture, dark: string): Capture => ({ id: page.id.replace(/^(p\d+)-.*$/, '$1-' + modeSlug(dark)), name: page.name + ', ' + dark, path: page.path, mode: dark, status: 'waiting', beside: true, ...(page.known ? { known: page.known } : {}), ...(page.from ? { from: page.from } : {}) })
 
 // ---------- Pages behind a sign-in (D029, sc-app-screens-signin)
 // The person signs in themselves, in a window of its own. Declar reads nothing in that window: when they say they're in, it takes

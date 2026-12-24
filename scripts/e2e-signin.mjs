@@ -21,7 +21,7 @@ writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, na
 writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'members', scripts: { dev: 'node dev.mjs' }, dependencies: { next: '15.0.0' } }))
 // The code names its pages; the app's server answers a few addresses itself, and opening one of those does something
 mkdirSync(join(path, 'node_modules/next'), { recursive: true }); writeFileSync(join(path, 'node_modules/next/package.json'), JSON.stringify({ name: 'next', version: '15.0.0' }))
-for (const file of ['page.tsx', 'account/page.tsx', 'billing/page.tsx', 'broken/page.tsx', 'invoices/[id]/page.tsx', 'team/join/route.ts']) { mkdirSync(join(path, 'app', file, '..'), { recursive: true }); writeFileSync(join(path, 'app', file), file.endsWith('.ts') ? 'export function GET() {}\n' : 'export default function Page() { return <main /> }\n') }
+for (const file of ['page.tsx', 'account/page.tsx', 'billing/page.tsx', 'broken/page.tsx', 'invoices/[id]/page.tsx', 'receipts/[id]/page.tsx', 'team/join/route.ts']) { mkdirSync(join(path, 'app', file, '..'), { recursive: true }); writeFileSync(join(path, 'app', file), file.endsWith('.ts') ? 'export function GET() {}\n' : 'export default function Page() { return <main /> }\n') }
 const theirs = 'zelda-quimby-7731'
 const appPort = await freePort()
 writeFileSync(join(path, 'dev.mjs'), `import { createServer } from 'node:http'
@@ -35,9 +35,10 @@ createServer((req, res) => {
   if ((['/account', '/billing', '/broken'].includes(url.pathname) || url.pathname.startsWith('/invoices/')) && !signed) { res.writeHead(302, { location: '/sign-in' }); return res.end() }
   res.setHeader('content-type', 'text/html')
   if (url.pathname === '/sign-in') return res.end(html('Sign in', '<form method="post" action="/enter"><input name="email" type="email"><input name="password" type="password"><button>Sign in</button></form>' + (person() === 'in' ? '<script>localStorage.setItem("kept", "${stored}"); document.querySelector("form").submit()</script>' : '')))
-  if (url.pathname === '/account') return res.end(html('Account', nav + '<p>Your plan: Studio</p><a href="/team/join">Join</a> <a href="/team/leave">Leave</a> <a href="/plan/bigger">More</a> <a href="/orders/7731/refund">Refund</a> <a href="/invoices/${theirs}">Invoice for Zelda Quimby</a>'))
+  if (url.pathname === '/account') return res.end(html('Account', nav + '<p>Your plan: Studio</p><a href="/team/join">Join</a> <a href="/team/leave">Leave</a> <a href="/plan/bigger">More</a> <a href="/orders/7731/refund">Refund</a> <a href="/invoices/${theirs}">Invoice for Zelda Quimby</a> <a href="/receipts/quimby-5512">Quimby’s receipt</a>'))
   if (/^.(team|plan|orders)/.test(url.pathname)) appendFileSync(${JSON.stringify(log)}, 'acted ' + url.pathname + '\\n')
   if (url.pathname === '/invoices/${theirs}') return res.end(html('Zelda Quimby', nav + '<p>Paid</p>'))
+  if (url.pathname.startsWith('/receipts/')) return res.end(html('Paid by Quimby', nav + '<p>Thanks</p>'))
   if (url.pathname === '/broken') return res.destroy()
   if (url.pathname === '/billing') return res.end(html('Billing', nav + '<p>Paid in May</p>'))
   if (url.pathname === '/') return res.end(html('Home', nav + '<p>Welcome</p><a href="/orders/1/again">Order again</a>'))
@@ -105,16 +106,16 @@ try {
   await banner.getByRole('button', { name: 'I’ve signed in' }).click()
   now = await until(r => r.status === 'done' && !r.signin)
   check('The pages behind it are captured', /\/account done/.test(states(now)) && /\/billing done/.test(states(now)), states(now))
-  check('They are marked as the person’s own, the public one is not', now.captures.filter(c => c.member).map(c => c.path).sort().join() === '/account,/billing,/broken,/invoices/' + theirs, JSON.stringify(now.captures.map(c => [c.path, c.member])))
+  check('They are marked as the person’s own, the public one is not', now.captures.filter(c => c.member).map(c => c.path).sort().join() === '/account,/billing,/broken,/invoices/' + theirs + ',/receipts/quimby-5512', JSON.stringify(now.captures.map(c => [c.path, c.member])))
   check('The steps say one count', now.steps.filter(s => /^Captured /.test(s.text)).length === 1, JSON.stringify(now.steps))
   await row.waitFor({ state: 'detached', timeout: 15000 }).then(() => check('The row is gone', true), () => check('The row is gone', false))
-  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'signin-done.png') })
+  if (process.env.SHOTS) { await page.waitForTimeout(800); await page.screenshot({ path: join(process.env.SHOTS, 'signin-done.png') }); await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(500); await page.screenshot({ path: join(process.env.SHOTS, 'signin-done-phone.png'), fullPage: true }); await page.getByText('Conversation', { exact: true }).first().click(); await page.waitForTimeout(500); await page.screenshot({ path: join(process.env.SHOTS, 'signin-done-talk.png') }); await page.setViewportSize({ width: 1440, height: 900 }) }
 
   check('A page of the code found while signed in is captured, without the person’s data in its name', now.captures.some(c => c.path === '/invoices/' + theirs && c.status === 'done' && c.name === '/invoices/[id]'), JSON.stringify(now.captures.map(c => [c.path, c.name, c.status])))
   check('No link without a page in the code was opened', !readFileSync(log, 'utf8').includes('acted'), readFileSync(log, 'utf8'))
   check('The steps say so', now.steps.some(st => st.text === 'Didn’t open 3 links found while signed in') && now.steps.every(st => !(st.text + st.value).includes('7731')), JSON.stringify(now.steps))
 
-  check('The conversation says what came of it', now.recapture?.line === 'You signed in, so I could open more pages. I have 4 of your 5 pages now.', now.recapture?.line)
+  check('The conversation says what came of it', now.recapture?.line === 'You signed in, so I could open more pages. I have 5 of your 6 pages now.', now.recapture?.line)
 
   check('A signed-in page that fails for no known reason says only that', now.captures.some(c => c.path === '/broken' && c.status === 'failed' && c.error === 'This page didn’t open') && !JSON.stringify(now).includes('ERR_'), JSON.stringify(now.captures.filter(c => c.path === '/broken')))
 
@@ -130,6 +131,12 @@ try {
   check('Pages it had already are not called new', !/new page/.test(now.recapture.line), now.recapture.line)
   check('No link was opened then either', !readFileSync(log, 'utf8').includes('acted'), readFileSync(log, 'utf8'))
   check('Capture again uses the same sign-in', /\/account done/.test(states(now)) && /\/billing done/.test(states(now)), states(now))
+
+  // A page only the signed-in ones link to opens for anyone: its address was still met as the person
+  const open = now.captures.find(c => c.path === '/receipts/quimby-5512')
+  await post('/api/workspace/' + id + '/screen-approve', { id: open.id })
+  const kept2 = readFileSync(join(path, '.declar/review.json'), 'utf8')
+  check('A public page first met while signed in keeps the code’s address and name', open.status === 'done' && !open.member && open.name === '/receipts/[id]' && kept2.includes('/receipts/:id') && !/quimby|5512/i.test(kept2), JSON.stringify(open.name) + kept2)
 
   const files = dir => readdirSync(dir).flatMap(name => { const at = join(dir, name); return statSync(at).isDirectory() ? files(at) : [at] })
   const kept = [...files(data), ...files(join(path, '.declar'))].filter(file => { const text = readFileSync(file).toString('latin1'); return text.includes(session) || text.includes(stored) })
