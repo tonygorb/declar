@@ -3,7 +3,7 @@
 // data, never in the project, and reads each one before it is used: it runs only in a closed frame in the browser (server/live.ts),
 // and it can bring in only the app's own files and the packages the app already has.
 import { createHash } from 'node:crypto'
-import { isBuiltin } from 'node:module'
+import { createRequire, isBuiltin } from 'node:module'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join, posix, resolve, sep } from 'node:path'
 import { parse } from '@babel/parser'
@@ -13,8 +13,8 @@ import { repoFiles } from './adopt.ts'
 import { readData, writeData } from './store.ts'
 
 type Node = { type: string; start: number; end: number; [key: string]: any }
-export type Example = { code: string; /** The component's file when it was written: another one asks for a new example */ of: string; /** It takes the component's own props */ takes?: true; /** The window it needs to show at all */ width?: number }
-export type Kept = { made: Record<string, Example>; /** Why one can't be drawn, as the agent or Declar found */ not: Record<string, { why: string; of: string }> }
+export type Example = { code: string; /** The component's file when it was written: another one asks for a new example */ of: string; /** It takes the component's own props */ takes?: true; /** The window it needs to show at all */ width?: number; /** The agent's second try */ again?: true }
+export type Kept = { made: Record<string, Example>; /** Why one can't be drawn, as the agent or Declar found */ not: Record<string, { why: string; of: string; /** Tried twice: the person is told, and the agent isn't asked again until the component changes */ last?: true; /** The example that failed */ code?: string }> }
 export const keptExamples = (repo: Repo) => readData<Kept>(repo, 'examples.json', { made: {}, not: {} })
 export const keepExamples = (repo: Repo, revise: (kept: Kept) => Kept) => writeData(repo, 'examples.json', revise(keptExamples(repo)))
 
@@ -30,7 +30,7 @@ export function textOf(repo: Repo, file: string) {
   } catch { return undefined }
 }
 /** Packages that only work on a server, or that run code while the app is built */
-const serverOnly = /^(server-only|vite|vitest|webpack|rollup|rolldown|esbuild|tsup|turbo|terser|typescript|@swc\/core|@babel\/(core|parser|traverse)|babel-plugin-.*|postcss|tailwindcss|eslint|prettier|express|react-scripts|@vitejs\/.*|@tailwindcss\/(vite|postcss|cli)|next\/dist\/.*|vite\/.*|next\/(headers|server|cache|after|og)|react-dom\/server.*|fs-extra|child_process|.*\.macro|.*\/macro)$/
+const serverOnly = /^(server-only|vite|vitest|webpack|rollup|rolldown|esbuild|tsup|turbo|terser|typescript|@swc\/core|@babel\/(core|parser|traverse)|babel-plugin-.*|postcss|tailwindcss|eslint|prettier|express|react-scripts|@vitejs\/.*|@tailwindcss\/(vite|postcss|cli)|next\/dist\/(?!shared\/lib\/[\w-]*context(\.shared-runtime)?$).*|vite\/.*|next\/(headers|server|cache|after|og)|react-dom\/server.*|fs-extra|child_process|.*\.macro|.*\/macro)$/
 
 /** The part of a file that is one component: another component in the same file can change without it */
 export function partNamed(text: string, name: string) {
@@ -53,7 +53,7 @@ export function packagesOf(repo: Repo, root: string) {
 
 /** An example as it may run, or an error that says why not. `folder` is where it will lie in the copy; its imports name the app's
  *  files from the app's own folder (/src/components/button), so no alias has to be guessed */
-export function checkExample(text: string, name: string, app: { root: string; files: string[]; packages: Set<string>; typed: boolean; text?: (file: string) => string | undefined }, folder: string, /** Set for the second look, at the text that will run */ last = false): { code: string; takes?: true } {
+export function checkExample(text: string, name: string, app: { root: string; files: string[]; packages: Set<string>; typed: boolean; text?: (file: string) => string | undefined; lacks?: (name: string) => boolean }, folder: string, /** Set for the second look, at the text that will run */ last = false): { code: string; takes?: true } {
   if (text.length > 20_000) throw new Error('The example is too long.')
   let ast: Node
   try { ast = parse(text, { sourceType: 'module', plugins: [...(app.typed ? ['typescript' as const] : []), 'jsx'] }) as unknown as Node } catch (error) { throw new Error('The example isn’t code that can run: ' + (error as Error).message) }
@@ -83,7 +83,7 @@ export function checkExample(text: string, name: string, app: { root: string; fi
     const bare = /^(@[\w.-]+\/[\w.-]+|[\w.-]+)(\/[\w./-]+)?$/.exec(from)
     if (!bare || from.startsWith('.') || from.includes('..')) throw new Error('The example imports ' + from + '. It names the app’s files from the app’s folder, like /src/components/button.')
     if (isBuiltin(from) || isBuiltin(bare[1]) || serverOnly.test(from)) throw new Error('The example imports ' + from + ', which runs outside the page.')
-    if (!app.packages.has(bare[1])) throw new Error('The example imports ' + from + ', which the app doesn’t have.')
+    if (!app.packages.has(bare[1]) || app.lacks?.(from)) throw new Error('The example imports ' + from + ', which the app doesn’t have.')
   }
   if (main !== 1) throw new Error('The example has no default export.')
   const visit = (node: Node) => {
@@ -104,7 +104,7 @@ export function checkExample(text: string, name: string, app: { root: string; fi
   return { code, ...(takes ? { takes: true as const } : {}) }
 }
 
-export type Wanted = { id: string; name: string; file: string; of: string; text: string; uses: { file: string; line: number; text: string }[]; example: string }
+export type Wanted = { id: string; name: string; file: string; of: string; text: string; uses: { file: string; line: number; text: string }[]; example: string; /** The first try, which drew nothing or couldn't run, and why */ again?: { why: string; code?: string } }
 /** What an example is needed for: components with a file in the app that have none yet, or whose file changed since */
 export function wantedExamples(repo: Repo, system: System, all = false): Wanted[] {
   const kept = keptExamples(repo), files = repoFiles(repo, code, 1_000_000).filter(f => !/\.(test|spec|stories|d)\.\w+$|(^|\/)(__tests__|__mocks__|e2e|tests?)\//.test(f)), texts = new Map<string, string>()
@@ -113,7 +113,8 @@ export function wantedExamples(repo: Repo, system: System, all = false): Wanted[
     const file = item.source.replace(/#.*$/, ''), text = file && textOf(repo, file)
     if (!text) return []
     const name = exportName(item) ?? '', of = hash(partNamed(text, name))
-    if (!all && (kept.made[id]?.of === of || kept.not[id]?.of === of)) return []
+    const failed = kept.not[id]?.of === of ? kept.not[id] : undefined
+    if (!all && (kept.made[id]?.of === of || failed?.last)) return []
     const uses: Wanted['uses'] = [], tag = name && new RegExp('<' + name + '(?=[\\s/>])')
     // Where the app uses it, a few lines around each: other files first, and not its own folder's
     if (tag) for (const other of files) {
@@ -123,7 +124,7 @@ export function wantedExamples(repo: Repo, system: System, all = false): Wanted[
       const lines = body.split('\n'), line = body.slice(0, at.index).split('\n').length
       uses.push({ file: other, line, text: lines.slice(Math.max(0, line - 6), line + 24).join('\n').slice(0, 2500) })
     }
-    return [{ id, name, file, of, text: text.slice(0, 80_000), uses, example: item.example.slice(0, 1500) }]
+    return [{ id, name, file, of, text: text.slice(0, 80_000), uses, example: item.example.slice(0, 1500), ...(failed ? { again: { why: failed.why, ...(failed.code ? { code: failed.code } : {}) } } : {}) }]
   })
 }
 
@@ -144,18 +145,26 @@ Rules:
 - When a component can't be drawn this way, give null, and say why in one short sentence in "reasons".
 Answer with only one JSON object, its keys the ids below: {"files": {"id": "the file's text" or null}, "reasons": {"id": "why"}, "width": {"id": 390}}
 
-` + [...new Map(wanted.map(w => [w.file, w.text]))].map(([file, text]) => `# File ${at(file)}\n\`\`\`\n${text}\n\`\`\``).join('\n\n') + '\n\n' + wanted.map(w => `## id: ${w.id}\n${w.name ? 'Component: ' + w.name + ', in ' : 'In '}${at(w.file)}\n` + (w.uses.length ? w.uses.map(u => `Used in ${at(u.file)}, line ${u.line}:\n\`\`\`\n${u.text}\n\`\`\``).join('\n') : w.example ? 'As the design system writes it:\n```\n' + w.example + '\n```' : 'The app uses it nowhere.')).join('\n\n')
+` + [...new Map(wanted.map(w => [w.file, w.text]))].map(([file, text]) => `# File ${at(file)}\n\`\`\`\n${text}\n\`\`\``).join('\n\n') + '\n\n' + wanted.map(w => `## id: ${w.id}\n${w.name ? 'Component: ' + w.name + ', in ' : 'In '}${at(w.file)}\n` + (w.uses.length ? w.uses.map(u => `Used in ${at(u.file)}, line ${u.line}:\n\`\`\`\n${u.text}\n\`\`\``).join('\n') : w.example ? 'As the design system writes it:\n```\n' + w.example + '\n```' : 'The app uses it nowhere.') + (w.again ? `\nThis is the second and last try. The first ${w.again.code ? 'one was:\n\`\`\`\n' + w.again.code + '\n\`\`\`\nWhat went wrong' : 'had none, because'}: ${w.again.why}\nFind another way to show it. You may import the context, store or package the component itself reads and give it made-up values. One that shows something only after a call or an event gets a button that makes that call, and makes it once as it opens. Show the part a person would see, even without its data.` : '')).join('\n\n')
 }
+/** One that ran and failed, or drew nothing: the agent is told why and tries once more */
+export const failedExample = (repo: Repo, id: string, why: string) => keepExamples(repo, had => {
+  const { [id]: e, ...made } = had.made
+  return e ? { made, not: { ...had.not, [id]: { why: why.slice(0, 300), of: e.of, code: e.code, ...(e.again ? { last: true as const } : {}) } } } : had
+})
 /** The agent's answer, each example read before it is kept */
 export function takeExamples(repo: Repo, root: string, wanted: Wanted[], said: string): Kept {
   const from = said.indexOf('{'), to = said.lastIndexOf('}')
   let answer: { files?: Record<string, unknown>; reasons?: Record<string, unknown>; width?: Record<string, unknown> }
   try { answer = JSON.parse(said.slice(from, to + 1)) } catch { throw new Error('The agent’s answer couldn’t be read.') }
-  const app = { ...appOf(repo, root), text: (file: string) => textOf(repo, file) }, out: Kept = { made: {}, not: {} }
+  const needs = createRequire(join(repo.path, root, 'package.json'))
+  // A file a package doesn't have keeps the whole page from being built. One it only gives to other tools isn't missing
+  const lacks = (name: string) => { if (name.split('/').length <= (name.startsWith('@') ? 2 : 1)) return false; try { needs.resolve(name); return false } catch (error) { return (error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND' } }
+  const app = { ...appOf(repo, root), text: (file: string) => textOf(repo, file), lacks }, out: Kept = { made: {}, not: {} }
   for (const w of wanted) {
     const text = answer.files?.[w.id], width = Number(answer.width?.[w.id])
-    if (typeof text !== 'string') { out.not[w.id] = { why: String(answer.reasons?.[w.id] ?? 'The agent wrote no example.').slice(0, 300), of: w.of }; continue }
-    try { out.made[w.id] = { ...checkExample(text, w.name, app, folderIn(repo, root)), of: w.of, ...(width >= 200 && width <= 2000 ? { width } : {}) } } catch (error) { out.not[w.id] = { why: (error as Error).message, of: w.of } }
+    if (typeof text !== 'string') { out.not[w.id] = { why: String(answer.reasons?.[w.id] ?? 'The agent wrote no example.').slice(0, 300), of: w.of, ...(w.again ? { last: true as const } : {}) }; continue }
+    try { out.made[w.id] = { ...checkExample(text, w.name, app, folderIn(repo, root)), of: w.of, ...(w.again ? { again: true as const } : {}), ...(width >= 200 && width <= 2000 ? { width } : {}) } } catch (error) { out.not[w.id] = { why: (error as Error).message, of: w.of, code: text.slice(0, 20_000), ...(w.again ? { last: true as const } : {}) } }
   }
   return out
 }

@@ -4,17 +4,24 @@
 import { posix } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
 import { providerNames } from '../shared/workspace.ts'
-import { repoFiles } from './adopt.ts'
+import { applyChanges, type System } from '../shared/system.ts'
+import { importRun, repoFiles } from './adopt.ts'
 import { canBox } from './box.ts'
 import { textTurn } from './composer.ts'
-import { appOf, exampleInstructions, examplePrompt, keepExamples, keptExamples, packagesOf, takeExamples, wantedExamples } from './examples.ts'
+import { appOf, exampleInstructions, examplePrompt, keepExamples, keptExamples, failedExample, packagesOf, takeExamples, wantedExamples } from './examples.ts'
 import { type Door, frameAt, kindOf, NotLive, openDoor, runCopy, type Copy } from './live.ts'
-import { getSettings, readData, readSystem, writeData } from './store.ts'
+import { getSettings, readData, readSystem, writeData, workspace } from './store.ts'
 
 const eachTurn = 10, atOnce = 5, turnMs = 10 * 60_000, idleMs = 10 * 60_000
 type Run = { repo: string; state: 'starting' | 'ready' | 'failed'; why?: string; detail?: string; writing: boolean; /** What went wrong while examples were written: the components that have one still show */ trouble?: string; copy?: Copy; stop: AbortController; asked: number }
 let door: Door | undefined, now: Run | undefined
 
+/** The system's components, with the ones an import has found and the person hasn't approved yet: theirs show in the import too */
+function componentsNow(repo: Repo): System {
+  const { system } = readSystem(repo), found = importRun(repo)?.proposal
+  if (!found) return system
+  try { const item = workspace(repo).proposals.find(p => p.id === found); return item?.status === 'pending' ? applyChanges(system, item.changes) : system } catch { return system }
+}
 /** The app the components belong to, in a repo that may hold several: the folder of the nearest package that names a framework */
 export function appRoot(repo: Repo, sources: string[]) {
   const roots = repoFiles(repo, ['package.json', '**/package.json'], 1_000_000).map(f => posix.dirname(f)).map(d => d === '.' ? '' : d)
@@ -22,14 +29,14 @@ export function appRoot(repo: Repo, sources: string[]) {
   const holds = (root: string) => sources.filter(s => !root || s.startsWith(root + '/')).length
   return roots.sort((a, b) => holds(b) - holds(a) || b.length - a.length)[0] ?? ''
 }
-const rootOf = (repo: Repo) => appRoot(repo, Object.values(readSystem(repo).system.components).map(c => c.source))
+const rootOf = (repo: Repo) => appRoot(repo, Object.values(componentsNow(repo).components).map(c => c.source))
 
 /** Opened once with Declar: its own page names this address as the only one it may frame */
 export async function openLive(page: () => string) { door ??= await openDoor(page); return door.origin }
 export const liveOrigin = () => door?.origin
 
 export function liveState(repo: Repo) {
-  const run = now?.repo === repo.id ? now : undefined, kept = keptExamples(repo), wanted = wantedExamples(repo, readSystem(repo).system)
+  const run = now?.repo === repo.id ? now : undefined, kept = keptExamples(repo), wanted = wantedExamples(repo, componentsNow(repo))
   if (run) run.asked = Date.now()
   return {
     state: run?.state ?? 'off' as const, agreed: agreed(repo), shut: canBox(), agent: providerNames[getSettings().profile.provider],
@@ -58,7 +65,7 @@ async function begin(repo: Repo, run: Run) {
     // An app that can't run costs the person no agent usage
     kindOf(repo, rootOf(repo))
     void write(repo, run)
-    const copy = await runCopy(repo, rootOf(repo), () => keptExamples(repo).made, door!, run.stop.signal, !!readData<Yes>(repo, 'live.json', {}).open)
+    const copy = await runCopy(repo, rootOf(repo), () => keptExamples(repo).made, door!, run.stop.signal, !!readData<Yes>(repo, 'live.json', {}).open, (id, why) => { failedExample(repo, id, why); void write(repo, run) })
     if (run.stop.signal.aborted) return copy.stop()
     run.copy = copy
     run.state = 'ready'
@@ -72,10 +79,11 @@ async function begin(repo: Repo, run: Run) {
   }
 }
 /** Examples for the components that have none, or that changed since: the agent is asked for nothing else */
-async function write(repo: Repo, run: Run) {
+async function write(repo: Repo, run: Run, round = 0) {
+  if (run.writing && !round) return
   run.writing = true
   try {
-    const root = rootOf(repo), wanted = wantedExamples(repo, readSystem(repo).system), app = appOf(repo, root), turns: (typeof wanted)[] = []
+    const root = rootOf(repo), wanted = wantedExamples(repo, componentsNow(repo)), app = appOf(repo, root), turns: (typeof wanted)[] = []
     for (let i = 0; i < wanted.length; i += eachTurn) turns.push(wanted.slice(i, i + eachTurn))
     run.trouble = undefined
     const next = async () => {
@@ -87,7 +95,16 @@ async function write(repo: Repo, run: Run) {
       } catch (error) { run.trouble = (error as Error).message }
     }
     await Promise.all(Array.from({ length: Math.min(atOnce, turns.length) }, next))
+    // What failed, for the agent or for Declar, gets its second try with the reason
+    if (!round && !run.trouble && !run.stop.signal.aborted && wantedExamples(repo, componentsNow(repo)).length) await write(repo, run, 1)
   } catch (error) { run.trouble = (error as Error).message } finally { run.writing = false }
+}
+/** What Declar's page heard from a frame: the component stopped with an error, or drew nothing */
+export function failedLive(repo: Repo, id: string, why: string) {
+  if (now?.repo !== repo.id || now.state !== 'ready') return liveState(repo)
+  failedExample(repo, id, why)
+  void write(repo, now)
+  return liveState(repo)
 }
 /** A copy nobody looks at is closed: no page asked how it is, and no frame was drawn */
 function watch(run: Run) {

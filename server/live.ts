@@ -140,10 +140,10 @@ export default function Stage() {
 `
 
 type Set = { files: Map<string, string>; /** The page's address in the app */ page: string; base: string; /** Where Next puts what it makes */ dist: string }
+const slug = (id: string, i: number) => 'e' + i + '-' + id.replace(/[^\w-]+/g, '-')
 /** The files that make the copy open on a component: written in the copy only */
 export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<string, Example>): Set {
   const files = new Map<string, string>(), folder = folderIn(repo, root), typed = existsSync(join(repo.path, root, 'tsconfig.json')), end = typed ? '.tsx' : '.jsx'
-  const slug = (id: string, i: number) => 'e' + i + '-' + id.replace(/[^\w-]+/g, '-')
   const imports = Object.keys(examples).map((id, i) => JSON.stringify(id) + ': () => import("./' + slug(id, i) + '")').join(', ')
   Object.entries(examples).forEach(([id, e], i) => files.set(folder + '/' + slug(id, i) + end, e.code))
   const sheets = repoFiles(repo, ['*.css', '*.scss', '*.less'], 1_000_000).map(f => textAt(repo, f) ?? ''), wrap = wrapperOf(sheets)
@@ -364,7 +364,7 @@ function refusedFolder(tmp: string, output: string) {
   for (let at = realpathSync(tmp); at !== dirname(at); at = dirname(at)) { const mode = statSync(at).mode; if (mode & 0o022 && !(mode & 0o1000)) return 'other people on this computer can change the folder ' + at + ', and your app’s tools refuse to run below it' }
   return undefined
 }
-export async function runCopy(repo: Repo, root: string, examples: () => Record<string, Example>, door: Door, signal: AbortSignal, /** The person was told that this computer can't close the copy off, and said yes */ unlocked = false): Promise<Copy> {
+export async function runCopy(repo: Repo, root: string, examples: () => Record<string, Example>, door: Door, signal: AbortSignal, /** The person was told that this computer can't close the copy off, and said yes */ unlocked = false, /** An example that kept the whole page from being built, left out from then on */ dropped: (id: string, why: string) => void = () => undefined): Promise<Copy> {
   if (!canBox() && !unlocked) throw new NotLive('this computer can’t close the copy off')
   const kind = kindOf(repo, root), id = 'parts-' + process.pid + '-' + randomUUID(), dir = join(dataPath, 'runtime', id), home = dir + '-home', walls = dir + '-box'
   let child: ChildProcess | undefined, fonts: Awaited<ReturnType<typeof fontDoor>> | undefined, output = '', over = false
@@ -380,8 +380,9 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
   try {
     const google = googleFonts(door.origin)
     /** What the copy opens on, with the app's own stylesheets asking the door for Google's fonts */
+    const without = new Map<string, string>(), kept = () => Object.fromEntries(Object.entries(examples()).filter(([id, e]) => without.get(id) !== e.code))
     const setNow = () => {
-      const set = setFor(repo, root, kind, examples())
+      const set = setFor(repo, root, kind, kept())
       for (const file of repoFiles(repo, ['*.css', '*.scss', '*.less', '*.html'], 1_000_000)) { const text = set.files.get(file) ?? (mayCopy(repo, file) ? textAt(repo, file) : undefined), swapped = text && google.swap(text); if (swapped && swapped !== text) set.files.set(file, swapped) }
       return set
     }
@@ -414,10 +415,23 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     child.stdout!.on('data', hear); child.stderr!.on('data', hear)
     let ended = false
     child.once('exit', () => { ended = true }); child.once('error', error => { ended = true; output += error.message })
-    const page = () => new Promise<number>(done => { const ask = request({ host: '127.0.0.1', port, path: set.page, headers: { accept: 'text/html' }, timeout: 60_000 }, res => { res.resume(); done(res.statusCode ?? 0) }); ask.on('error', () => done(0)); ask.on('timeout', () => { ask.destroy(); done(0) }); ask.end() })
+    // Next says which file it was in the page it answers with, not always in its log
+    let said = ''
+    const page = () => new Promise<number>(done => { const ask = request({ host: '127.0.0.1', port, path: set.page, headers: { accept: 'text/html' }, timeout: 60_000 }, res => { let text = ''; res.setEncoding('utf8'); res.on('data', d => { if (text.length < 500_000) text += d }); res.on('end', () => { said = (res.statusCode ?? 0) >= 500 ? text : ''; done(res.statusCode ?? 0) }) }); ask.on('error', () => done(0)); ask.on('timeout', () => { ask.destroy(); done(0) }); ask.end() })
+    /** One example that can't be built, or a component it brings in, keeps Next from building the page at all: the ones the error names are left out */
+    const leaveOut = () => {
+      const all = Object.entries(kept()), named = new Set([...(said + output).matchAll(/declar-live[\\/](e\d+-[\w-]+)/g)].map(m => m[1]))
+      const out = all.filter(([id], i) => named.has(slug(id, i)))
+      for (const [id, e] of out) { without.set(id, e.code); dropped(id, reason(output) ?? 'It can’t be built.') }
+      if (out.length) place(setNow().files)
+      return out.length > 0
+    }
+    let leftAt = 0
     const until = Date.now() + 90_000
     for (let status = 0; status !== 200;) {
       if (signal.aborted) throw new Error('Stopped')
+      // Next takes a moment to see that a file is gone
+      if (status >= 500 && !ended) { if (leaveOut()) { status = 0; leftAt = Date.now() } else if (Date.now() - leftAt < 8000) status = 0 }
       if (ended || Date.now() > until || status >= 300) throw Object.assign(new NotLive(status >= 300 && status < 400 ? 'your app sends every page somewhere else first, like a sign-in' : refusedFolder(tmp, output) ?? 'the copy of your app didn’t start'), { detail: reason(output) ?? output.slice(-1500), status })
       status = await page()
       if (!status) await new Promise(done => setTimeout(done, 200))
@@ -438,6 +452,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
       place(next.files)
       // A new example or an edit can bring in a package the copy hasn't made ready yet
       if (kind.name === 'vite') await warm(port, set.page, signal)
+      else for (let i = 0; i < 20; i++) { if (await page() < 500) break; if (!leaveOut()) await new Promise(done => setTimeout(done, 400)) }
     }
     // Many components open at once: they wait for the same update
     let last = Promise.resolve()

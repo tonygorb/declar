@@ -33,7 +33,7 @@ import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { githubSetup, installThenSignIn, reopenSignIn, signInGh } from './gh.ts'
 import { allRuns, limitsOf } from './usage.ts'
-import { closeLive, liveOrigin, liveState, openLive, startLive, stopLive } from './live-run.ts'
+import { closeLive, liveOrigin, liveState, openLive, startLive, stopLive, failedLive } from './live-run.ts'
 import { crop, readPng } from './compare.ts'
 import { revealDownload, saveDownload } from './downloads.ts'
 import { approveAll, approveScreen, approveWaiting, baselineFile, clearRejected, headCommit, readReview, rejectScreen, reviewFile, reviewOf } from './review.ts'
@@ -317,7 +317,12 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'mark') return json(res, setProjectMark(repo.id, payload))
         if (action === 'adopt') return json(res, adopt(repo, 'Declar'))
         if (action === 'import-start') return json(res, startImport(repo))
-        if (action === 'import-answer') return json(res, answerImport(repo, z.object({ choice: z.enum(['run', 'url', 'skip', 'install']), url: z.string().max(2000).optional(), remember: z.boolean().optional(), script: z.string().max(200).optional() }).parse(payload)))
+        if (action === 'import-answer') {
+          const { components, open, ...answer } = z.object({ choice: z.enum(['run', 'url', 'skip', 'install']), url: z.string().max(2000).optional(), remember: z.boolean().optional(), script: z.string().max(200).optional() , /** The card said that a copy runs for the components too, and that the agent writes their examples */ components: z.literal(true).optional(), open: z.literal(true).optional() }).parse(payload)
+          const run = answerImport(repo, answer)
+          if (answer.choice === 'run' && components) startLive(repo, true, open)
+          return json(res, run)
+        }
         if (action === 'import-stop') return json(res, stopImport(repo))
         if (action === 'figma') { const input = uploads.extend({ items: shownSchema.optional() }).parse(payload); return json(res, startUpload(repo, input.files, getSettings().profile.provider, getSettings().profile.name || 'You', input.items)) }
         if (action === 'figma-name') {
@@ -333,6 +338,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'import-signin') return json(res, z.object({ done: z.boolean().optional() }).parse(payload ?? {}).done ? await signedIn(repo) : openSignIn(repo))
         if (action === 'live-start') return json(res, (({ yes, open }) => startLive(repo, yes, open))(z.object({ yes: z.literal(true).optional(), open: z.literal(true).optional() }).parse(payload ?? {})))
         if (action === 'live-stop') { stopLive(repo); return json(res, liveState(repo)) }
+        if (action === 'live-failed') { const { component, why } = z.object({ component: z.string().min(1).max(200), why: z.string().max(400) }).parse(payload); return json(res, failedLive(repo, component, why)) }
         if (action === 'import-again') { const input = z.object({ thread: z.uuid().optional(), behind: z.boolean().optional() }).parse(payload ?? {}); return json(res, captureAgain(repo, input.thread, input.behind)) }
         if (action === 'screen-apply') {
           // Approve and apply on a redo (sc-review-redo): the draft is applied, its preview capture becomes the baseline, and the
