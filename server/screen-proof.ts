@@ -197,7 +197,7 @@ export async function look(context: any, base: string, path: string, mode: strin
     if (broken) return undefined
     await page.waitForTimeout(300)
     // The window is made as tall as the page, and pictured as it is. A picture of more than the window makes Chromium resize the page
-    // while it is taken, and a chart draws itself in again at each one, so it never stood still (Recharts on a public app, 23 Dec)
+    // while it is taken, and a chart draws itself in again at each one, so it never stood still (Recharts in a public app, 23 Dec)
     const tall = () => page.evaluate(() => document.documentElement.scrollHeight) as Promise<number>
     let high = await tall()
     for (let i = 0; i < 8; i++) { await page.waitForTimeout(250); const now = await tall(); if (now === high) break; high = now }
@@ -359,7 +359,7 @@ async function inCopy<T>(repo: Repo, root: string, signal: AbortSignal, step: St
     mkdirSync(shots, { recursive: true }); mkdirSync(temp, { recursive: true })
     const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx', '*.js']).some(f => (f.endsWith('.js') ? /prefers-color-scheme:\s*dark|\bdark:[a-z[]/ : /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/).test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
     // Next keeps what its dev server made on disk. Where the stylesheet and many files change together it goes on with the old stylesheet
-    // (an app we tested on's demo, Next 16.2.4, 23 Dec: 5 new text sizes missing each time, none with this gone), so each start makes the pages anew
+    // (an app we tested on, Next 16.2.4, 23 Dec: 5 new text sizes missing each time, none with this gone), so each start makes the pages anew
     // Shut in as the app is: a link the app left there can't lead the removal out of the copy
     const forget = () => run(process.execPath, ['-e', "for (const kept of ['.next/dev/cache', '.next/cache']) require('fs').rmSync(kept, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })"], copy.path, env, building, signal, 30000)
     // On a busy Mac an app can say its address and not answer in time: it is started once more

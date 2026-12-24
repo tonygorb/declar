@@ -20,7 +20,7 @@ test('names the app has are never taken, and a new one still stands in order', (
 })
 test('two sizes in one gap: the first one given gets the name', () => assert.deepEqual([...nameSizes(['22px', '21px'], tailwindText)], [['22px', '1.5xl']]))
 test('an app that grows its root size keeps a typed size when its name would stop being true', () => {
-  // The maintainer OS goes from 16 to 19: 15px would be smaller than text-sm there, and 0.5625rem larger than 10px
+  // An app we tested on goes from 16 to 19: 15px would be smaller than text-sm there, and 0.5625rem larger than 10px
   assert.deepEqual([...nameSizes(['11px', '10px', '15px', '0.5625rem'], tailwindText, [16, 19])], [['11px', '2xs'], ['10px', '3xs']])
   assert.deepEqual([...nameSizes(['11px'], tailwindText, [12, 16])], [])
 })

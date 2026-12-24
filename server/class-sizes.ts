@@ -1,5 +1,5 @@
 // Text sizes typed in classes (text-[11px]) and the names they can take (23 Dec: all kinds before launch). A name stands for
-// exactly what was typed, in the unit it was typed in: an app that grows its root size would show a rem step differently (the maintainer OS).
+// exactly what was typed, in the unit it was typed in: an app that grows its root size would show a rem step differently (seen in an app we tested on).
 // A normal step isn't used for a typed size, since text-sm sets a line height too.
 // Where a class may be renamed is worked out as for colors (server/class-colors.ts), with one rule more: an element that can get two
 // sizes at once is left alone. Which of the two shows depends on the order Tailwind writes them in, and that differs between its

@@ -11,7 +11,7 @@ export type Rule = { at: string; text: string }
 export type Seen = { /** Each element's classes, in the page's order */ classes: string[]; rules: Rule[]; /** What the browser made of each element, and of its ::before and ::after */ styles: string[] }
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
-/** A name's own value as a build may write it: calc(var(--spacing) * 0.75) comes out as * .75 (an app we tested on's demo, 23 Dec). The same number,
+/** A name's own value as a build may write it: calc(var(--spacing) * 0.75) comes out as * .75 (a Next.js app, 23 Dec). The same number,
  *  so read as one; any other number is not */
 const asBuilt = (value: string) => literal(value).replace(/(?<![\w.])0(?=\\\.\d)/g, '0?')
 /** A class as a selector writes it */

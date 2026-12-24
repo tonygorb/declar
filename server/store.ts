@@ -625,7 +625,7 @@ export function codeContext(repo: Repo, id: string) {
   })
 }
 /** Next's dev server goes on with the old stylesheet when it changes together with many files, even after a restart: the new sizes were
- *  missing on screen each time (an app we tested on's demo, Next 16.2.4, 23 Dec). Changed once more a moment later, it is read. So everything is written
+ *  missing on screen each time (an app we tested on, Next 16.2.4, 23 Dec). Changed once more a moment later, it is read. So everything is written
  *  at once, the stylesheet with an empty line at its end, and that line goes 1.5 seconds later: stopped in between, the app is whole.
  *  Only where that server has run: .next/dev is its folder */
 const nextDevRan = (path: string): boolean => { const dir = dirname(path); return dir !== path && (existsSync(join(dir, '.next/dev')) || !existsSync(join(dir, '.git')) && nextDevRan(dir)) }

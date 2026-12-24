@@ -117,7 +117,7 @@ test('a color the app has a name for already gets that name, and nothing is adde
   assert.ok(!text.includes('zinc'))
 })
 test('one that only looks the same, or is the same only in Light, never takes the name', () => {
-  // a public app, 23 Dec: #71717a is one step from zinc-500, and an agent made ink-muted beside it
+  // A public app, 23 Dec: #71717a is one step from zinc-500, and an agent made ink-muted beside it
   const near = grays('#71717a', '#71717a')
   assert.deepEqual([near.zinc.sameAs, near.zinc.looksLike], [undefined, ['muted-foreground']])
   for (const name of ['muted-foreground', 'ink-muted']) assert.throws(() => make(near.repo, [{ value: 'zinc-500', name }]), /^Error: zinc-500 looks the same as muted-foreground, which this app already has/)

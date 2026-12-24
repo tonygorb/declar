@@ -34,7 +34,7 @@ function leftLine(repo: Repo, n: number, hidden: number) {
   return checked ? ' I can still check ' + count(n, 'more part') + '.' : ' ' + count(n, 'more part') + (n === 1 ? ' is' : ' are') + ' written out more than once.'
 }
 /** Repeated parts a check saw on none of the pages it opened: how many aren't offered, and why. Said when the agent drafts none, so
- *  a reply never reads as if the few it could choose from were all of them (an app we tested on, 24 Dec: 32 of 37 went without a word) */
+ *  a reply never reads as if the few it could choose from were all of them (a Next.js app we tested on, 24 Dec: 32 of 37 went without a word) */
 export function leftOut(repo: Repo) {
   const n = openParts(repo).unseen
   return n ? count(n, 'more part') + (n === 1 ? ' is written out more than once, but I left it as it is, because it didn’t show on a page I could compare.' : ' are written out more than once, but I left them as they are, because none of them showed on a page I could compare.') : undefined

@@ -10,7 +10,7 @@ process.env.DECLAR_DATA_DIR = join(root, 'data')
 after(() => rmSync(root, { recursive: true, force: true }))
 const store = await import('../server/store.ts')
 
-// a public app, a public Lovable app with no .gitignore: after npm install, 34,839 of its 34,911 listed files were packages
+// A public Lovable app with no .gitignore: after npm install, 34,839 of its 34,911 listed files were packages
 test('installed packages are never listed as the app’s files, tracked or not', () => {
   const path = join(root, 'app')
   for (const folder of ['src', 'node_modules/one', 'packages/ui/node_modules/two', 'packages/ui/src']) { mkdirSync(join(path, folder), { recursive: true }); writeFileSync(join(path, folder, 'index.tsx'), 'export {}') }
