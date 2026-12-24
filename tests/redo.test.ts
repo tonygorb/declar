@@ -35,7 +35,7 @@ const capture = { id: 'p0-light', name: 'Home', path: '/', mode: 'Light', status
 store.writeData(repo, 'import.json', { thread: 't', started: new Date().toISOString(), status: 'done', steps: [], folder: path, captures: [capture], questions: [], changes: [], source: { file: 'styles.css', kind: 'css', tokens: 0, colors: 0, modes: [] } })
 
 test('the draft is captured in a preview copy: the app is untouched and nothing is written into its node_modules', async t => {
-  try { await (await browser(repo)).close() } catch { t.skip('no Chrome, Edge or Playwright browser here'); return }
+  try { await (await browser(repo)).close() } catch (error) { t.skip('no Chrome, Edge or Playwright browser here: ' + String((error as Error).cause).replace(/\s+/g, ' ').slice(0, 900)); return }
   const proposal = store.draftProposal(repo, { title: 'Surface card stands apart', rationale: 'The card gets a darker fill.', changes: [{ kind: 'code', id: 'styles.css', value: { edits: [{ line: 2, before: '.card { width: 400px; height: 200px; background: #fff }', after: '.card { width: 400px; height: 200px; background: #304ee2 }' }] } }] }, 'agent')
   const shot = await redo.previewDraft(repo, importRun(repo)!, capture, proposal, new AbortController().signal)
   assert.match(readFileSync(join(path, 'styles.css'), 'utf8'), /background: #fff }/)  // the app is unchanged until Approve

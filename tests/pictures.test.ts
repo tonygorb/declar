@@ -18,7 +18,7 @@ test('Pictures come whole from below the fold and out of a scroll box, a closed 
     <div class="bar">Bar</div><div class="shut"><div class="note">Hidden words</div></div><div class="tall"></div>
     <div style="height:120px;overflow:auto;width:300px"><div class="card">Card words</div></div><p><b class="badge">Plain</b> <b class="badge loud">Loud</b></p>`)
   let b
-  try { b = await browser({ path: dir } as never) } catch { t.skip('no Chrome, Edge or Playwright browser here'); return }
+  try { b = await browser({ path: dir } as never) } catch (error) { t.skip('no Chrome, Edge or Playwright browser here: ' + String((error as Error).cause).replace(/\s+/g, ' ').slice(0, 900)); return }
   try {
     const context = await b.newContext({ viewport: { width: 1440, height: 900 } })
     const probe = { vars: {}, findings: [], components: [{ name: 'Card', selector: '.card' }, { name: 'Note', selector: '.note' },

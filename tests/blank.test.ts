@@ -31,7 +31,7 @@ test('A blank system gets its own Git folder, an empty system and Declar’s fir
   assert.throws(() => createBlank({ path: join(root, 'my-system') }), /already has files/)
 })
 
-test('An app connects to the system: its settings go in the app, pointing at the system, and it can move or leave', () => {
+test('An app connects to the system: its settings go in the app, pointing at the system, and it can move or leave', { skip: process.platform === 'win32' && 'its stand-in is a Mac and Linux shell script' }, () => {
   const system = createBlank({ path: join(root, 'kit') }).repo
   const app = join(root, 'studio')
   mkdirSync(join(app, '.declar'), { recursive: true }); writeFileSync(join(app, '.declar', 'system.json'), '{}')
@@ -65,7 +65,7 @@ test('Start blank makes ~/Projects when it isn’t there yet (first-run stress t
   try {
     assert.ok(!existsSync(join(process.env.HOME, 'Projects')))
     const made = createBlank({})
-    assert.equal(made.repo.path, join(realpathSync(process.env.HOME), 'Projects', 'my-system'))
+    assert.equal(made.repo.path, join(realpathSync.native(process.env.HOME), 'Projects', 'my-system'))
     assert.ok(existsSync(join(process.env.HOME, 'Projects')))
-  } finally { process.env.HOME = home }
+  } finally { process.env.HOME = process.env.USERPROFILE = home }
 })

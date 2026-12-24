@@ -3,7 +3,7 @@
 // home folder refuses, so a test can never touch a person's own agent settings.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 
 export async function mcpConfig(agent, args) {
   const [, action, ...rest] = args
@@ -40,12 +40,12 @@ export async function mcpConfig(agent, args) {
   }
   // Codex keeps its servers in $CODEX_HOME/config.toml (~/.codex by default), as Grok Build's, and has no project scope
   const codexHome = process.env.CODEX_HOME || join(home, '.codex')
-  if (agent === 'codex' && !codexHome.startsWith(home + '/')) { console.error('stand-in codex: refusing to write settings outside the scratch home'); process.exit(1) }
+  if (agent === 'codex' && !codexHome.startsWith(home + sep)) { console.error('stand-in codex: refusing to write settings outside the scratch home'); process.exit(1) }
   const file = agent === 'codex' ? join(codexHome, 'config.toml') : join(home, '.grok', 'config.toml')
   mkdirSync(dirname(file), { recursive: true })
   let text = existsSync(file) ? readFileSync(file, 'utf8') : ''
   const start = text.search(new RegExp('^\\[mcp_servers\\.' + name + '\\]', 'm'))
   if (start >= 0) { const next = text.slice(start + 1).search(/^\[(?!mcp_servers\.[^\]]*\.)/m); text = text.slice(0, start) + (next < 0 ? '' : text.slice(start + 1 + next)) }
-  if (action === 'add') text += `[mcp_servers.${name}]\ncommand = "${command[0]}"\nargs = [\n${command.slice(1).map(arg => '    "' + arg + '",\n').join('')}]\nenabled = true\n`
+  if (action === 'add') text += `[mcp_servers.${name}]\ncommand = ${JSON.stringify(command[0])}\nargs = [\n${command.slice(1).map(arg => '    ' + JSON.stringify(arg) + ',\n').join('')}]\nenabled = true\n`
   writeFileSync(file, text)
 }

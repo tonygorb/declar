@@ -40,13 +40,15 @@ const taken = () => new Promise<Set<number>>((resolve, reject) => execFile('/usr
   error ? reject(error) : resolve(new Set([...out.matchAll(/^tcp\S*\s+\d+\s+\d+\s+\S+\.(\d+)\s+\S+\s+LISTEN/gm)].map(m => Number(m[1]))))))
 /** Where Supabase's local database and its parts are, started or not */
 const supabase = (port: number) => port >= 54320 && port <= 54330
-/** Where the programs that run the app live, when that is inside the person's home (nvm, volta): their own folder, never the home itself */
+/** Where the programs that run the app live, when that is inside a home or on another disk (nvm, volta), which the copy can't read:
+ *  their own folder, never the home itself */
 export function programs(home: string) {
   const out = new Set<string>()
   for (const file of [process.execPath, which('node'), which('npm')]) {
     if (!file || !existsSync(file)) continue
     for (const at of [file, realpathSync(file)]) {
-      const deep = relative(home, at).split(sep)
+      const top = relative(home, at).startsWith('..') && /^\/(Users|Volumes)\/[^/]+/.exec(at)?.[0]
+      const deep = relative(top || home, at).split(sep)
       // ~/.nvm/versions/node/v24/bin/node: the version's folder. A program right in ~/bin: that folder only
       if (deep[0] !== '..' && deep.length > 1) out.add(deep.length > 3 ? dirname(dirname(at)) : dirname(at))
     }

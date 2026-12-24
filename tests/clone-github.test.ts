@@ -87,7 +87,7 @@ test('a clone makes ~/Projects when it isn’t there yet', async () => {
     assert.equal(place, join(root, 'bare-home', 'Projects', 'site'))
     await cloneRepo({ slug: 'tester/site', path: place })
     assert.ok(existsSync(join(place, '.git')))
-  } finally { process.env.HOME = home }
+  } finally { process.env.HOME = process.env.USERPROFILE = home }
 })
 
 test('the list reads each owner once, all at once, and runs no git per repo on this Mac', async () => {

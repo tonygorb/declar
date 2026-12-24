@@ -92,7 +92,7 @@ test('external MCP can search, read and draft without applying changes', async (
   } finally { await own.close() }
 })
 
-test('GitHub retry uses the pushed branch without touching unrelated staged edits', async () => {
+test('GitHub retry uses the pushed branch without touching unrelated staged edits', { skip: process.platform === 'win32' && 'its stand-in is a Mac and Linux shell script' }, async () => {
   const a = repo('publish')
   const remote = join(root, 'remote.git')
   mkdirSync(remote)
@@ -136,7 +136,7 @@ test('GitHub retry uses the pushed branch without touching unrelated staged edit
   } finally { process.env.PATH = priorPath }
 })
 
-test('composer stops a run and preserves the original prompt for retry', async () => {
+test('composer stops a run and preserves the original prompt for retry', { skip: process.platform === 'win32' && 'its stand-in is a Mac and Linux shell script' }, async () => {
   const a = repo('composer')
   store.initSystem(a, { mode: 'starter' })
   const { compose, stopRun } = await import('../server/composer.ts')

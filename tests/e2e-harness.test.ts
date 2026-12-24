@@ -42,7 +42,7 @@ test('A script that fails takes the servers it started with it (safe-env)', asyn
   assert.ok(await waitGone(s.pid()), 'the child outlived the failed script')
 })
 
-test('A script out of time is stopped with everything it started, even without safe-env (e2e-run)', async () => {
+test('A script out of time is stopped with everything it started, even without safe-env (e2e-run)', { skip: process.platform === 'win32' && 'Windows has no process groups; the end-to-end scripts run on a Mac' }, async () => {
   const s = script('hangs', 'setInterval(() => {}, 1000)', false)
   const result = await run([join(root, 'scripts/e2e-run.mjs'), '--timeout=2', s.file])
   assert.equal(result.code, 1)

@@ -217,7 +217,7 @@ test('when main moves, Publish brings it in first; a conflict stops it and chang
   assert.equal(readFileSync(join(app.path, 'src/styles.css'), 'utf8'), before)
 })
 
-test('Publish says why it can’t: no GitHub remote, gh not installed, not signed in', async () => {
+test('Publish says why it can’t: no GitHub remote, gh not installed, not signed in', { skip: process.platform === 'win32' && 'it links to git, which Windows allows only an admin' }, async () => {
   const local = join(root, 'local')
   mkdirSync(local); git(local, 'init', '-q', '-b', 'main')
   store.initSystem(store.getRepo(local), { mode: 'starter' })

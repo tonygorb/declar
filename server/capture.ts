@@ -201,7 +201,7 @@ export async function browser(repo: Repo, args: string[] = [], /** A window for 
     { place: import.meta.url, name: 'playwright-core' },
     ...['playwright', '@playwright/test', 'playwright-core'].map(name => ({ place: pathToFileURL(join(repo.path, 'package.json')).href, name }))
   ]
-  let lastError = 'Declar needs Google Chrome or Microsoft Edge to photograph the pages.'
+  let lastError = 'Declar needs Google Chrome or Microsoft Edge to photograph the pages.', cause: unknown
   for (const item of tries) {
     let path: string
     try { path = createRequire(item.place).resolve(item.name) } catch { continue }
@@ -209,12 +209,13 @@ export async function browser(repo: Repo, args: string[] = [], /** A window for 
     const chromium = module.chromium ?? module.default?.chromium
     if (!chromium) continue
     try { return await chromium.launch({ headless: !window, args, ...(item.channel ? { channel: item.channel } : {}), ...(item.executablePath ? { executablePath: item.executablePath } : {}) }) } catch (error) {
+      cause ??= error
       if (item.channel) continue
       const message = (error as Error).message
       if (!/Executable doesn.t exist|install/i.test(message)) lastError = message.split('\n')[0]
     }
   }
-  throw new Error(lastError)
+  throw new Error(lastError, { cause })
 }
 
 // ---------- One capture

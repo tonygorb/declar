@@ -91,7 +91,7 @@ test('installs the release into Declar’s folder, and refuses one whose checksu
   } finally { server.close(); delete process.env.DECLAR_GH_RELEASES }
 })
 
-test('Connect GitHub runs gh’s browser sign-in: the code, the page opened, then signed in by itself', async () => {
+test('Connect GitHub runs gh’s browser sign-in: the code, the page opened, then signed in by itself', { skip: process.platform === 'win32' && 'its stand-in is a command file, and the real gh is a program' }, async () => {
   mkdirSync(process.env.FAKE_GH_DIR!, { recursive: true })
   writeFileSync(join(process.env.FAKE_GH_DIR!, 'signed-out'), '')
   gh.signInGh()

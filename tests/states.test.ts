@@ -10,7 +10,7 @@ const root = mkdtempSync(join(tmpdir(), 'declar-states-'))
 const cli = fileURLToPath(new URL('../server/cli.ts', import.meta.url))
 const env = { ...process.env, HOME: join(root, 'home'), DECLAR_DATA_DIR: join(root, 'data') }
 const children: ReturnType<typeof spawn>[] = []
-after(() => { for (const child of children) child.kill(); rmSync(root, { recursive: true, force: true }) })
+after(() => { for (const child of children) child.kill(); rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) })
 
 async function open(cwd: string, port: number) {
   const child = spawn(process.execPath, [cli, 'open', '--dev', '--no-browser', '--port', String(port)], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
