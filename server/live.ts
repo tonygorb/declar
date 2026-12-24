@@ -129,7 +129,7 @@ export default function Stage() {
   }, []);
   React.useEffect(() => {
     if (!Example) return;
-    const size = () => { const box = at.current.getBoundingClientRect(); tell({ drawn: { width: Math.ceil(box.width), height: Math.ceil(box.height), empty: !document.querySelector("[data-declar-live] *") } }) };
+    const size = () => { const box = at.current.getBoundingClientRect(); tell({ drawn: { width: Math.ceil(box.width), height: Math.ceil(box.height), empty: !at.current.innerText.trim() && !document.querySelector("[role=dialog], [role=menu]") && ![...at.current.querySelectorAll("*")].some(el => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 }) } }) };
     const watch = new ResizeObserver(size); watch.observe(at.current); size();
     return () => watch.disconnect();
   }, [Example]);
@@ -152,16 +152,25 @@ export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<st
   const config = there(['ts', 'mts', 'js', 'mjs', 'cjs'].map(e => (kind.name === 'next' ? 'next' : 'vite') + '.config.' + e)), settings = config ? textAt(repo, config)! : ''
   const base = (kind.name === 'react-scripts' ? '' : new RegExp('(?:^|[{,])\\s*' + (kind.name === 'next' ? 'basePath' : 'base') + ':\\s*([\'"])(/[^\'"]*)\\1', 'm').exec(settings)?.[2] ?? '').replace(/\/+$/, '')
   if (kind.name === 'next') {
-    const app = ['src/app', 'app'].find(f => existsSync(join(repo.path, root, f)))
-    if (!app) throw new NotLive('your app keeps its pages in the pages folder, which I can’t show live yet')
+    const app = ['src/app', 'app'].find(f => existsSync(join(repo.path, root, f))), pages = ['src/pages', 'pages'].find(f => existsSync(join(repo.path, root, f)))
     // The layout that draws <html>: at the top, or in a group of its own, (site)/layout
-    const layout = repoFiles(repo, ['*.tsx', '*.jsx', '*.js'], 1_000_000).filter(f => f.startsWith(own(app) + '/') && /^(\([^)]*\)\/)*layout\.\w+$/.test(f.slice(own(app).length + 1))).sort((a, b) => a.length - b.length).find(f => /<html\b/.test(textAt(repo, f) ?? ''))
-    if (!layout) throw new NotLive('I couldn’t find the layout your app’s pages share')
-    const all = repoFiles(repo, ['*.tsx', '*.jsx', '*.ts', '*.js'], 1_000_000)
-    const bare = bareLayout(textAt(repo, layout)!, name => { const found = /^[.@~#/]/.test(name) ? resolveIn(layout, name, all, endings) : []; return found.length === 1 ? sheetsFrom(repo, found[0]).map(f => f.startsWith('package:') ? f.slice(8) : from(layout, f)) : [] })
-    if (bare) files.set(layout, bare)
-    put(bare ? {} : { hide: true })
-    const page = posix.dirname(layout) + '/declar-live/page' + end
+    const layout = app && repoFiles(repo, ['*.tsx', '*.jsx', '*.js'], 1_000_000).filter(f => f.startsWith(own(app) + '/') && /^(\([^)]*\)\/)*layout\.\w+$/.test(f.slice(own(app).length + 1))).sort((a, b) => a.length - b.length).find(f => /<html\b/.test(textAt(repo, f) ?? ''))
+    if (!layout && !pages) throw new NotLive('I couldn’t find the layout your app’s pages share')
+    let page: string
+    if (layout) {
+      const all = repoFiles(repo, ['*.tsx', '*.jsx', '*.ts', '*.js'], 1_000_000)
+      const bare = bareLayout(textAt(repo, layout)!, name => { const found = /^[.@~#/]/.test(name) ? resolveIn(layout, name, all, endings) : []; return found.length === 1 ? sheetsFrom(repo, found[0]).map(f => f.startsWith('package:') ? f.slice(8) : from(layout, f)) : [] })
+      if (bare) files.set(layout, bare)
+      put(bare ? {} : { hide: true })
+      page = posix.dirname(layout) + '/declar-live/page' + end
+    } else {
+      // The older way, a pages folder: the file every page goes through keeps its stylesheets and nothing else
+      const every = there(['tsx', 'jsx', 'ts', 'js'].map(e => pages + '/_app.' + e)), at = every ?? own(pages + '/_app' + end)
+      files.set(at, (/\.tsx?$/.test(at) ? '// @ts-nocheck\n' : '') + (every ? sheetsFrom(repo, every) : []).map(s => 'import ' + JSON.stringify(s.startsWith('package:') ? s.slice(8) : from(at, s)) + ';\n').join('')
+        + 'import { createElement } from "react";\nexport default function App({ Component, pageProps }) { return createElement(Component, pageProps) }\n')
+      put({})
+      page = own(pages + '/declar-live' + end)
+    }
     // Loaded in the browser alone: Next never runs an example on its server
     files.set(page, `"use client";\n${typed ? '// @ts-nocheck\n' : ''}import dynamic from "next/dynamic";\nconst Stage = dynamic(() => import(${JSON.stringify(from(page, folder + '/stage'))}), { ssr: false });\nexport default function Page() { return <Stage /> }\n`)
     // From 16 on a page in development waits for its server over a socket before it starts, and the frame has none
@@ -199,7 +208,7 @@ window.WebSocket=class extends EventTarget{static CONNECTING=0;static OPEN=1;sta
 const make2=document.createElement;document.createElement=function(name,...rest){const el=make2.call(this,name,...rest);if(String(name).toLowerCase()==='link')el.crossOrigin='anonymous';return el};
 addEventListener('click',e=>{if(e.target?.closest?.('a[href]'))e.preventDefault()},true);
 addEventListener('submit',e=>e.preventDefault());
-addEventListener('error',e=>{if(e.target?.tagName==='SCRIPT'&&e.target.type==='module')parent.postMessage({declar:{failed:'Its code didn’t load.'}},'*')},true)})()`
+addEventListener('error',e=>{if(e.target?.tagName==='SCRIPT'&&e.target.type==='module'&&e.target.src.startsWith(location.origin+'/'))parent.postMessage({declar:{failed:'Its code didn’t load.'}},'*')},true)})()`
 const rules = (own: string, parent: string) => `default-src 'none'; script-src ${own} 'unsafe-inline' 'unsafe-eval'; style-src ${own} 'unsafe-inline'; font-src ${own} data:; img-src ${own} data: blob:; media-src ${own} data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors ${parent}; sandbox allow-scripts`
 const parts = new Set(['script', 'style', 'font', 'image', 'video', 'audio'])
 const types: Record<string, string> = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', ico: 'image/x-icon', json: 'application/json', mp4: 'video/mp4', webm: 'video/webm' }

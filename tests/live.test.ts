@@ -1,12 +1,13 @@
 // The live component's checks that need no app: what an example may be, and what the door gives out
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request } from 'node:http'
 import { after, test } from 'node:test'
 import { checkExample, textOf } from '../server/examples.ts'
-import { bareLayout, openDoor, servedBy, wrapperOf } from '../server/live.ts'
+import { bareLayout, openDoor, servedBy, setFor, wrapperOf } from '../server/live.ts'
 
 const app = { root: '', files: ['src/components/Counter.tsx', 'src/actions.ts'], packages: new Set(['react', 'lucide-react', 'babel-plugin-preval']), typed: true, text: (f: string) => f === 'src/actions.ts' ? '"use server"; export const go = 1' : '' }
 const check = (text: string, name = 'Counter') => checkExample(text, name, app, 'src/declar-live')
@@ -73,4 +74,15 @@ test('a root layout keeps its fonts and classes, and loses its menus and provide
 test('the class an app’s rules sit under is found only when most do', () => {
   assert.equal(wrapperOf([Array.from({ length: 30 }, (_, i) => `.d .x${i} { color: red }`).join('\n')]), 'd')
   assert.equal(wrapperOf([Array.from({ length: 30 }, (_, i) => `.dark .x${i} { color: red }`).join('\n') + Array.from({ length: 99 }, (_, i) => `.y${i} { color: red }`).join('\n')]), undefined)
+})
+test('a Next app with a pages folder opens on the component: its stylesheets stay, its providers go, and nothing draws on its server', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'declar-pages-')))
+  after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const [f, text] of Object.entries({ 'package.json': '{}', 'tsconfig.json': '{}', 'pages/_app.tsx': `import '../styles/a.css';\nimport { Room } from '../room';\nexport default function App({ Component }) { return <Room><Component /></Room> }`, 'room.tsx': 'export const Room = 1', 'styles/a.css': 'a{}' })) { mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), text) }
+  execFileSync('git', ['init', '-q'], { cwd: dir })
+  const set = setFor({ path: dir } as Parameters<typeof setFor>[0], '', { name: 'next', major: 14, react: 18 }, { button: { code: 'x', of: '' } })
+  assert.equal(set.page, '/declar-live')
+  assert.match(set.files.get('pages/_app.tsx')!, /import "\.\.\/styles\/a\.css"/)
+  assert.doesNotMatch(set.files.get('pages/_app.tsx')!, /Room/)
+  assert.match(set.files.get('pages/declar-live.tsx')!, /ssr: false/)
 })
