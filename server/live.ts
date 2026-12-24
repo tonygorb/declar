@@ -1,0 +1,329 @@
+// A component live, made from the app's own code (24 Dec): Declar runs a copy of the app that opens on one component instead of the
+// app's own pages, and shows it in a closed frame. The example (server/examples.ts) is loaded only in that frame, never on the app's
+// server. Between the frame and the copy stands a door that passes the app's scripts, styles, fonts and pictures, and nothing else.
+import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { basename, extname, join, posix, sep } from 'node:path'
+import { parse } from '@babel/parser'
+import type { Repo } from '../shared/workspace.ts'
+import { repoFiles } from './adopt.ts'
+import { box, canBox, fontDoor } from './box.ts'
+import { devScript, freePort, reason } from './capture.ts'
+import { folderIn, packagesOf, type Example } from './examples.ts'
+import { resolveIn } from './loaded.ts'
+import { endsWithDeclar, stopTree } from './platform.ts'
+import { bareEnv, clearLeft, copyApp, placeIn } from './screen-proof.ts'
+import { dataPath } from './store.ts'
+
+type Node = { type: string; start: number; end: number; [key: string]: any }
+/** Why the app's components can't be shown live, as the end of "because …" */
+export class NotLive extends Error {}
+const textAt = (repo: Repo, file: string) => { try { return readFileSync(join(repo.path, file), 'utf8') } catch { return undefined } }
+const stamp = (path: string) => { const s = statSync(path, { throwIfNoEntry: false }); return s ? s.mtimeMs + ' ' + s.size : '' }
+const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js']
+
+// ---------- What the copy opens on
+type Kind = { name: 'next' | 'vite' | 'react-scripts'; major: number; react: number }
+/** What the app is made with, from its installed packages: what runs is what is there */
+function kindOf(repo: Repo, root: string): Kind {
+  const packages = packagesOf(repo, root)
+  const major = (name: string) => { for (const at of [root, '']) try { return Number(/^\d+/.exec(JSON.parse(readFileSync(join(repo.path, at, 'node_modules', name, 'package.json'), 'utf8')).version)![0]) } catch { /* not here */ } return 0 }
+  const name = (['next', 'react-scripts', 'vite'] as const).find(name => packages.has(name))
+  if (!name) throw new NotLive('I can only show components live in React apps made with Next.js, Vite or Create React App for now')
+  if (!major(name) || !major('react')) throw new NotLive('your app’s packages aren’t installed yet')
+  return { name, major: major(name), react: major('react') }
+}
+
+/** The stylesheets every page of the app has: the ones its first file and the files it brings in import, in the app's own order */
+function sheetsFrom(repo: Repo, entry: string) {
+  const all = repoFiles(repo, ['*.tsx', '*.jsx', '*.ts', '*.js', '*.mjs', '*.css', '*.scss', '*.sass', '*.less'], 1_000_000), seen = new Set<string>(), out: string[] = []
+  const read = (file: string) => {
+    if (seen.has(file)) return
+    seen.add(file)
+    for (const m of (textAt(repo, file) ?? '').matchAll(/^\s*(?:import|export)\s+(?:(type\s)?[^'";]*?from\s*)?['"]([^'"]+)['"]/gm)) {
+      if (m[1]) continue
+      if (/\.(css|scss|sass|less)$/.test(m[2]) || /^@fontsource/.test(m[2])) {
+        if (/\.module\.\w+$/.test(m[2])) continue
+        const found = /^[.@~#/]/.test(m[2]) ? resolveIn(file, m[2], all) : []
+        const name = found.length === 1 ? found[0] : /^[./]/.test(m[2]) ? undefined : 'package:' + m[2]
+        if (name && !out.includes(name)) out.push(name)
+      } else { const found = /^[.@~#/]/.test(m[2]) ? resolveIn(file, m[2], all, endings) : []; if (found.length === 1) read(found[0]) }
+    }
+  }
+  read(entry)
+  return out
+}
+/** The class most of the app's own rules sit under, where it has one (.app .button): without it around them they don't apply */
+export function wrapperOf(css: string[]) {
+  const under = new Map<string, number>()
+  let rules = 0
+  for (const text of css) for (const m of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|[{};])\s*([^{};@]+)\{/g)) {
+    rules++
+    const first = /^\.([\w-]+)\s+[^\s,{]/.exec(m[1].trim())?.[1]
+    if (first && !/^(dark|light|group|peer)$/.test(first)) under.set(first, (under.get(first) ?? 0) + 1)
+  }
+  const [name, n] = [...under].sort((a, b) => b[1] - a[1])[0] ?? ['', 0]
+  return n >= 20 && n > rules / 3 ? name : undefined
+}
+
+/** A root layout with only the page left inside its body: its fonts, classes and styles stay, its menus and providers go. Undefined
+ *  when its body isn't written in it */
+export function bareLayout(text: string): string | undefined {
+  let ast: Node
+  try { ast = parse(text, { sourceType: 'module', plugins: ['typescript', 'jsx'] }) as unknown as Node } catch { return undefined }
+  let html: Node | undefined, body: Node | undefined, outer: Node | undefined, kids: Node | undefined
+  const visit = (node: Node, top?: Node) => {
+    const jsx = node.type === 'JSXElement' || node.type === 'JSXFragment', named = node.type === 'JSXElement' && node.openingElement.name.name
+    if (named === 'html' && !html) { html = node; outer = top ?? node }
+    if (named === 'body' && html && !body) body = node
+    if (body && node.type === 'JSXExpressionContainer' && /^\{\s*(\w+\.)?children\s*\}$/.test(text.slice(node.start, node.end))) kids ??= node
+    for (const [key, value] of Object.entries(node)) if (key !== 'loc' && !key.endsWith('Comments')) for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child === 'object' && typeof child.type === 'string') visit(child, jsx ? top ?? node : undefined)
+  }
+  visit(ast.program)
+  if (!html || !body?.closingElement || !kids || !outer) return undefined
+  const inside = text.slice(html.start, body.openingElement.end) + text.slice(kids.start, kids.end) + text.slice(body.closingElement.start, html.end)
+  return text.slice(0, outer.start) + inside + text.slice(outer.end)
+}
+
+/** Draws the one component the address names, and does what Declar's page tells it. Plain JavaScript, so it runs in any of these apps */
+const stage = (imports: string, options: object) => `"use client";
+import * as React from "react";
+const made = {${imports}};
+const options = ${JSON.stringify(options)};
+const tell = said => window.parent.postMessage({ declar: said }, "*");
+const asked = () => { try { return JSON.parse(decodeURIComponent(location.hash.slice(1))) } catch { return {} } };
+const why = error => String(error && error.message || error).slice(0, 300);
+class Edge extends React.Component {
+  constructor(own) { super(own); this.state = { failed: false } }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(error) { tell({ failed: why(error) }) }
+  render() { return this.state.failed ? null : this.props.children }
+}
+export default function Stage() {
+  const [now, set] = React.useState(asked);
+  const [Example, load] = React.useState(null);
+  const at = React.useRef(null);
+  React.useEffect(() => {
+    if (options.hide) for (const el of document.body.children) if (!el.contains(at.current)) el.style.setProperty("display", "none", "important");
+    const root = document.documentElement;
+    root.classList.toggle("dark", now.dark === true); root.style.colorScheme = now.dark ? "dark" : "light";
+    if (now.dark) root.dataset.theme = "dark"; else if (root.dataset.theme === "dark") root.dataset.theme = "light";
+  }, [now.dark]);
+  React.useEffect(() => {
+    const hear = event => { if (event.source === window.parent && event.data && event.data.declar) set(had => ({ ...had, ...event.data.declar, name: had.name })) };
+    window.addEventListener("message", hear);
+    if (made[now.name]) made[now.name]().then(m => load(() => m.default), error => tell({ failed: why(error) })); else tell({ failed: "There is no example for it." });
+    return () => window.removeEventListener("message", hear);
+  }, []);
+  React.useEffect(() => {
+    if (!Example) return;
+    const size = () => { const box = at.current.getBoundingClientRect(); tell({ drawn: { width: Math.ceil(box.width), height: Math.ceil(box.height), empty: !document.querySelector("[data-declar-live] *") } }) };
+    const watch = new ResizeObserver(size); watch.observe(at.current); size();
+    return () => watch.disconnect();
+  }, [Example]);
+  const inside = React.createElement("div", { ref: at, "data-declar-live": "", style: { padding: 24, boxSizing: "border-box" } }, Example && React.createElement(Edge, null, React.createElement(Example, now.props || {})));
+  return options.wrap ? React.createElement("div", { className: options.wrap, style: { minHeight: 0, height: "auto" } }, inside) : inside;
+}
+`
+
+type Set = { files: Map<string, string>; /** The page's address in the app */ page: string; base: string; /** Where Next puts what it makes */ dist: string }
+/** The files that make the copy open on a component: written in the copy only */
+export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<string, Example>): Set {
+  const files = new Map<string, string>(), folder = folderIn(repo, root), typed = existsSync(join(repo.path, root, 'tsconfig.json')), end = typed ? '.tsx' : '.jsx'
+  const slug = (id: string, i: number) => 'e' + i + '-' + id.replace(/[^\w-]+/g, '-')
+  const imports = Object.keys(examples).map((id, i) => JSON.stringify(id) + ': () => import("./' + slug(id, i) + '")').join(', ')
+  Object.entries(examples).forEach(([id, e], i) => files.set(folder + '/' + slug(id, i) + end, e.code))
+  const sheets = repoFiles(repo, ['*.css', '*.scss', '*.less'], 1_000_000).map(f => textAt(repo, f) ?? ''), wrap = wrapperOf(sheets)
+  const put = (options: object) => files.set(folder + '/stage' + end, (typed ? '// @ts-nocheck\n' : '') + stage(imports, { ...options, ...(wrap ? { wrap } : {}) }))
+  const from = (file: string, to: string) => { const path = posix.relative(posix.dirname(file), to); return path.startsWith('.') ? path : './' + path }
+  const own = (file: string) => posix.join(root || '.', file), there = (names: string[]) => names.map(own).find(f => existsSync(join(repo.path, f)))
+  const config = there(['ts', 'mts', 'js', 'mjs', 'cjs'].map(e => (kind.name === 'next' ? 'next' : 'vite') + '.config.' + e)), settings = config ? textAt(repo, config)! : ''
+  const base = (kind.name === 'react-scripts' ? '' : new RegExp('(?:^|[{,])\\s*' + (kind.name === 'next' ? 'basePath' : 'base') + ':\\s*([\'"])(/[^\'"]*)\\1', 'm').exec(settings)?.[2] ?? '').replace(/\/+$/, '')
+  if (kind.name === 'next') {
+    const app = ['src/app', 'app'].find(f => existsSync(join(repo.path, root, f)))
+    if (!app) throw new NotLive('your app keeps its pages in the pages folder, which I can’t show live yet')
+    // The layout that draws <html>: at the top, or in a group of its own, (site)/layout
+    const layout = repoFiles(repo, ['*.tsx', '*.jsx', '*.js'], 1_000_000).filter(f => f.startsWith(own(app) + '/') && /^(\([^)]*\)\/)*layout\.\w+$/.test(f.slice(own(app).length + 1))).sort((a, b) => a.length - b.length).find(f => /<html\b/.test(textAt(repo, f) ?? ''))
+    if (!layout) throw new NotLive('I couldn’t find the layout your app’s pages share')
+    const bare = bareLayout(textAt(repo, layout)!)
+    if (bare) files.set(layout, bare)
+    put(bare ? {} : { hide: true })
+    const page = posix.dirname(layout) + '/declar-live/page' + end
+    // Loaded in the browser alone: Next never runs an example on its server
+    files.set(page, `"use client";\n${typed ? '// @ts-nocheck\n' : ''}import dynamic from "next/dynamic";\nconst Stage = dynamic(() => import(${JSON.stringify(from(page, folder + '/stage'))}), { ssr: false });\nexport default function Page() { return <Stage /> }\n`)
+    // From 16 on a page in development waits for its server over a socket before it starts, and the frame has none
+    if (kind.major >= 16) {
+      const at = config ?? own('next.config.mjs'), kept = at.replace(/\.config\.(\w+)$/, '.config.declar.$1'), old = /\bmodule\.exports\b/.test(settings), name = './' + posix.basename(kept).replace(/\.m?ts$/, '')
+      files.set(kept, settings || 'export default {}\n')
+      const set = 'const set = own => ({ ...own, experimental: { ...(own && own.experimental), reactDebugChannel: false } });\n', give = 'async (...given) => set(await (typeof own === "function" ? own(...given) : own));\n'
+      files.set(at, (at.endsWith('ts') ? '// @ts-nocheck\n' : '') + (old ? 'const own = require(' + JSON.stringify(name) + ');\n' + set + 'module.exports = ' + give : 'import own from ' + JSON.stringify(name) + ';\n' + set + 'export default ' + give))
+    }
+    return { files, page: base + '/declar-live', base, dist: /\bdistDir:\s*(['"])([\w./-]+)\1/.exec(settings)?.[2] ?? '.next' }
+  }
+  const html = kind.name === 'vite' ? textAt(repo, own('index.html')) : ''
+  if (html === undefined) throw new NotLive('I couldn’t find the page your app starts from')
+  const src = kind.name === 'vite' ? [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/g)].map(m => m[1]).filter(s => !/^(https?:)?\/\//.test(s)).at(-1) : undefined
+  const entry = src ? there([src.replace(/^\.?\//, ''), 'src/' + src.replace(/^\.?\//, '')]) : there(['src/index.tsx', 'src/index.jsx', 'src/index.ts', 'src/index.js'])
+  if (!entry) throw new NotLive('I couldn’t find the file your app starts from')
+  put({})
+  const styles = sheetsFrom(repo, entry).map(s => 'import ' + JSON.stringify(s.startsWith('package:') ? s.slice(8) : from(entry, s)) + ';\n').join('')
+  const el = 'document.getElementById("root") || document.body.appendChild(document.createElement("div"))'
+  files.set(entry, `${typed ? '// @ts-nocheck\n' : ''}${styles}import * as React from "react";\n` + (kind.react >= 18 ? 'import { createRoot } from "react-dom/client";\n' : 'import ReactDOM from "react-dom";\n')
+    + `import Stage from ${JSON.stringify(from(entry, folder + '/stage'))};\nconst el = ${el};\n` + (kind.react >= 18 ? 'createRoot(el).render(React.createElement(Stage));\n' : 'ReactDOM.render(React.createElement(Stage), el);\n'))
+  // The app's own dev proxy to its server is app code that would see each address
+  for (const proxy of ['src/setupProxy.js', 'src/setupProxy.ts'].filter(f => there([f]))) files.set(own(proxy), 'module.exports = () => undefined\n')
+  return { files, page: base + '/', base, dist: '' }
+}
+
+// ---------- The door
+/** Runs first in the frame. A closed frame has no storage, cookies or connections: a component that asks for them gets empty ones, so
+ *  it still draws. WebRTC would get past the page's rules, so it isn't there. A link goes nowhere */
+const guard = `(()=>{const make=()=>{const m=new Map();return{getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem:(k,v)=>{m.set(String(k),String(v))},removeItem:k=>{m.delete(String(k))},clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}};
+for(const n of['localStorage','sessionStorage'])Object.defineProperty(window,n,{value:make()});
+Object.defineProperty(document,'cookie',{get:()=>'',set(){}});
+for(const n of['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','WebTransport'])Object.defineProperty(window,n,{value:undefined});
+window.WebSocket=class extends EventTarget{static CONNECTING=0;static OPEN=1;static CLOSING=2;static CLOSED=3;readyState=0;bufferedAmount=0;binaryType='blob';constructor(url){super();this.url=String(url);setTimeout(()=>{this.readyState=1;const e=new Event('open');this.onopen?.(e);this.dispatchEvent(e)},0)}send(){}close(){this.readyState=3}};
+const make2=document.createElement;document.createElement=function(name,...rest){const el=make2.call(this,name,...rest);if(String(name).toLowerCase()==='link')el.crossOrigin='anonymous';return el};
+addEventListener('click',e=>{if(e.target?.closest?.('a[href]'))e.preventDefault()},true);
+addEventListener('submit',e=>e.preventDefault())})()`
+const rules = (own: string, parent: string) => `default-src 'none'; script-src ${own} 'unsafe-inline' 'unsafe-eval'; style-src ${own} 'unsafe-inline'; font-src ${own} data:; img-src ${own} data: blob:; media-src ${own} data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors ${parent}; sandbox allow-scripts`
+const parts = new Set(['script', 'style', 'font', 'image', 'video', 'audio'])
+const types: Record<string, string> = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', ico: 'image/x-icon', json: 'application/json', mp4: 'video/mp4', webm: 'video/webm' }
+/** What Vite itself adds to a file's address, and nothing a component could write a message in */
+const viteWords = /^(import|url|raw|inline|react|component|used|direct|v=[\da-f]{1,16}|t=\d{1,16})=?$/
+/** What an address stands for: a file of the copy the door reads itself, or one the dev server has to make first. Undefined for all
+ *  else. The app's own code never sees an address a component wrote: a name that ends like a file (/api/logout.svg) isn't one */
+export function servedBy(kind: Kind['name'], dir: string, cwd: string, base: string, dist: string) {
+  const real = realpathSync(dir)
+  /** A file inside the copy, never one a link leads to outside it, nor one that holds settings */
+  const within = (path: string) => { try { const at = realpathSync(path); return at.startsWith(real + sep) && statSync(at).isFile() && !/^\.env/.test(basename(at)) ? at : undefined } catch { return undefined } }
+  return (address: URL): { read: string } | { make: string } | undefined => {
+    let path: string
+    try { path = decodeURIComponent(address.pathname) } catch { return undefined }
+    if (path.includes('\0') || path.split('/').includes('..')) return undefined
+    if (base && path.startsWith(base + '/')) path = path.slice(base.length)
+    const open = within(join(cwd, 'public', path))
+    if (open) return { read: open }
+    if (kind === 'next') {
+      if (path === '/_next/image') { const url = address.searchParams.get('url') ?? ''; return url.startsWith('/') && !url.startsWith('/_next/image') ? servedBy(kind, dir, cwd, base, dist)(new URL(url, address.origin)) : undefined }
+      if (!path.startsWith('/_next/static/')) return undefined
+      const at = [join(cwd, dist, 'dev'), join(cwd, dist)].map(d => within(join(d, path.slice(6)))).find(Boolean)
+      return at ? { read: at } : undefined
+    }
+    if (kind === 'react-scripts') return /^\/static\/(js|css|media)\/[\w.~-]+$/.test(path) ? { make: address.pathname } : undefined
+    const words = address.search.slice(1).split('&').filter(Boolean)
+    if (words.some(w => !viteWords.test(w))) return undefined
+    const file = path.startsWith('/@fs/') ? within(path.slice(4)) : within(join(cwd, path))
+    return file || /^\/@(vite\/(client|env)|react-refresh)$/.test(path) || /^\/@id\/(__x00__)?[\w@./:-]{1,120}$/.test(path) ? { make: address.pathname + address.search } : undefined
+  }
+}
+export type Door = { port: number; to?: { port: number; page: string; serves: ReturnType<typeof servedBy> }; /** What it turned away, the latest last */ refused: string[]; /** Called before the page is served: the copy is brought up to date */ before?: () => Promise<void>; seen: number; close: () => void }
+/** One door for as long as Declar runs, so Declar's own page can name it as the only address it may frame. `parent` is that page's */
+export function openDoor(parent: () => string): Promise<Door> {
+  return new Promise((done, fail) => {
+    const door: Door = { port: 0, refused: [], seen: 0, close: () => { server.close(); server.closeAllConnections() } }
+    const answer = async (req: IncomingMessage, res: ServerResponse) => {
+      const own = 'http://127.0.0.1:' + door.port, url = new URL(req.url || '/', own), kind = String(req.headers['sec-fetch-dest'] ?? ''), to = door.to
+      const page = kind === 'iframe' && url.pathname === to?.page
+      const what = to && !page && parts.has(kind) ? to.serves(url) : undefined
+      if (!to || req.headers.host !== '127.0.0.1:' + door.port || req.method !== 'GET' || !page && !what) {
+        door.refused = [...door.refused.slice(-99), req.method + ' ' + kind + ' ' + url.pathname]
+        return res.writeHead(403).end()
+      }
+      door.seen = Date.now()
+      if (page) await door.before?.()
+      // Only for a page with no address of its own, which is what the closed frame is
+      const always = { 'access-control-allow-origin': 'null', 'x-content-type-options': 'nosniff' }
+      if (what && 'read' in what) { res.writeHead(200, { ...always, 'content-type': types[extname(what.read).slice(1).toLowerCase()] ?? 'application/octet-stream', 'cache-control': 'no-cache' }); return createReadStream(what.read).on('error', () => res.destroy()).pipe(res) }
+      const ask = request({ host: '127.0.0.1', port: to.port, path: what ? what.make : to.page, headers: { host: '127.0.0.1:' + to.port, accept: page ? 'text/html' : req.headers.accept ?? '*/*', 'accept-encoding': 'identity' } }, from => {
+        const head: Record<string, string> = { ...always, 'content-type': from.headers['content-type'] ?? 'text/plain', 'cache-control': page ? 'no-store' : from.headers['cache-control'] ?? 'no-cache', ...(from.headers.etag ? { etag: from.headers.etag } : {}) }
+        if (!page) { res.writeHead(from.statusCode ?? 502, head); return from.pipe(res) }
+        let text = ''
+        from.setEncoding('utf8'); from.on('data', data => { text += data })
+        from.on('end', () => {
+          res.writeHead(from.statusCode ?? 502, { ...head, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': rules(own, parent()), 'referrer-policy': 'no-referrer' })
+          const start = '<script>' + guard + '</script><style>nextjs-portal,vite-error-overlay{display:none!important}</style>'
+          res.end((/<head[^>]*>/.test(text) ? text.replace(/<head[^>]*>/, m => m + start) : start + text).replace(/<link\b(?=[^>]*rel="stylesheet")(?![^>]*crossorigin)/gi, '<link crossorigin="anonymous"'))
+        })
+      })
+      ask.on('error', () => res.headersSent ? res.destroy() : res.writeHead(502).end()); ask.end()
+    }
+    const server = createServer((req, res) => void answer(req, res).catch(() => res.destroy()))
+    server.on('upgrade', (req, socket) => { door.refused = [...door.refused.slice(-99), 'socket ' + req.url]; socket.destroy() })
+    server.once('error', fail)
+    server.listen(0, '127.0.0.1', () => { door.port = (server.address() as { port: number }).port; done(door) })
+  })
+}
+/** Where a component is live: the frame's address. Its sandbox is allow-scripts and nothing more */
+export const frameAt = (door: Door, ask: { name: string; props?: Record<string, unknown>; dark?: boolean }) => 'http://127.0.0.1:' + door.port + (door.to?.page ?? '/') + '#' + encodeURIComponent(JSON.stringify(ask))
+
+// ---------- The copy
+export type Copy = { url: string; kind: Kind['name']; /** Only a Mac shuts the copy itself in */ shut: boolean; output: () => string; stop: () => void }
+/** Runs a copy of the app that opens on its components. It has none of the app's secrets and nothing of the person's account; on a
+ *  Mac it is also shut in (server/box.ts). Only what the app's kind is started with runs, never a script of the app's own */
+export async function runCopy(repo: Repo, root: string, examples: () => Record<string, Example>, door: Door, signal: AbortSignal): Promise<Copy> {
+  const kind = kindOf(repo, root), id = 'parts-' + process.pid + '-' + randomUUID(), dir = join(dataPath, 'runtime', id), home = dir + '-home', walls = dir + '-box'
+  let child: ChildProcess | undefined, fonts: Awaited<ReturnType<typeof fontDoor>> | undefined, output = '', over = false
+  const stop = () => {
+    if (over) return
+    over = true
+    if (door.to?.port === port) { door.to = undefined; door.before = undefined }
+    if (child) stopTree(child)
+    fonts?.close()
+    for (const at of [dir, home, walls]) try { rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch { /* taken away the next time a copy is made */ }
+  }
+  const port = await freePort()
+  try {
+    const set = setFor(repo, root, kind, examples())
+    clearLeft(join(dataPath, 'runtime'))
+    const tmp = join(home, 'tmp')
+    for (const at of [dir, tmp]) mkdirSync(at, { recursive: true })
+    mkdirSync(walls, { recursive: true, mode: 0o700 })
+    await copyApp(repo, dir)
+    if (signal.aborted) throw new Error('Stopped')
+    let put = new Map<string, string>()
+    const place = (files: Map<string, string>) => { for (const [file, text] of files) if (put.get(file) !== text) placeIn(dir, file, text); for (const file of put.keys()) if (!files.has(file)) placeIn(dir, file, textAt(repo, file)); put = files }
+    place(set.files)
+    const cwd = join(dir, root), bin = (path: string) => [join(cwd, 'node_modules', path), join(dir, 'node_modules', path)].find(existsSync)
+    const line = devScript({ ...repo, path: join(repo.path, root) })?.line ?? ''
+    const start = kind.name === 'next' ? [bin('next/dist/bin/next'), 'dev', ...(/--(webpack|turbopack|turbo)\b/.exec(line)?.slice(0, 1) ?? []), '--port', String(port), '--hostname', '127.0.0.1']
+      : kind.name === 'vite' ? [bin('vite/bin/vite.js'), ...(line.match(/--(?:config|mode)[ =][\w./-]+/g) ?? []).flatMap(a => a.split(/[ =]/)), '--port', String(port), '--strictPort', '--host', '127.0.0.1']
+        : [bin('react-scripts/bin/react-scripts.js'), 'start']
+    if (!start[0]) throw new NotLive('your app’s packages aren’t installed yet')
+    fonts = await fontDoor()
+    const env = { ...bareEnv(home), ...fonts.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, PORT: String(port), HOST: '127.0.0.1', BROWSER: 'none', FORCE_COLOR: '0' }
+    let run = { file: process.execPath, args: start as string[] }
+    if (canBox()) run = (await box(join(walls, 'live.sb'), [realpathSync(dir), realpathSync(home)], [realpathSync(repo.path)], [fonts.port, port], kind.name === 'next')).wrap(run)
+    child = spawn(run.file, run.args, { cwd, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
+    endsWithDeclar(child)
+    const hear = (data: Buffer) => { output = (output + data).slice(-12_000) }
+    child.stdout!.on('data', hear); child.stderr!.on('data', hear)
+    let ended = false
+    child.once('exit', () => { ended = true }); child.once('error', error => { ended = true; output += error.message })
+    const page = () => new Promise<number>(done => { const ask = request({ host: '127.0.0.1', port, path: set.page, headers: { accept: 'text/html' }, timeout: 60_000 }, res => { res.resume(); done(res.statusCode ?? 0) }); ask.on('error', () => done(0)); ask.on('timeout', () => { ask.destroy(); done(0) }); ask.end() })
+    const until = Date.now() + 90_000
+    for (let status = 0; status !== 200;) {
+      if (signal.aborted) throw new Error('Stopped')
+      if (ended || Date.now() > until || status >= 300) throw Object.assign(new NotLive(status >= 300 && status < 400 ? 'your app sends every page somewhere else first, like a sign-in' : 'the copy of your app didn’t start'), { detail: reason(output) ?? output.slice(-1500), status })
+      status = await page()
+      if (!status) await new Promise(done => setTimeout(done, 200))
+    }
+    // The person goes on working: what changed in the project since is brought over before a component is shown
+    const stamps = () => new Map(repoFiles(repo, ['*'], 1_000_000).map(f => [f, stamp(join(repo.path, f))]))
+    let had = stamps()
+    door.before = async () => {
+      if (over) return
+      const now = stamps()
+      const changed = [...now].filter(([f, at]) => had.get(f) !== at).map(([f]) => f), gone = [...had.keys()].filter(f => !now.has(f))
+      had = now
+      const next = setFor(repo, root, kind, examples())
+      for (const f of changed) if (!next.files.has(f)) { const text = textAt(repo, f); if (text !== undefined && /\.(m?[jt]sx?|css|s[ac]ss|less|json|html|svg)$/.test(f)) placeIn(dir, f, text) }
+      for (const f of gone) placeIn(dir, f, undefined)
+      place(next.files)
+    }
+    door.to = { port, page: set.page, serves: servedBy(kind.name, dir, cwd, set.base, set.dist) }
+    return { url: 'http://127.0.0.1:' + port, kind: kind.name, shut: canBox(), output: () => output, stop }
+  } catch (error) { stop(); throw error }
+}

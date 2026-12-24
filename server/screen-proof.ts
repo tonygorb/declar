@@ -34,7 +34,7 @@ export function placeIn(dir: string, file: string, text: string | undefined) {
 const caches = /(^|\/)(\.cache|\.vite|\.vite-temp|\.next|\.turbo)$/
 
 /** The app as Git would take it, uncommitted edits included, with its installed packages; no secrets, no history, no remote */
-async function copyApp(repo: Repo, dir: string) {
+export async function copyApp(repo: Repo, dir: string) {
   const files = gitSync(repo.path, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean)
   for (const file of new Set(files)) {
     if (secret.test(file) && !example.test(file)) continue
@@ -55,7 +55,7 @@ async function copyApp(repo: Repo, dir: string) {
 }
 
 /** What a program in the copy sees of this computer: how to run, and an empty home. No key, no token, no sign-in */
-function bareEnv(home: string): Record<string, string> {
+export function bareEnv(home: string): Record<string, string> {
   const keep = /^(PATH|LANG|LC_\w+|TERM|TMPDIR|TEMP|TMP|SHELL|SystemRoot|SYSTEMROOT|ComSpec|COMSPEC|PATHEXT|windir|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE)$/
   // startApp adds these to its own; a key set to undefined isn't passed on
   const out = Object.fromEntries(Object.keys(process.env).map(key => [key, keep.test(key) ? process.env[key] : undefined])) as Record<string, string>
