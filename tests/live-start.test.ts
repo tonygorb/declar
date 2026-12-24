@@ -2,7 +2,7 @@
 // comes out. Start itself isn't installed here: the test's own stand-in has its parts by the same names, and does what they do
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -56,9 +56,13 @@ test('a TanStack Start app opens on a component, and its server code neither run
     const page = await ask(door.origin, '/', 'iframe')
     assert.equal(page.status, 200); assert.match(page.text, /<html lang="en" class="dark">/); assert.match(page.text, /<body class="calm">/); assert.doesNotMatch(page.text, /PLANTED/)
     assert.equal((await ask(door.origin, '/src/components/Save.jsx')).status, 200)
+    // Everything the component brings in is still given
+    assert.equal(await copy.unloaded!('save'), undefined)
     const fn = await ask(door.origin, '/src/lib/functions.js')
     assert.match(fn.text, /asks the server/); assert.doesNotMatch(inside(fn.text), /in a server function/)
-    for (const path of ['/src/lib/functions.js?raw', '/src/lib/functions.js?import&url', '/src/lib/functions.js?tss-serverfn-split', '/src/lib/FUNCTIONS.JS', '/src/lib/keys.server.js', '/src/lib/KEYS.SERVER.JS', '/src/lib/keys.server', '/src/server/data.js', '/src/SERVER/data.js', '/_serverFn/save']) {
+    const dir = join(realpathSync(join(root, 'data')), 'runtime'), at = '/@fs' + join(dir, readdirSync(dir).find(n => /^parts-.*[\da-f]{12}$/.test(n))!)
+    assert.equal((await ask(door.origin, at + '/src/components/Save.jsx')).status, 200)
+    for (const path of [...['functions.js/', 'functions.js/?raw', 'functions.js?raw', 'keys.server.js', 'keys.server.js/', 'keys.server.js//', '/keys.server.js'].flatMap(f => ['/src/lib/' + f, at + '/src/lib/' + f]), at + '/src/server/data.js/', at + '/src//server/data.js', '/src/lib/keys.server.js%2F', '/src/lib/functions.js?raw', '/src/lib/functions.js?import&url', '/src/lib/functions.js?tss-serverfn-split', '/src/lib/FUNCTIONS.JS', '/src/lib/keys.server.js', '/src/lib/KEYS.SERVER.JS', '/src/lib/keys.server', '/src/server/data.js', '/src/SERVER/data.js', '/_serverFn/save']) {
       const got = await ask(door.origin, path)
       assert.notEqual(got.status, 200, path); assert.doesNotMatch(inside(got.text), /PLANTED/, path)
     }

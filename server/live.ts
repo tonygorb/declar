@@ -450,6 +450,8 @@ const parts = new Set(['script', 'style', 'font', 'image', 'video', 'audio'])
 const types: Record<string, string> = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', ico: 'image/x-icon', json: 'application/json', mp4: 'video/mp4', webm: 'video/webm' }
 /** What Vite itself adds to a file's address, and nothing a component could write a message in */
 const viteWords = /^(import|url|raw|inline|react|component|used|direct|v=[\da-f]{1,16}|t=\d{1,16})=?$/
+/** Server code of a TanStack Start app by its place, and any script asked for as it was written */
+const closedOff = (path: string, words: string[]) => /(^|\/)[^/]*\.server(\.\w+)*$|^(?!.*\/node_modules\/).*\/server\//i.test(path) || /\.[cm]?[jt]sx?$/i.test(path) && words.some(w => /^(raw|url|inline)/.test(w))
 /** What an address stands for: a file of the copy the door reads itself, or one the dev server has to make first. Undefined for all
  *  else. The app's own code never sees an address a component wrote: a name that ends like a file (/api/logout.svg) isn't one */
 export function servedBy(kind: Kind['name'], dir: string, cwd: string, base: string, dist: string, /** Its code holds server code beside the rest: only what the dev server has taken that out of is given */ start = false) {
@@ -472,10 +474,12 @@ export function servedBy(kind: Kind['name'], dir: string, cwd: string, base: str
     if (kind === 'react-scripts') return /^\/static\/(js|css|media)\/[\w.~-]+$/.test(path) ? { make: address.pathname } : undefined
     const words = address.search.slice(1).split('&').filter(Boolean)
     if (words.some(w => !viteWords.test(w))) return undefined
-    if (start && (/(^|\/)[^/]*\.server(\.\w+)*$|^(?!.*\/node_modules\/).*\/server\//i.test(path) || /\.[cm]?[jt]sx?$/i.test(path) && words.some(w => /^(raw|url|inline)/.test(w)))) return undefined
+    if (start && closedOff(path, words)) return undefined
     const file = path.startsWith('/@fs/') ? within(path.slice(4)) : within(join(cwd, path))
-    // On a disk where Page.TS is page.ts, the dev server would hand out the first one as it was written
-    if (start && file && realpathSync.native(file) !== file) return undefined
+    // Judged by the file it leads to as well, and only by that file's own address: page.ts/ and, on many disks, Page.TS open page.ts too,
+    // and the dev server would hand those out as they were written
+    const flat = (at: string) => at.split(sep).join('/')
+    if (start && file && !flat(file).includes('/node_modules/') && (realpathSync.native(file) !== file || closedOff(flat(file.slice(real.length)), words) || path !== (path.startsWith('/@fs/') ? '/@fs/' + flat(file).replace(/^\//, '') : '/' + posix.relative(flat(realpathSync(cwd)), flat(file))))) return undefined
     // Start puts an empty stand-in where the app's page would have brought in a server-only file
     if (start && /^\/@id\/__x00__tanstack-start-import-protection:[\w:=-]+$/.test(path) && !words.length) return { make: address.pathname }
     return file || /^\/@(vite\/(client|env)|react-refresh)$/.test(path) || /^\/@id\/(__x00__)?@?\w[\w.-]{0,60}([/:]@?\w[\w.-]{0,60}){0,8}$/.test(path) && !words.some(w => /^(raw|url|inline)/.test(w)) ? { make: address.pathname + address.search } : undefined
