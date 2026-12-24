@@ -138,3 +138,48 @@ test('the import card offers the components with the screens only where a closed
   const { repo } = made({ 'src/a.tsx': 'export const a = 1' }, {})
   assert.equal(asksLive(repo), undefined)
 })
+
+test('the code to copy never uses a name it doesn’t make or bring in, whatever way the example reaches a part’s props', () => {
+  const menu = 'export function Menu(props) { return <ul {...props} /> }\nexport function MenuItem({ inset = false, ...props }: { inset?: boolean }) { return <li data-inset={inset} {...props} /> }\n'
+  const said = (code: string) => {
+    const { repo, system } = made({ 'src/components/menu.tsx': menu }, { menu: ['Menu', 'src/components/menu.tsx'] })
+    keepExamples(repo, () => ({ made: { menu: { code: 'import { useState } from "react";\nimport { Menu, MenuItem } from "../components/menu";\n' + code, of: 'x', takes: true } }, not: {} }))
+    const doc = liveDoc(repo, system, 'menu')!
+    return { doc, text: doc.usage.map(p => typeof p === 'string' ? p : 'attrs' in p ? '[' + p.attrs + ']' : 'WORDS').join('') }
+  }
+  const item = '<Menu {...props}><MenuItem {...part("MenuItem")}>One</MenuItem></Menu>'
+  for (const helper of ['const part = (name) => props.parts?.[name];', 'const part = name => (props.parts ?? {})[name] ?? {};', 'function part(name: string) { return props.parts?.[name] }', 'const part = (name: string) => (props as any).parts?.[name];']) {
+    // It keeps something, so the whole example is given; and one that doesn't
+    for (const kept of ['', 'const [open] = useState(true);']) {
+      const { doc, text } = said('export default function Example(props) {\n  ' + helper + '\n  ' + kept + '\n  return ' + (kept ? item.replace('One', '{open ? "One" : "Two"}') : item) + '\n}')
+      assert.doesNotMatch(text, /\bprops\b|\bpart\b/, helper + text)
+      assert.match(text, /<MenuItem\[MenuItem\]>/, helper + text)
+      assert.ok(doc.controls.some(c => c.part === 'MenuItem' && c.prop === 'inset'), helper)
+    }
+  }
+  // On one line, and ways that can't be read: the component itself, brought in and used once
+  assert.match(said('export default function Example(props) { const part = name => props.parts?.[name]; return ' + item + ' }').text, /<MenuItem\[MenuItem\]>One/)
+  for (const odd of ['const part = (name) => ({ ...props.parts?.[name] }); const more = part("Menu");', 'const all = props.parts, part = name => all?.[name];'])
+    for (const kept of ['', 'const [open] = useState(true);'])
+      assert.equal(said('export default function Example(props) { ' + odd + kept + ' return ' + (kept ? item.replace('One', '{open ? "One" : "Two"}') : item) + ' }').text, 'import { Menu } from "/src/components/menu"\n\n<Menu[] />', odd)
+  assert.match(said('export default function Example(props) { const part = name => { const all = props.parts; return all?.[name] }; return ' + item + ' }').text, /<Menu\[\]><MenuItem>One<\/MenuItem><\/Menu>$/)
+  // Given to the last of a list only: the list is whole, without it
+  const list = said('const rows = ["One", "Two"];\nexport default function Example(props: any) {\n  const [open] = useState(true);\n  const last = (i: number, name: string) =>\n    i === rows.length - 1 ? props.parts?.[name] : undefined;\n  return <Menu {...props}>{rows.map((row, i) => <MenuItem key={row} {...last(i, "MenuItem")}>{open && row}</MenuItem>)}</Menu>\n}').text
+  assert.match(list, /<MenuItem key=\{row\}>\{open && row\}<\/MenuItem>/)
+  assert.doesNotMatch(list, /\bprops\b|\blast\b/)
+  // What the browser gives isn't missing, and neither is a name of its own
+  assert.match(said('const size = 2;\nexport default function Example(props) { const [n] = useState(() => window.innerWidth); const rows = [1].map((x) => x * size); return <Menu {...props}>{rows.map(r => <MenuItem key={r}>{n}</MenuItem>)}</Menu> }').text, /window\.innerWidth/)
+})
+
+test('what a component’s page says is kept until something it reads changes', () => {
+  const { repo, system } = made({ 'src/components/button.tsx': button, 'src/a.tsx': 'import { Button } from "@/components/button"\nexport const A = () => <Button />' }, { button: ['Button', 'src/components/button.tsx'] })
+  keepExamples(repo, () => ({ made: { button: { code: example('<Button {...props}>Save</Button>'), of: 'x', takes: true } }, not: {} }))
+  const first = liveDoc(repo, system, 'button')!
+  assert.equal(liveDoc(repo, system, 'button'), first)
+  writeFileSync(join(repo.path, 'src/b.tsx'), 'import { Button } from "@/components/button"\nexport const B = () => <><Button /><Button /></>')
+  assert.deepEqual(liveDoc(repo, system, 'button')!.uses.map(u => u.count), [2, 1])
+  writeFileSync(join(repo.path, 'src/components/button.tsx'), button.replace('ghost: "b"', 'ghost: "b", loud: "c"'))
+  assert.ok(liveDoc(repo, system, 'button')!.controls[0].words!.includes('loud'))
+  keepExamples(repo, () => ({ made: { button: { code: example('<Button {...props}>Send</Button>'), of: 'x', takes: true } }, not: {} }))
+  assert.match(liveDoc(repo, system, 'button')!.usage.filter(p => typeof p === 'string').join(''), /Send/)
+})

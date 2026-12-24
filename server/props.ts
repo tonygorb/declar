@@ -37,9 +37,9 @@ function wordsOf(prop: Raw): string[] | undefined {
 }
 
 /** The component's own docs from a file's text: the definition named `name`, else the file's only one */
-export function docOf(text: string, filename: string, name: string): ComponentDoc | undefined {
-  let found: Documentation[]
-  try { found = parse(text, { filename, resolver: new builtinResolvers.FindAllDefinitionsResolver(), handlers: [...defaultHandlers, variantsArray], babelOptions: { babelrc: false, configFile: false } }) } catch { return undefined }
+export function docOf(text: string, filename: string, name: string, /** What was read from this same text a moment ago: a file of many parts is read once */ once?: Map<string, Documentation[]>): ComponentDoc | undefined {
+  let found = once?.get(text)
+  if (!found) try { found = parse(text, { filename, resolver: new builtinResolvers.FindAllDefinitionsResolver(), handlers: [...defaultHandlers, variantsArray], babelOptions: { babelrc: false, configFile: false } }); once?.set(text, found) } catch { once?.set(text, []); return undefined }
   const doc = (found.find(d => (d as { displayName?: string }).displayName === name) ?? (found.length === 1 ? found[0] : undefined)) as (Documentation & { props?: Record<string, Raw>; variants?: string[] }) | undefined
   if (!doc) return undefined
   const entries = Object.entries(doc.props ?? {})

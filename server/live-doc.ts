@@ -1,6 +1,6 @@
 // What a component's own page needs beside the running component: the choices its code lists, the code to copy that follows them, its
 // source, and the files that use it. Everything here is read from the app's code and from the example its frame draws.
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import { parse } from '@babel/parser'
 import type { Repo } from '../shared/workspace.ts'
@@ -44,6 +44,80 @@ const spreadOf = (a: Node) => {
   if (/^(Optional)?MemberExpression$/.test(arg.type) && !arg.computed && /^(Optional)?MemberExpression$/.test(arg.object.type) && arg.object.object.name === 'props' && arg.object.property.name === 'parts') return arg.property.name as string
   return undefined
 }
+const gapBefore = (code: string, at: number) => at - /\s*$/.exec(code.slice(0, at))![0].length
+/** An example may reach a part's props through a helper of its own, part('MenuItem'): read as if each place said props.parts?.MenuItem.
+ *  A helper used in any other way stays */
+function withoutHelper(code: string) {
+  const bare = (n?: Node | null): Node | undefined => !n ? undefined : /^TS(As|Satisfies|NonNull)Expression$/.test(n.type) ? bare(n.expression) : n.type === 'LogicalExpression' && bare(n.right)?.type === 'ObjectExpression' && !bare(n.right)!.properties.length ? bare(n.left) : n
+  const member = (n: Node | undefined): n is Node => !!n && /^(Optional)?MemberExpression$/.test(n.type)
+  const helps = (f?: Node | null) => {
+    if (!f || !/Function/.test(f.type) || f.params.length !== 1 || f.params[0].type !== 'Identifier') return false
+    const said = bare(f.body.type !== 'BlockStatement' ? f.body : f.body.body.length === 1 && f.body.body[0].type === 'ReturnStatement' ? f.body.body[0].argument : undefined), parts = member(said) && said.computed && said.property.name === f.params[0].name ? bare(said.object) : undefined
+    return member(parts) && !parts.computed && bare(parts.object)?.name === 'props' && parts.property.name === 'parts'
+  }
+  const tree = read(code), helpers = new Map<string, Node>()
+  walk(tree, n => { if (n.type === 'FunctionDeclaration' && n.id && helps(n)) helpers.set(n.id.name, n); if (n.type === 'VariableDeclaration' && n.declarations.length === 1 && n.declarations[0].id.type === 'Identifier' && helps(n.declarations[0].init)) helpers.set(n.declarations[0].id.name, n) })
+  for (const [name, own] of helpers) {
+    const edits = [{ start: gapBefore(code, own.start), end: own.end, text: '' }]; let other = false
+    walk(tree, n => {
+      if (n === own) return false
+      if (n.type === 'CallExpression' && n.callee.name === name && n.arguments.length === 1 && n.arguments[0].type === 'StringLiteral' && /^\w+$/.test(n.arguments[0].value)) { edits.push({ start: n.start, end: n.end, text: 'props.parts?.' + n.arguments[0].value }); return false }
+      if (n.type === 'Identifier' && n.name === name) other = true
+    })
+    if (other) continue
+    for (const e of edits.sort((a, b) => b.start - a.start)) code = code.slice(0, e.start) + e.text + code.slice(e.end)
+    return withoutHelper(code)
+  }
+  // One that gives a part's props only sometimes, to the last row of a list: they're nothing the code to copy can show, so those places go with it
+  const makers: [string, Node][] = []
+  walk(tree, n => {
+    const id = n.type === 'FunctionDeclaration' ? n.id : n.type === 'VariableDeclaration' && n.declarations.length === 1 ? n.declarations[0].id : undefined, made = n.type === 'FunctionDeclaration' ? n : n.declarations?.[0].init
+    if (id?.type === 'Identifier' && made && /Function/.test(made.type) && missingIn(made).has('props')) makers.push([id.name, n])
+  })
+  for (const [name, own] of makers) {
+    const places: Node[] = []; let other = false
+    walk(tree, n => {
+      if (n === own) return false
+      if (n.type === 'JSXSpreadAttribute' && n.argument.type === 'CallExpression' && n.argument.callee.name === name) { places.push(n); return false }
+      if ((n.type === 'Identifier' || n.type === 'JSXIdentifier') && n.name === name) other = true
+    })
+    if (other || !places.length) continue
+    for (const e of [own, ...places].sort((a, b) => b.start - a.start)) code = code.slice(0, gapBefore(code, e.start)) + code.slice(e.end)
+    return withoutHelper(code)
+  }
+  return code
+}
+/** The names a piece of code uses and doesn't make or bring in itself */
+function missingIn(tree: Node) {
+  const named = (n: Node, out: Set<string>) => walk(n, m => {
+    if (m.type === 'Identifier') out.add(m.name)
+    if (m.type === 'ObjectProperty') { named(m.value, out); return false }
+    if (m.type === 'AssignmentPattern') { named(m.left, out); return false }
+    if (m.type === 'TSTypeAnnotation') return false
+  })
+  const free = (node: Node): Set<string> => {
+    const used = new Set<string>(), made = new Set<string>()
+    if (/Function/.test(node.type)) { for (const p of node.params as Node[]) named(p, made); if (node.type === 'FunctionExpression' && node.id) made.add(node.id.name) }
+    const see = (n: Node): boolean | void => {
+      if (n !== node && (/Function(Declaration|Expression)$/.test(n.type) || n.type === 'ObjectMethod' || n.type === 'ClassMethod')) { if (n.type === 'FunctionDeclaration' && n.id) made.add(n.id.name); for (const name of free(n)) used.add(name); return false }
+      if (n.type === 'ImportDeclaration') { for (const s of n.specifiers as Node[]) made.add(s.local.name); return false }
+      if (/^(Class|TSTypeAlias|TSInterface|TSEnum)(Declaration|Expression)$/.test(n.type) && n.id) made.add(n.id.name)
+      if (n.type === 'TSTypeParameter') made.add(typeof n.name === 'string' ? n.name : n.name.name)
+      if (n.type === 'VariableDeclarator') named(n.id, made)
+      if (n.type === 'CatchClause' && n.param) named(n.param, made)
+      if (/MemberExpression$/.test(n.type) && !n.computed) { walk(n.object, see); return false }
+      if (/^(ObjectProperty|ClassProperty|TSPropertySignature|TSMethodSignature)$/.test(n.type) && !n.computed) { for (const k of ['value', 'typeAnnotation'] as const) if (n[k]) walk(n[k], see); return false }
+      if (n.type === 'TSQualifiedName') { walk(n.left, see); return false }
+      if (n.type === 'JSXAttribute') { if (n.value) walk(n.value, see); return false }
+      if (n.type === 'JSXMemberExpression') { walk(n.object, see); return false }
+      if (n.type === 'JSXIdentifier' && !/^[a-z]/.test(n.name) || n.type === 'Identifier') used.add(n.name)
+    }
+    walk(node, see)
+    for (const name of made) used.delete(name)
+    return used
+  }
+  return free(tree)
+}
 /** An example may take its props apart first ({ parts, ...rest }): read as if it hadn't, so one way of writing it is enough below */
 function wholeProps(code: string) {
   const tree = read(code), main = (tree.body as Node[]).find(n => n.type === 'ExportDefaultDeclaration')?.declaration as Node | undefined
@@ -54,7 +128,7 @@ function wholeProps(code: string) {
   if (param?.type === 'ObjectPattern') { apart(param, 'props'); edits.push({ start: param.start, end: param.end, text: 'props' }); skip.add(param) }
   else if (param?.type === 'Identifier' && param.name !== 'props') names.set(param.name, 'props')
   for (const n of (main.body.body ?? []) as Node[]) if (n.type === 'VariableDeclaration' && n.declarations.length === 1 && n.declarations[0].id.type === 'ObjectPattern' && n.declarations[0].init?.type === 'Identifier' && /^props$/.test(names.get(n.declarations[0].init.name) ?? n.declarations[0].init.name)) {
-    apart(n.declarations[0].id, 'props'); skip.add(n); edits.push({ start: code.lastIndexOf('\n', n.start), end: n.end, text: '' })
+    apart(n.declarations[0].id, 'props'); skip.add(n); edits.push({ start: gapBefore(code, n.start), end: n.end, text: '' })
   }
   if (!names.size) return code
   walk(tree, n => {
@@ -70,11 +144,11 @@ function wholeProps(code: string) {
 const plain = (node?: Node | null): Value | undefined => !node ? true : node.type === 'StringLiteral' || node.type === 'NumericLiteral' || node.type === 'BooleanLiteral' ? node.value : node.type === 'JSXExpressionContainer' ? plain(node.expression) : undefined
 
 /** What a part's own code lists: choices, yes or no, numbers with a value written in the code */
-function controlsOf(text: string, file: string, name: string): Omit<Control, 'label'>[] {
+function controlsOf(text: string, file: string, name: string, once: Parameters<typeof docOf>[3]): Omit<Control, 'label'>[] {
   const own = partNamed(text, name)
   // Another name for a package's own part: what its neighbors in the file take isn't its
   if (/^(export\s+)?const\s+\w+\s*=\s*[\w.]+;?\s*$/.test(own)) return []
-  const doc = docOf(text, file, name), out: Omit<Control, 'label'>[] = choicesOf(text, name).map(c => ({ prop: c.prop, kind: 'choice', words: c.words, ...(c.fallback ? { usual: c.fallback } : {}) }))
+  const doc = docOf(text, file, name, once), out: Omit<Control, 'label'>[] = choicesOf(text, name).map(c => ({ prop: c.prop, kind: 'choice', words: c.words, ...(c.fallback ? { usual: c.fallback } : {}) }))
   // Its looks, when they come from a file of styles, belong to the component only when it takes them
   for (const p of doc?.props ?? []) {
     if (out.some(c => c.prop === p.name) || /^(on[A-Z]|class|style$|ref$|key$|children$|asChild$|open$|defaultOpen$|modal$|id$|href$|src$)/.test(p.name)) continue
@@ -141,13 +215,25 @@ function handedOn(repo: Repo, file: string, text: string, part: string, files: s
 }
 const word = (text: string) => text.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase()
 
+const lately = new Map<string, { stamp: string; doc: LiveDoc | undefined }>()
+/** The same as last time until something it reads has changed: the app's code, its packages, the component, or its example */
 export function liveDoc(repo: Repo, system: System, id: string): LiveDoc | undefined {
+  const at = (file: string) => { try { const s = statSync(join(repo.path, file)); return file + ' ' + s.mtimeMs + ' ' + s.size } catch { return file } }
+  const stamp = JSON.stringify([system.components[id], keptExamples(repo).made[id], at('node_modules'), ...repoFiles(repo, ['*.tsx', '*.jsx', '*.ts', '*.js', '*.mjs', '*.vue', '*.css', '*.scss', '*.less', '*.json', '*lock*'], 1_000_000).map(at)])
+  const key = repo.id + ' ' + id, last = lately.get(key)
+  if (last?.stamp === stamp) return last.doc
+  const doc = readDoc(repo, system, id)
+  lately.delete(key); lately.set(key, { stamp, doc })
+  if (lately.size > 50) lately.delete(lately.keys().next().value!)
+  return doc
+}
+function readDoc(repo: Repo, system: System, id: string): LiveDoc | undefined {
   const item = system.components[id], file = item?.source.replace(/#.*$/, ''), text = item && writtenIn(repo, item)
   if (!item || !file || !text) return undefined
   const name = exportName(item)
   // Written only in a stylesheet: nothing to import, and its example is the code to copy
   if (!name) return { source: { file, text: text.trim() }, usage: item.example ? [item.example.trim()] : [], controls: [], uses: [], parts: 1 }
-  let given: string[] = []
+  let given: string[] = []; const once: Parameters<typeof docOf>[3] = new Map()
   try { given = exportsIn(read(text)) } catch { /* read without its parts */ }
   const parts = given.filter(n => n !== name && n.startsWith(name) && /^[A-Z]/.test(n))
   // A file that is about one component shows whole; one that holds a kit shows this component alone
@@ -169,7 +255,7 @@ export function liveDoc(repo: Repo, system: System, id: string): LiveDoc | undef
   const kept = keptExamples(repo).made[id]
   if (!kept) return out
   try {
-    const code = wholeProps(kept.code), tree = read(code)
+    const code = withoutHelper(wholeProps(kept.code)), tree = read(code)
     let top: Node | undefined
     walk(tree, n => { if (!top && n.type === 'JSXElement' && n.openingElement.name.name === name) { top = n; return false } })
     if (!top) return out
@@ -177,7 +263,7 @@ export function liveDoc(repo: Repo, system: System, id: string): LiveDoc | undef
     walk(top, n => { if (n.type === 'JSXOpeningElement') for (const a of n.attributes as Node[]) { const s = spreadOf(a); if (s !== undefined) spreads.set(s, n) } })
     for (const [part, opening] of spreads) {
       const short = part.slice(part.startsWith(name) ? name.length : 0), near = part === '' || short === 'Content'
-      const own = controlsOf(text, file, part || name); let handed: typeof own = []
+      const own = controlsOf(text, file, part || name, once); let handed: typeof own = []
       try { handed = handedOn(repo, file, text, part || name, files, own.map(c => c.prop)) } catch { /* its own choices are enough */ }
       for (const c of [...handed, ...own]) {
         const attr = (opening.attributes as Node[]).find(a => a.type === 'JSXAttribute' && a.name.name === c.prop), start = attr ? plain(attr.value) : undefined
@@ -212,7 +298,7 @@ export function liveDoc(repo: Repo, system: System, id: string): LiveDoc | undef
       if (/Function/.test(n.type) && !inTop(n)) { if (n.id && n.id.name !== 'Example') outer.add(n.id.name); for (const param of n.params as Node[]) names(param, outer) }
     })
     outer.delete('props')
-    const needed = new Set((docOf(text, file, name)?.props ?? []).filter(p => p.required).map(p => p.name)), handler = (a: Node) => a.type === 'JSXAttribute' && /^on[A-Z]/.test(String(a.name.name))
+    const needed = new Set((docOf(text, file, name, once)?.props ?? []).filter(p => p.required).map(p => p.name)), handler = (a: Node) => a.type === 'JSXAttribute' && /^on[A-Z]/.test(String(a.name.name))
     /** A handler only the example has a use for: what it does shows nowhere */
     const spare = (a: Node, opening: Node) => handler(a) && !(opening === top!.openingElement && needed.has(a.name.name))
     let whole = false
@@ -285,6 +371,15 @@ export function liveDoc(repo: Repo, system: System, id: string): LiveDoc | undef
     push([...lines].map(([key, l]) => 'import ' + (l.types ? 'type ' : '') + [l.alone, l.names.length ? '{ ' + l.names.sort().join(', ') + ' }' : ''].filter(Boolean).join(', ') + ' from "' + key.replace(/(true|false)$/, '') + '"\n').join('') + '\n')
     pieces.forEach(p => push(typeof p === 'string' ? clean(p) : p))
     if (from) out.from = from
+    // It has to work where it is pasted: every name the example made or brought in is still made or brought in. When one isn't, the component
+    // itself, brought in and used once
+    const has = new Set<string>(), around = missingIn(tree); walk(tree, n => { if (n.type === 'Identifier' || n.type === 'JSXIdentifier') has.add(n.name) })
+    const works = () => { try { return ![...missingIn(parse(out.usage.map(p => typeof p === 'string' ? p : '').join(''), { sourceType: 'module', plugins: ['typescript', 'jsx', 'decorators-legacy'] }).program as unknown as Node)].some(n => n === 'props' || has.has(n) && !around.has(n)) } catch { return false } }
+    if (!works()) {
+      const brought = body.flatMap(n => n.type === 'ImportDeclaration' ? (n.specifiers as Node[]).map(s => ({ s, from: n.source.value as string })) : []).find(b => b.s.local.name === name)
+      const said = brought && (brought.s.type === 'ImportSpecifier' ? '{ ' + (brought.s.imported.name === name ? name : (brought.s.imported.name ?? JSON.stringify(brought.s.imported.value)) + ' as ' + name) + ' }' : brought.s.type === 'ImportDefaultSpecifier' ? name : '* as ' + name)
+      out.usage = said ? ['import ' + said + ' from "' + path(brought.from, name) + '"\n\n<' + name, { attrs: '' }, ...(out.words !== undefined ? ['>', { words: true as const }, '</' + name + '>'] : [' />'])] : []
+    }
   } catch { out.usage = [] }
   return out
 }
