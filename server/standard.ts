@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Repo } from '../shared/workspace.ts'
 import { declaredOf, fontsOf, readStandard, themeOf, type CodeValue, type Standard } from '../shared/standard.ts'
 import { sources, styles } from './adopt.ts'
-import { resolveIn } from './loaded.ts'
+import { repoFiles, resolveIn } from './loaded.ts'
 import { installedTheme, lockedTailwind, tailwind3, tailwindConfigs } from './tailwind.ts'
 import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
 import { notInstalled } from './capture.ts'
@@ -59,6 +59,33 @@ export function uiFolderOf(repo: Repo) {
 
 const pascal = (file: string) => file.replace(/\.[jt]sx?$/, '').split(/[-_]/).map(w => w[0]?.toUpperCase() + w.slice(1)).join('')
 
+/** Every component the app's other files draw, by the file that defines it: "src/ui/dialog.tsx" → Dialog → the files with <Dialog>.
+ *  Re-exports (an index.ts) are followed to the definition */
+function drawnIn(files: { path: string; text: string }[], exported = exportsOf) {
+  const code = files.filter(f => /\.[jt]sx?$/.test(f.path)), names = code.map(f => f.path), text = new Map(code.map(f => [f.path, f.text]))
+  const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js']
+  const origin = (file: string, name: string, depth = 0): string | undefined => {
+    const body = text.get(file) ?? ''
+    if (exported(body).includes(name)) return file
+    if (depth < 4) for (const m of body.matchAll(/export\s*(?:\*|\{([^}]*)\})\s*from\s*['"]([^'"]+)['"]/g)) {
+      if (m[1] && !new RegExp('\\b' + name + '\\b').test(m[1])) continue
+      for (const next of resolveIn(file, m[2], names, endings)) { const found = origin(next, name, depth + 1); if (found) return found }
+    }
+    return undefined
+  }
+  const out = new Map<string, Map<string, Set<string>>>()
+  for (const f of code) for (const m of f.text.matchAll(/import\s+(\w+)?\s*,?\s*(?:\{([^}]*)\})?\s*from\s*['"]([^'"]+)['"]/g)) {
+    const wanted = [...(m[1] && m[1] !== 'type' ? [[m[1], m[1]]] : []), ...(m[2] ?? '').split(',').map(part => { const [name, as] = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/); return [name, as ?? name] })]
+    for (const [name, as] of wanted) {
+      if (!/^[A-Z]\w*$/.test(name) || !/^[A-Z]\w*$/.test(as) || !new RegExp('<' + as + '[\\s/>]').test(f.text)) continue
+      const file = resolveIn(f.path, m[3], names, endings).map(at => origin(at, name)).find(Boolean)
+      if (!file || file === f.path || !/\.[jt]sx$/.test(file)) continue
+      const own = out.get(file) ?? new Map<string, Set<string>>()
+      out.set(file, own.set(name, (own.get(name) ?? new Set<string>()).add(f.path)))
+    }
+  }
+  return out
+}
 /** The component names a file defines and exports: Dialog, not TOAST_MS */
 const exportsOf = (text: string) => [...new Set([...[...text.matchAll(/export\s*\{([^}]*)\}(?!\s*from)/g)].flatMap(m => m[1].split(',').map(part => part.trim().split(/\s+as\s+/).pop()!)),
   ...[...text.matchAll(/export\s+(?:default\s+)?(?:async\s+)?(?:function|const|class)\s+(\w+)/g)].map(m => m[1])].filter(name => /^[A-Z]\w*[a-z]|^[A-Z]$/.test(name)))]
@@ -72,10 +99,27 @@ const defaultOf = (text: string, file: string) => /export\s+default\s+(?:async\s
   ?? (/export\s+default\b/.test(text) ? pascal(file.replace(/\/index\.\w+$/, '').replace(/^.*\//, '')) : undefined)
 /** Every component the app draws from another file: where it is written, under its own name, and the files that draw it. Read through index
  *  files, through a name given on the way (Button as Btn), and through a default import, which can be called anything */
-function drawnIn(files: { path: string; text: string }[]) {
+function usedIn(repo: Repo, files: { path: string; text: string }[]) {
   const code = files.filter(f => /\.[jt]sx?$/.test(f.path) && !aside.test(f.path)), names = code.map(f => f.path), text = new Map(code.map(f => [f.path, f.text]))
   const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js'], given = new Map(code.map(f => [f.path, exportsOf(f.text)]))
   type At = { file: string; name: string }
+  const apps = repoFiles(repo, ['package.json', '**/package.json']).map(at => { const root = at.replace(/package\.json$/, ''); try { const { name, dependencies, devDependencies } = JSON.parse(readFileSync(join(repo.path, at), 'utf8')); return { root, name, needs: { ...dependencies, ...devDependencies } } } catch { return { root, name: undefined, needs: {} } } }).sort((a, b) => b.root.length - a.root.length)
+  const appOf = (file: string) => apps.find(a => file.startsWith(a.root))?.root ?? ''
+  /** The file an import leads to, or none when that isn't certain: beside the file that writes it; else in the same app, where the usual
+   *  short names point (as for components.json above), or the only file there that ends so. An installed package is never a file here */
+  const leadsTo = (from: string, spec: string) => {
+    if (/^\.\.?(\/|$)/.test(spec)) return resolveIn(from, spec, names, endings)
+    const pkg = /^(@[\w.-]+\/)?[\w.-]+/.exec(spec)?.[0], shared = pkg ? apps.find(a => a.name === pkg) : undefined
+    if (pkg && !shared && apps.some(a => from.startsWith(a.root) && pkg in a.needs)) return []
+    const root = shared ? shared.root : appOf(from), rest = shared ? spec.slice(pkg!.length + 1) || 'index' : spec.replace(/^[@~#]?\/?/, '')
+    for (const top of ['', 'src/', 'app/', 'resources/js/']) for (const ending of endings) if (text.has(root + top + rest + ending)) return [root + top + rest + ending]
+    // "@parts/card" can stand for any folder: then what follows it is looked for
+    for (const tail of [rest, ...(/^[@~#]\w/.test(spec) && !shared && rest.split('/').length > 2 ? [rest.replace(/^[^/]+\//, '')] : [])]) {
+      const found = resolveIn('', tail, names, endings).filter(file => appOf(file) === root && endings.some(ending => ('/' + file).endsWith('/' + tail + ending)))
+      if (found.length) return found.length === 1 ? found : []
+    }
+    return []
+  }
   const parts = (list: string) => list.split(',').map(p => p.trim().replace(/^type\s+/, '').split(/\s+as\s+/)).filter(([name]) => name).map(([name, as]) => [name, as ?? name])
   const origin = (file: string, name: string, depth = 0): At | undefined => {
     const body = text.get(file) ?? ''
@@ -84,18 +128,18 @@ function drawnIn(files: { path: string; text: string }[]) {
     for (const m of body.matchAll(/export\s*(?:\*|\{([^}]*)\})\s*from\s*['"]([^'"]+)['"]/g)) {
       const inner = m[1] === undefined ? name : parts(m[1]).find(([, as]) => as === name)?.[0]
       if (!inner || m[1] === undefined && name === 'default') continue
-      for (const next of resolveIn(file, m[2], names, endings)) { const found = origin(next, inner, depth + 1); if (found) return found }
+      for (const next of leadsTo(file, m[2])) { const found = origin(next, inner, depth + 1); if (found) return found }
     }
-    const own = name === 'default' ? defaultOf(body, file) : parts([...body.matchAll(/export\s*\{([^}]*)\}(?!\s*from)/g)].map(m => m[1]).join(',')).find(([, as]) => as === name)?.[0] ?? (given.get(file)?.includes(name) ? name : undefined)
-    if (!own || own === 'default') return undefined
-    for (const [spec, inner] of importsOf(body).filter(([, , as]) => as === own)) for (const next of resolveIn(file, spec, names, endings)) { const found = origin(next, inner, depth + 1); if (found) return found }
-    return { file, name: own }
+    const its = name === 'default' ? defaultOf(body, file) : parts([...body.matchAll(/export\s*\{([^}]*)\}(?!\s*from)/g)].map(m => m[1]).join(',')).find(([, as]) => as === name)?.[0] ?? (given.get(file)?.includes(name) ? name : undefined)
+    if (!its || its === 'default') return undefined
+    for (const [spec, inner] of importsOf(body).filter(([, , as]) => as === its)) for (const next of leadsTo(file, spec)) { const found = origin(next, inner, depth + 1); if (found) return found }
+    return { file, name: its }
   }
   const importsOf = (body: string) => [...body.matchAll(/import\s+(?!type\b)(\w+)?\s*,?\s*(?:\{([^}]*)\})?\s*from\s*['"]([^'"]+)['"]/g)].flatMap(m => [...(m[1] ? [[m[3], 'default', m[1]]] : []), ...parts(m[2] ?? '').map(([name, as]) => [m[3], name, as])])
   const out = new Map<string, Map<string, Set<string>>>()
   for (const f of code) for (const [spec, name, as] of importsOf(f.text)) {
     if (!/^[A-Z]\w*$/.test(as) || !new RegExp('<' + as + '[\\s/>]').test(f.text)) continue
-    const at = resolveIn(f.path, spec, names, endings).map(next => origin(next, name)).find(Boolean)
+    const at = leadsTo(f.path, spec).map(next => origin(next, name)).find(Boolean)
     if (!at || at.file === f.path || !/\.[jt]sx?$/.test(at.file)) continue
     const own = out.get(at.file) ?? new Map<string, Set<string>>()
     out.set(at.file, own.set(at.name, (own.get(at.name) ?? new Set<string>()).add(f.path)))
@@ -107,18 +151,20 @@ function drawnIn(files: { path: string; text: string }[]) {
  *  per file; else the ones its code reuses, each drawn in 3 files or more (D124's count for what is a pattern and not a one-off) */
 const reused = 3
 type Listed = { file: string; name: string; inFiles?: number }
-/** Every component found the ways above, and beside them any other of the app's own that 3 files or more draw (24 Dec). What that
- *  many files draw is no page; icons stay out */
+/** Every component found the ways above, as before, and beside them any other of the app's own that 3 files or more use (24 Dec).
+ *  What that many files draw is no page; icons stay out */
 function placesOfComponents(repo: Repo, files: { path: string; text: string }[]): Listed[] {
-  const drawn = drawnIn(files), kept = keptPlaces(repo, files, drawn), have = new Set(kept.map(c => c.file)), folder = uiFolderOf(repo)
-  const more = oftenDrawn([...drawn].filter(([file]) => !have.has(file) && !(folder && file.startsWith(folder + '/')) && !/(^|\/)icons\//.test(file)), reused)
+  const used = usedIn(repo, files)
+  // The same list, with the uses that lead to each one: several apps in one repo each have a Button of their own
+  const kept = keptPlaces(repo, files).map(c => c.inFiles === undefined ? c : { ...c, inFiles: used.get(c.file)?.get(c.name)?.size ?? 0 }), have = new Set(kept.map(c => c.file)), folder = uiFolderOf(repo)
+  const more = [...used].filter(([file]) => !have.has(file) && !(folder && file.startsWith(folder + '/')) && !/(^|\/)icons(\/|\.[jt]sx?$)/.test(file))
+    .flatMap(([file, names]) => wholes([...names].filter(([, at]) => at.size >= reused).map(([name]) => name)).map(name => ({ file, name, inFiles: names.get(name)!.size })))
   return [...kept, ...more.sort((a, b) => b.inFiles - a.inFiles || a.name.localeCompare(b.name))]
 }
-type Drawn = ReturnType<typeof drawnIn>
-const oftenDrawn = (files: [string, Map<string, Set<string>>][], times: number) => files.flatMap(([file, names]) => wholes([...names].filter(([, at]) => at.size >= times).map(([name]) => name)).map(name => ({ file, name, inFiles: names.get(name)!.size })))
-function keptPlaces(repo: Repo, files: { path: string; text: string }[], drawn: Drawn): Listed[] {
+function keptPlaces(repo: Repo, files: { path: string; text: string }[]): Listed[] {
   const named = uiFolderOf(repo)
   if (named) return readdirSync(join(repo.path, named)).filter(f => /\.[jt]sx$/.test(f)).sort().map(f => ({ file: named + '/' + f, name: pascal(f) }))
+  const drawn = drawnIn(files)
   const inFiles = (file: string, name: string) => drawn.get(file)?.get(name)?.size ?? 0
   const page = /(^|\/)(pages|routes|icons)\/|(^|\/)ui\/(.*\/)?(hooks|utils|lib)\/|(^|\/)(page|layout|index|main|App)\.[jt]sx$/
   const ui = files.filter(f => /(^|\/)ui\/([\w-]+\/)*[\w.-]+\.[jt]sx$|(^|\/)ui\.[jt]sx$/.test(f.path) && !page.test(f.path) && !/\.stories\./.test(f.path) && exportsOf(f.text).length)
@@ -126,11 +172,11 @@ function keptPlaces(repo: Repo, files: { path: string; text: string }[], drawn: 
     const names = wholes(exportsOf(f.text)), own = names.find(name => name === pascal(f.path.replace(/^.*\//, '')))
     return (own ? [own] : names).map(name => ({ file: f.path, name, inFiles: inFiles(f.path, name) }))
   }).sort((a, b) => a.file.localeCompare(b.file))
-  const parts = [...drawn].filter(([file]) => !page.test(file))
-  let found = oftenDrawn(parts, reused)
+  const drawnAtLeast = (times: number, files = [...drawn]) => files.filter(([file]) => !page.test(file)).flatMap(([file, names]) => wholes([...names].filter(([, at]) => at.size >= times).map(([name]) => name)).map(name => ({ file, name, inFiles: names.get(name)!.size })))
+  let found = drawnAtLeast(reused)
   // Decided overnight (24 Dec): none drawn that often, but the app keeps a components folder. What it draws from
   // there is listed, in place of "No components yet" beside 12 of them. A provider shows nothing of its own
-  if (!found.length) found = oftenDrawn(parts.filter(([file]) => /(^|\/)components\//.test(file)), 1).filter(c => !/Provider$/.test(c.name))
+  if (!found.length) found = drawnAtLeast(1, [...drawnIn(files, text => [...exportsOf(text), ...[...text.matchAll(/export\s+default\s+([A-Z]\w*)/g)].map(m => m[1])])].filter(([file]) => /(^|\/)components\//.test(file))).filter(c => !/Provider$/.test(c.name))
   return found.sort((a, b) => b.inFiles - a.inFiles || a.name.localeCompare(b.name))
 }
 

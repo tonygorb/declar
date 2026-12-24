@@ -95,6 +95,28 @@ test('components: beside the ui folder, any other of the app’s own that three 
   assert.deepEqual(list({ ...ui, 'src/components/icons/star.tsx': 'export const Star = () => <svg />', ...three("import { Star } from './components/icons/star'", 'Star') }), ['Button 0'])
 })
 
+test('components: what is listed stays listed beside new ones, and a use counts only for the file its import leads to', () => {
+  const list = (files: Record<string, string>) => { const repo = app(files); return componentsOf(repo, sources(repo)).map(c => c.file.replace(/^src\//, '') + ' ' + c.name + ' ' + c.importedIn) }
+  const page = (line: string, tag: string) => line + '\nexport default function Page() { return <' + tag + ' /> }', three = (at: string, line: string, tag: string) => Object.fromEntries(['a', 'b', 'c'].map(f => [at + f + '.tsx', page(line, tag)]))
+  // No ui folder and none drawn in 3 files by its own name: all that its components folder holds is listed. A Card found through its
+  // index file comes beside them, never in their place
+  const folder = { 'src/components/Footer.tsx': 'export default function Footer() { return <p /> }', 'src/components/Navbar.tsx': 'const Navbar = () => <p />\nexport default Navbar', 'src/shell.tsx': "import Footer from './components/Footer'\nimport Navbar from './components/Navbar'\nexport default function Shell() { return <><Footer /><Navbar /></> }" }
+  assert.deepEqual(list(folder), ['components/Footer.tsx Footer 1', 'components/Navbar.tsx Navbar 1'])
+  assert.deepEqual(list({ ...folder, 'src/components/card/index.tsx': 'function Card() { return <div /> }\nexport default Card', ...three('src/', "import Box from 'components/card'", 'Box') }), [...list(folder), 'components/card/index.tsx Card 3'])
+  // "@/icons" is src/icons, not a file of that name elsewhere; and icons stay out by a file's name as by a folder's
+  const ui = { 'components.json': '{"aliases":{"ui":"@/components/ui"}}', 'src/components/ui/button.tsx': 'export function Button() { return <button /> }' }, button = 'components/ui/button.tsx Button 0'
+  const star = 'export const Star = () => <svg />', shape = 'export const Shape = () => <p />'
+  assert.deepEqual(list({ ...ui, 'src/marks/index.tsx': shape, 'src/calendar/marks.tsx': shape, ...three('src/', "import { Shape } from '@/marks'", 'Shape') }), [button, 'marks/index.tsx Shape 3'])
+  assert.deepEqual(list({ ...ui, 'src/main/icons.tsx': star, ...three('src/', "import { Star } from './main/icons'", 'Star') }), [button])
+  // Two files an import could mean: neither is counted
+  assert.deepEqual(list({ ...ui, 'src/one/lib/shape.tsx': shape, 'src/two/lib/shape.tsx': shape, ...three('src/', "import { Shape } from '~lib/shape'", 'Shape') }), [button])
+  // Three apps in one repo, each with a Card of its own, drawn once in each; and one they share, by its package's name
+  const apps = Object.assign({}, ...['x', 'y', 'z'].map(a => ({ [`apps/${a}/package.json`]: `{"name":"${a}","dependencies":{"@acme/ui":"*"}}`, [`apps/${a}/src/parts/card.tsx`]: 'export const Card = () => <p />', [`apps/${a}/src/page.tsx`]: "import { Card } from '@/parts/card'\nimport { Tile } from '@acme/ui'\nexport default function Page() { return <><Card /><Tile /></> }" })))
+  const found = list({ ...apps, 'packages/ui/package.json': '{"name":"@acme/ui"}', 'packages/ui/src/index.ts': "export * from './tile'", 'packages/ui/src/tile.tsx': 'export const Tile = () => <p />' })
+  assert.ok(found.includes('packages/ui/src/tile.tsx Tile 3'), found.join('\n'))
+  assert.deepEqual(found.filter(c => / Card [23]$/.test(c)), [])
+})
+
 test('several components in one file each say their own numbers, and one a person renamed is still found by its file', () => {
   const repo = app({ 'components.json': '{"aliases":{"ui":"@/components/ui"}}', 'src/components/ui/button.tsx': 'export function Button() { return <button /> }', 'src/parts.tsx': 'export const Pill = () => <i />\nexport const Row = () => <p />',
     ...Object.fromEntries(['a', 'b', 'c', 'd'].map(f => ['src/' + f + '.tsx', "import { Pill, Row } from './parts'\nexport const Page = () => <>" + (f === 'd' ? '' : '<Row />') + '<Pill /></>'])) })
