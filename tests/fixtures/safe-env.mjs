@@ -30,8 +30,6 @@ if (!process.env.DECLAR_SAFE_ENV) {
   if (windows) copyFileSync(process.execPath, join(nodeBin, 'node.exe')); else symlinkSync(process.execPath, join(nodeBin, 'node'))
   const kept = (process.env.PATH || '').split(delimiter).filter(dir => dir && dir !== standInBin && !realTools.some(tool => existsSync(join(dir, tool)) || inFolder(dir, tool)))
   process.env.PATH = [nodeBin, ...kept].join(delimiter)
-  // The design is read only, from the real home (logo.test.ts compares against it)
-  process.env.DECLAR_HUB_HOME = process.env.DECLAR_HUB_HOME || process.env.HOME || ''
   process.env.HOME = join(scratch, 'home'); mkdirSync(process.env.HOME)
   if (windows) process.env.USERPROFILE = process.env.HOME
   process.env.DECLAR_OPEN_LOG = join(scratch, 'opened.txt')
