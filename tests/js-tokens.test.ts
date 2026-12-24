@@ -19,7 +19,12 @@ function app(name: string, pkg: string, files: Record<string, string>, main = 'l
   return repo
 }
 
-test('A tokens package as JavaScript: each theme object is a mode named by its export, other exports by their path (D097)', () => {
+// Only macOS holds a package's code in, so elsewhere it isn't run at all
+const macOnly = { skip: !sandboxLayers().macSandbox && 'JavaScript tokens are read on a Mac only' }
+test('Without the limits macOS gives, a package’s code never runs', { skip: sandboxLayers().macSandbox && 'this is a Mac' }, () => {
+  assert.deepEqual(runSandboxed('/nowhere/index.js', '/nowhere'), { error: 'reading it runs its code, and Declar can close that off only on a Mac' })
+})
+test('A tokens package as JavaScript: each theme object is a mode named by its export, other exports by their path (D097)', macOnly, () => {
   const repo = app('fluentish', '@acme/tokens', { 'lib/index.js': `
     const base = { fontWeightRegular: 400, lineHeightBase300: '20px', durationFast: '150ms', curveEasyEase: 'cubic-bezier(0.33,0,0.67,1)', fontFamilyBase: "'Segoe UI', sans-serif" }
     export const webLightTheme = { ...base, colorNeutralBackground1: '#ffffff', colorBrandBackground: '#0f6cbd', shadow4: '0 0 2px rgba(0,0,0,0.12), 0 2px 4px rgba(0,0,0,0.14)', colorOnlyLight: '#111111' }
@@ -44,7 +49,7 @@ test('A tokens package as JavaScript: each theme object is a mode named by its e
   assert.ok(!ids.some(id => /secret|withGetter\.value/.test(id)))
 })
 
-test('Inside the sandbox fetch, http, net, child processes and writes are refused, and a package that hangs is stopped', () => {
+test('Inside the sandbox fetch, http, net, child processes and writes are refused, and a package that hangs is stopped', macOnly, () => {
   const repo = app('hostile', '@evil/tokens', { 'lib/index.js': `
     const tried = {}
     tried.fetch = typeof globalThis.fetch === 'undefined' ? 'refused' : 'reached'
@@ -73,7 +78,7 @@ test('Inside the sandbox fetch, http, net, child processes and writes are refuse
   assert.equal(sandboxLayers('24.18.0', 'linux').permissionNetwork, false)
 })
 
-test('A package that throws is one plain reason, and nothing comes from it', () => {
+test('A package that throws is one plain reason, and nothing comes from it', macOnly, () => {
   const repo = app('broken', '@broken/tokens', { 'lib/index.js': "throw new Error('Unexpected token in theme.ts')" })
   const read = readJsTokens(repo, '@broken/tokens')
   assert.ok(read.installed && 'error' in read && read.error === 'Unexpected token in theme.ts', JSON.stringify(read))

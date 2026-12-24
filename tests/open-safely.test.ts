@@ -81,9 +81,10 @@ test('Files that hold secrets stay out of a copy, and an app’s own code for it
   for (const file of ['src/env.ts', 'src/env.mjs', 'env.d.ts', 'next-env.d.ts', 'vite-env.d.ts', 'src/environment.ts', 'src/Credentials.tsx', '.claude/settings.json']) assert.ok(!secret.test(file), file)
 })
 
-test('A frame a component makes runs no code, so nothing it holds can reach the network', async () => {
+test('A frame a component makes runs no code, so nothing it holds can reach the network', async t => {
   const { chromium } = await import('playwright-core')
-  const browser = await chromium.launch({ channel: 'chrome' })
+  const browser = await chromium.launch({ channel: 'chrome' }).catch(() => undefined)
+  if (!browser) return t.skip('Chrome isn’t installed')
   try {
     const page = await browser.newPage()
     await page.route('http://frame.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><script>' + guard + '</script><body></body>' }))

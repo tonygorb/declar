@@ -32,7 +32,8 @@ function app(name: string, entry?: string) {
   return store.getRepo(path)
 }
 
-test('Found: the sentence counts the tokens and the themes, and the import brings each theme in as a mode', () => {
+const macOnly = { skip: process.platform !== 'darwin' && 'JavaScript tokens are read on a Mac only' }
+test('Found: the sentence counts the tokens and the themes, and the import brings each theme in as a mode', macOnly, () => {
   const repo = app('fluent-app', tokens)
   const found = scan(repo)
   assert.deepEqual(found.js, { name: '@fluentui/tokens', state: 'read' })
@@ -58,7 +59,7 @@ test('Not installed: the sentence says so, Import asks to install it first, and 
   stopImport(repo)
 })
 
-test('Can’t read: one plain reason, nothing from the package; other sources in the folder still come in', () => {
+test('Can’t read: one plain reason, nothing from the package; other sources in the folder still come in', macOnly, () => {
   const repo = app('fluent-broken', 'while (true) {}\nexport const webLightTheme = {}')
   const found = scan(repo)
   assert.deepEqual(found.js, { name: '@fluentui/tokens', state: 'failed', reason: 'it took too long to load' })
@@ -69,7 +70,7 @@ test('Can’t read: one plain reason, nothing from the package; other sources in
   assert.equal(again.file, 'app.css')
 })
 
-test('Fluent (@fluentui/tokens 1.0.0-alpha.25, trimmed): 7 themes x 459 tokens, the app’s themes first, one count everywhere', async () => {
+test('Fluent (@fluentui/tokens 1.0.0-alpha.25, trimmed): 7 themes x 459 tokens, the app’s themes first, one count everywhere', macOnly, async () => {
   const { cpSync } = await import('node:fs')
   const { readJsTokens } = await import('../server/js-tokens.ts')
   const { readSystem, decideProposal } = store
@@ -114,7 +115,7 @@ test('Fluent (@fluentui/tokens 1.0.0-alpha.25, trimmed): 7 themes x 459 tokens, 
   assert.doesNotMatch(css, /--typographyStyles-body1-letter-spacing/)
 })
 
-test('Screens skipped before the install: nothing came in, with Install it; Install it installs (a stand-in npm) and drafts the import', async () => {
+test('Screens skipped before the install: nothing came in, with Install it; Install it installs (a stand-in npm) and drafts the import', macOnly, async () => {
   const { answerImport, importRun } = await import('../server/adopt.ts')
   const repo = app('fluent-skip')
   startImport(repo)
