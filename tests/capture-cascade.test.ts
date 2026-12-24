@@ -23,7 +23,7 @@ test('a capture counts a token only where its declaration wins the cascade', asy
   <button>Buy</button><b class="état">é</b><button class="secondary">Save</button><button class="secondary" style="background: red">Inline</button>
   <div id="hero"><button class="secondary">Hero</button><button class="loud">Loud</button></div><div class="card">Card</div>`)
   let b
-  try { b = await browser({ path: dir } as never) } catch (error) { t.skip('no Chrome, Edge or Playwright browser here: ' + String((error as Error).cause).replace(/\s+/g, ' ').slice(0, 900)); return }
+  try { b = await browser({ path: dir } as never) } catch (error) { t.skip('no Chrome, Edge or Playwright browser here: ' + String((error as Error).cause).replace(/\s+/g, ' ').slice(-900)); return }
   try {
     const context = await b.newContext({ viewport: { width: 1440, height: 900 } })
     const vars = { '--color-brand': 'color.brand', '--color-page': 'color.page', '--color-action': 'color.action', '--color-ink': 'color.ink' }

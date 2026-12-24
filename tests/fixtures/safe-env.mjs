@@ -37,7 +37,8 @@ if (!process.env.DECLAR_SAFE_ENV) {
   }
   process.env.PATH = [nodeBin, ...kept, ...system ? [system] : []].join(delimiter)
   process.env.HOME = join(scratch, 'home'); mkdirSync(process.env.HOME)
-  if (windows) process.env.USERPROFILE = process.env.HOME
+  // Windows finds a person's AppData through USERPROFILE, and Chrome closes at once where there is none
+  if (windows) { process.env.USERPROFILE = process.env.HOME; for (const name of ['Local', 'Roaming']) mkdirSync(join(process.env.HOME, 'AppData', name), { recursive: true }) }
   process.env.DECLAR_OPEN_LOG = join(scratch, 'opened.txt')
   process.env.DECLAR_SAFE_ENV = scratch
   process.env.TMPDIR = temp

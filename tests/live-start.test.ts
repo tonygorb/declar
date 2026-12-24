@@ -67,7 +67,7 @@ test('a TanStack Start app opens on a component, and its server code neither run
     assert.equal(await copy.unloaded!('save'), undefined)
     const fn = await ask(door.origin, '/src/lib/functions.js')
     assert.match(fn.text, /asks the server/); assert.doesNotMatch(inside(fn.text), /in a server function/)
-    const dir = join(realpathSync(join(root, 'data')), 'runtime'), at = '/@fs/' + join(dir, readdirSync(dir).find(n => /^parts-.*[\da-f]{12}$/.test(n))!).replaceAll('\\', '/').replace(/^\//, '')
+    const dir = join(realpathSync.native(join(root, 'data')), 'runtime'), at = '/@fs/' + join(dir, readdirSync(dir).find(n => /^parts-.*[\da-f]{12}$/.test(n))!).replaceAll('\\', '/').replace(/^\//, '')
     assert.equal((await ask(door.origin, at + '/src/components/Save.jsx')).status, 200)
     for (const path of [...['functions.js/', 'functions.js/?raw', 'functions.js?raw', 'keys.server.js', 'keys.server.js/', 'keys.server.js//', '/keys.server.js'].flatMap(f => ['/src/lib/' + f, at + '/src/lib/' + f]), at + '/src/server/data.js/', at + '/src//server/data.js', '/src/lib/keys.server.js%2F', '/src/lib/functions.js?raw', '/src/lib/functions.js?import&url', '/src/lib/functions.js?tss-serverfn-split', '/src/lib/functions.js?server-fn-module-lookup', '/src/lib/functions.js?import&server-fn-module-lookup', '/src/components/Save.jsx?tss-hydrate=0_abc', '/src/components/Save.jsx?import&tss-hydrate=0_abc', '/src/components/Save.jsx%3Ftss-hydrate=0_abc', '/@id/src/components/Save.jsx?tss-hydrate=0_abc', '/src/lib/FUNCTIONS.JS', '/src/lib/keys.server.js', '/src/lib/KEYS.SERVER.JS', '/src/lib/keys.server', '/src/server/data.js', '/src/SERVER/data.js', '/_serverFn/save']) {
       const got = await ask(door.origin, path)
