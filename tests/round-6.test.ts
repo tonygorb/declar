@@ -47,6 +47,24 @@ test('D130: Preview paints a sample page Now and After from the roles a change m
   assert.equal(previewOf(system, { changes: changes.slice(0, 1), before: [system.tokens.primary] }), undefined)
 })
 
+test('The Preview’s button takes the text color that goes with the color it is drawn in', async () => {
+  const { previewOf } = await import('../shared/changes.ts')
+  const starter = JSON.parse((await import('node:fs')).readFileSync(new URL('../.declar/system.json', import.meta.url), 'utf8')) as System
+  const color = (hex: string) => ({ type: 'color' as const, value: { colorSpace: 'srgb', components: [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), hex }, description: '' })
+  const after = (tokens: Record<string, string>, next: Record<string, string>) => {
+    const system = { ...starter, modes: undefined, components: {}, tokens: Object.fromEntries(Object.entries({ page: '#ffffff', ink: '#111111', ...tokens }).map(([id, hex]) => [id, color(hex)])) } as unknown as System
+    const look = previewOf(system, { changes: Object.entries(next).map(([id, hex]) => ({ kind: 'token' as const, id, value: color(hex) })), before: Object.keys(next).map(id => system.tokens[id]) } as never, false, undefined, undefined, true)!
+    return [look.now.primary, look.now.onPrimary, look.after.primary, look.after.onPrimary]
+  }
+  // An app with accent and on.accent, and no primary
+  assert.deepEqual(after({ accent: '#2255ee', 'on.accent': '#ffffff' }, { accent: '#ff6000', 'on.accent': '#0a0a0a' }), ['#2255ee', '#ffffff', '#ff6000', '#0a0a0a'])
+  assert.deepEqual(after({ accent: '#2255ee', 'on-accent': '#fefefe' }, { accent: '#ff6000' }), ['#2255ee', '#fefefe', '#ff6000', '#fefefe'])
+  // shadcn has a pair for each: the button is primary, and accent's own text never lands on it
+  const shadcn = { primary: '#222222', 'primary.foreground': '#fafafa', accent: '#f1f1f1', 'accent.foreground': '#333333' }
+  assert.deepEqual(after(shadcn, { primary: '#0044cc', 'accent.foreground': '#444444' }), ['#222222', '#fafafa', '#0044cc', '#fafafa'])
+  assert.deepEqual(after(shadcn, { accent: '#0044cc', 'accent.foreground': '#ffffff' }), ['#f1f1f1', '#333333', '#0044cc', '#ffffff'])
+})
+
 // Test round 9 (Vera): with Primer taken, primary is button.primary.bgColor.rest, and the sample drew the pale accent as the button
 test('The Preview follows the names a Library look renamed, on the change and on its revert, and shows before any pair is picked', async () => {
   const { previewOf } = await import('../shared/changes.ts')

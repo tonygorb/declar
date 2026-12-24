@@ -195,3 +195,20 @@ test('Two names the agent renames on one class line both land, in CSS and in Rea
   assert.equal(read('src/b.tsx'), code)
   assert.equal(read('src/app.css'), css)
 })
+
+test('A light-dark() line that holds two new values is one line on the page and in Publish, and keeps both its rows', async () => {
+  const { writtenLines } = await import('../shared/css-writeback.ts'), { previewPublish } = await import('../server/publish.ts')
+  const css = ':root {\n  color-scheme: light dark;\n  --accent: light-dark(#111111, #eeeeee);\n  --on-accent: light-dark(#ffffff, #000000);\n}\n'
+  const tokens = { accent: color('#111111', '#eeeeee'), 'on.accent': color('#ffffff', '#000000') }, next = { accent: color('#ff6600', '#ff6601'), 'on.accent': color('#0a0a0a', '#0a0a0b') }
+  const changes = Object.entries(next).map(([id, value]) => ({ kind: 'token' as const, id, value }))
+  const repo = app(css, tokens, ['Light', 'Dark']), item = store.draftProposal(repo, { title: 'T', rationale: 'r', changes }, 'Claude')
+  assert.deepEqual(item.writeBack!.map(file => [file.rows.length, writtenLines(file)]), [[4, [3, 4]]])
+  applied(repo, item.id)
+  const what = (await previewPublish(repo)).files.find(file => file.path === 'src/app.css')!.what
+  assert.match(what, /lines 3 and 4 hold the tokens/)
+  // A person's own edit lists both values of the line too
+  const own = app(css, tokens, ['Light', 'Dark'])
+  store.saveOwnEdit(own, { title: 'T', rationale: 'r', changes: changes.slice(0, 1) }, 'You')
+  const saved = store.workspace(own).proposals.find(p => p.own)!
+  assert.deepEqual(saved.writeBack![0].rows.map(row => [row.line, row.mode, row.after.toLowerCase()]), [[3, 'Light', '#ff6600'], [3, 'Dark', '#ff6601']])
+})

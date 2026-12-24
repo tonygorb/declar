@@ -284,6 +284,7 @@ const lookNames: Record<keyof Look, RegExp[]> = {
   radius: [/^radius$/, /^(radius[.-](md|default|base)|rounded|corner)$/],
   charts: []
 }
+const dotted = (key: string) => key.toLowerCase().replaceAll('-', '.')
 // A token the change moves takes its role first, of the names that fit it: brand drawn as the primary button when the change
 // moves brand and leaves primary (test round 7, Maya: "Calm the brand color everywhere" showed no Preview)
 // `renamed`: names the app had that now go by another (Use Primer's: primary is button.primary.bgColor.rest). They keep their role:
@@ -299,11 +300,13 @@ function lookOf(system: System, mode?: string, moving?: Set<string>, renamed: Ma
     return key && !system.tokens[key] ? renamed.get(key) : key
   }
   const color = (key?: string) => key ? cssColor(system, key, mode) : undefined
+  // The text on the button is the one that goes with the color it is drawn in: accent takes on.accent, or an orange that comes with black keeps its white text
+  const primary = found('primary'), pair = primary && keys.find(key => [primary + '.foreground', 'on.' + primary].some(name => dotted(name) === dotted(key)))
   const radius = found('radius')
   let r: string | undefined
   try { if (radius) { const token = resolveToken(system.tokens, radius, mode); r = token.type === 'dimension' || token.type === 'number' ? String(tokenValue(token, mode)) : undefined } } catch { r = undefined }
   const page = color(found('page') ?? firstSurface(system)), ink = color(found('ink') ?? firstInk(system))
-  return { page, card: color(found('card')) ?? page, ink, muted: color(found('muted')) ?? ink, primary: color(found('primary')), onPrimary: color(found('onPrimary')),
+  return { page, card: color(found('card')) ?? page, ink, muted: color(found('muted')) ?? ink, primary: color(primary), onPrimary: color(pair ?? found('onPrimary')),
     // A chart palette (shadcn chart.1 to chart.5) draws as bars: a drafted look often moves it most (test round 7, Maya)
     charts: keys.filter(key => /^chart[.-]?\d+$/.test(key.toLowerCase())).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map(key => color(key)).filter((c): c is string => !!c),
     border: color(found('border')), field: color(found('field')), ring: color(found('ring') ?? Object.entries(system.tokens).find(([key, token]) => roleOf(key, token) === 'ring')?.[0]), radius: r && /^[\d.]+(px|rem|em)$/.test(r) ? r : undefined }

@@ -14,6 +14,8 @@ type Declaration = { name: string; value: string; line: number; /** Where on its
 export type WriteRow = { line: number; variable: string; token: string; mode: string; now: string; after: string }
 /** What a change does to one stylesheet: its rows, and the other declarations of those variables it leaves as they are */
 export type WriteBack = { path: string; rows: WriteRow[]; left: { line: number; variable: string; why: string }[] }
+/** The lines it edits, each once: a light-dark() line has a row for each of its two values */
+export const writtenLines = (file: Pick<WriteBack, 'rows'>) => [...new Set(file.rows.map(row => row.line))].sort((a, b) => a - b)
 
 const isRoot = (selector: string) => /(^|,)\s*:root\s*(,|$)/.test(selector)
 function themeOf(selector: string) {

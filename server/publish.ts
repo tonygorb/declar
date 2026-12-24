@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { changedModes, describe, list } from '../shared/changes.ts'
 import { blocksOf, configPlaces, listed, namesIn } from '../shared/color-roles.ts'
+import { writtenLines } from '../shared/css-writeback.ts'
 import { kindCount } from '../shared/figma.ts'
 import { cssName, modesOf, type Proposal, type System, type Token } from '../shared/system.ts'
 import { versionOf, type ChatMessage, type Repo, type Thread } from '../shared/workspace.ts'
@@ -130,7 +131,7 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
       const names = item.changes.flatMap(change => change.kind === 'token' ? [change.id] : []).sort()
       what.set(systemFile, [...(what.get(systemFile) ?? []), names.join(', ') + (modes.length === 1 && (system.modes?.length ?? 0) > 1 ? ' in ' + modes[0] : '')])
       for (const file of item.writeBack) {
-        const lines = file.rows.map(row => row.line)
+        const lines = writtenLines(file)
         const list = lines.length < 3 ? lines.join(' and ') : lines.slice(0, -1).join(', ') + ' and ' + lines[lines.length - 1]
         what.set(file.path, [...(what.get(file.path) ?? []), (lines.length === 1 ? 'line ' + list + ' holds the token' : 'lines ' + list + ' hold the tokens')])
       }

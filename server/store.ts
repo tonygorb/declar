@@ -825,8 +825,10 @@ export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
     const files = new Map<string, NonNullable<Proposal['writeBack']>[number]>()
     for (const report of [...(joins ? latest.writeBack ?? [] : []), ...(item.writeBack ?? [])]) {
       const was = files.get(report.path)
-      const rows = new Map([...(was?.rows ?? []), ...report.rows].map(row => [row.line, row]))
-      for (const [line, row] of rows) { const first = was?.rows.find(other => other.line === line); if (first) rows.set(line, { ...row, now: first.now }) }
+      // By its value, not its line: a light-dark() line holds two
+      const key = (row: { line: number; variable: string; mode: string }) => [row.line, row.variable, row.mode].join(' ')
+      const rows = new Map([...(was?.rows ?? []), ...report.rows].map(row => [key(row), row]))
+      for (const [at, row] of rows) { const first = was?.rows.find(other => key(other) === at); if (first) rows.set(at, { ...row, now: first.now }) }
       files.set(report.path, { path: report.path, rows: [...rows.values()].filter(row => row.now !== row.after).sort((a, b) => a.line - b.line), left: report.left })
     }
     const writeBackRows = [...files.values()].filter(file => file.rows.length)

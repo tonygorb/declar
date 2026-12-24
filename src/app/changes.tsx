@@ -6,6 +6,7 @@ import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, systemAt, type Row, type Stage } from '../../shared/changes.ts'
+import { writtenLines } from '../../shared/css-writeback.ts'
 import { linesTouched, type Change, type Proposal, type Token } from '../../shared/system.ts'
 import { blocksOf, holdsExact, configPlaces, editedLine, stuckLine, listed, typedKinds, utility, type ColorRoles, type TypedKind, type TypedName } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
@@ -238,7 +239,7 @@ function ScaleRows({ scale, workspace, proposal, applied }: { scale: Scale; work
 type WriteBacks = NonNullable<Proposal['writeBack']>
 const lineList = (lines: number[]) => (lines.length === 1 ? 'line ' : 'lines ') + (lines.length < 3 ? lines.join(' and ') : lines.slice(0, -1).join(', ') + ' and ' + lines[lines.length - 1])
 /** "2 lines in app/globals.css" */
-export const writeBackCounts = (files: WriteBacks) => plural(files.reduce((n, f) => n + f.rows.length, 0), 'line') + ' in ' + (files.length === 1 ? files[0].path : plural(files.length, 'file'))
+export const writeBackCounts = (files: WriteBacks) => plural(files.reduce((n, f) => n + writtenLines(f).length, 0), 'line') + ' in ' + (files.length === 1 ? files[0].path : plural(files.length, 'file'))
 // Applied, the lines read Before and Now, as the token rows do (journey sims round 1, returning Maya read Now/After on a done change)
 // A variable whose token has no value in any other mode reads the same in every mode: its :root line is not "Light only"
 // (test round 7, Pia: radius read "Light only", and she feared Dark would stay square)
@@ -246,7 +247,7 @@ export const rowMode = (system: System, row: { token: string; mode: string }) =>
 export function WriteBackTable({ files, applied, system }: { files: WriteBacks; applied?: boolean; system: System }) {
   const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
   return <div className="sptbl"><div className="h"><span>Line</span><span>Variable</span><span>Mode</span><span>{l1}</span><span>{l2}</span></div>
-    {files.flatMap(file => file.rows.map(row => <div key={file.path + row.line}><span className="n">{row.line}</span><span className="r" title={files.length > 1 ? file.path : undefined}>{row.variable}<small className="pm">{rowMode(system, row)}</small></span><span>{rowMode(system, row)}</span>
+    {files.flatMap(file => file.rows.map(row => <div key={[file.path, row.line, row.variable, row.mode].join(' ')}><span className="n">{row.line}</span><span className="r" title={files.length > 1 ? file.path : undefined}>{row.variable}<small className="pm">{rowMode(system, row)}</small></span><span>{rowMode(system, row)}</span>
       <span className="o" title={row.now}><u>{row.now}</u></span><span title={row.after}><u>{row.after}</u></span></div>))}</div>
 }
 export function WriteBackRows({ workspace, proposal, files }: { workspace: Workspace; proposal: Proposal; files: WriteBacks }) {
