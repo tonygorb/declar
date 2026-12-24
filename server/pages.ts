@@ -216,8 +216,13 @@ export function filled(pattern: string, known: Iterable<readonly [string, string
 
 // An address that does something when it is opened is never followed: signing out, deleting, a file, the server's own addresses
 export const never = /(^|\/)(api|trpc|graphql|_next|auth\/callback)(\/|$)|(log|sign)[-_]?(out|off)|unsubscribe|(^|[/_-])(delete|remove|destroy|cancel)([/_-]|$)|\.(png|jpe?g|gif|webp|svg|ico|pdf|zip|css|js|json|xml|txt|csv|mp4|mp3|dmg|exe)$/i
-/** Words of an address that acts, for an app whose code doesn't say which of its addresses are pages */
-export const acts = /(^|[/_-])(accept|approve|archive|confirm|deactivate|decline|disable|downgrade|leave|refund|reject|revoke|upgrade)([/_-]|$)/i
+const verbs = /(^|[/_-])(accept|approve|archive|confirm|deactivate|decline|disable|downgrade|leave|refund|reject|revoke|upgrade)([/_-]|$)|(^|\/)(add|buy|checkout|clear|done|duplicate|empty|import|pay|publish|reset|restore|run|send|ship|start|stop|submit|sync|toggle)(\/|$)/i
+/** Whether an address may do something when it opens, for an app whose code doesn't say which of its addresses are pages: a word
+ *  that acts, or another part after a number or an id (/orders/1/pay, /todo/9f2c41d07ab3/x) */
+export function mayAct(path: string) {
+  const at = path.replace(/[?].*$/, '')
+  return verbs.test(at) || /\/(\d+|(?=[\w-]*\d)[\da-f-]{12,}|(?=\w*\d)(?=\w*[a-z])\w{16,})\/+[^/]/i.test(at)
+}
 /** A page that is the sign-in itself, by its address */
 export const signInPath = /(^|\/)(log|sign)[-_]?in(?=[-_/\d]|$)|(^|\/)(auth|sso|oauth|authenticate|session\/new)(\/|$)/i
 /** A page with a password field of its own: joining, a new password, account settings */

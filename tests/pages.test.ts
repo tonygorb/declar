@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { acts, appPages, filled, languageOf, never, ownPassword, pageAt, serverRoutes, signInPath } from '../server/pages.ts'
+import { appPages, filled, languageOf, mayAct, never, ownPassword, pageAt, serverRoutes, signInPath } from '../server/pages.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-pages-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -84,7 +84,7 @@ test('Addresses the server answers itself are no pages, so a link to one is neve
   assert.deepEqual(routes.map(route => route.path).sort(), ['/api/pay', '/invites', '/leave', '/team/:id/join'])
   assert.ok(pageAt('/team/7/join', routes)); assert.ok(!pageAt('/team', routes))
 })
-test('An address that acts is known by its words, whole words only', () => {
-  for (const path of ['/team/leave', '/plan/upgrade', '/invite/accept/abc', '/orders/7731/refund']) assert.ok(acts.test(path), path)
-  for (const path of ['/leaves', '/refunds-explained', '/upgrades', '/reports']) assert.ok(!acts.test(path), path)
+test('An address that may act is known by its words, whole words only, or by a part after a number or an id', () => {
+  for (const path of ['/team/leave', '/plan/upgrade', '/invite/accept/abc', '/orders/7731/refund', '/orders/1/pay', '/orders/1/mark-paid', '/todo/1/toggle', '/reset', '/clear', '/send', '/publish/3', '/cart/add?id=2', '/todo/9f2c41d07ab3/x', '/cart/empty']) assert.ok(mayAct(path), path)
+  for (const path of ['/', '/leaves', '/refunds-explained', '/upgrades', '/reports', '/orders', '/orders/1', '/orders/1/', '/getting-started', '/start-here', '/important', '/blog/top-10/', '/admin/nft-marketplace', '/docs/components/button']) assert.ok(!mayAct(path), path)
 })

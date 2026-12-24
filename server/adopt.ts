@@ -32,7 +32,7 @@ import { aliasChains, pagePath, withAliases } from './capture.ts'
 import { choicesOf, componentDoc } from './props.ts'
 import { addressName, leftOut, withoutSecrets } from '../shared/left-out.ts'
 import { Album, picturesOf } from './pictures.ts'
-import { acts, appPages, filled, isPattern, languageOf, never, ownPassword, pageAt, serverRoutes, signInPath } from './pages.ts'
+import { appPages, filled, isPattern, languageOf, mayAct, never, ownPassword, pageAt, serverRoutes, signInPath } from './pages.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Browser, type Marks, type Probe, type Running } from './capture.ts'
 import { baselineFile, baselineFindings, baselineMember, entryOf, headCommit, nameOf, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
@@ -894,7 +894,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
         if (importRun(repo)!.captures.some(c => c.path === link.path)) continue
         if (inside) { theirs.add(link.path); continue }
         if (coded) { stray.add(link.path); continue }
-        if (acts.test(at)) { if (!risky.includes(link.path)) risky.push(link.path); continue }
+        if (mayAct(at)) { if (!risky.includes(link.path)) risky.push(link.path); continue }
         if (linked < mostLinked) { linked++; join1(link.path, link.title || nameOf(link.path)) } else over.add(link.path)
       }
     }
