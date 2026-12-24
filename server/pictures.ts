@@ -121,7 +121,7 @@ export function find(probe: Probe): Candidate[][] {
         words: !broken && group.els.some(el => /\p{L}{2}/u.test((el as HTMLElement).innerText ?? '') || !!(el as HTMLInputElement).placeholder),
         usable: !group.els.some(el => !group.els.some(o => o !== el && o.contains(el)) && el.matches(':disabled, [aria-disabled="true"], [data-disabled]:not([data-disabled="false"])')),
         plain: !group.props?.className && !group.props?.style,
-        boxed: group.els.some(el => { const s = getComputedStyle(el); return (s.backgroundColor !== 'transparent' && !/, 0\)$/.test(s.backgroundColor)) || parseFloat(s.borderTopWidth) > 0 }), choices }
+        boxed: group.els.some(el => { const s = getComputedStyle(el); return (s.backgroundColor !== 'transparent' && !/^rgba\(.*, 0\)$/.test(s.backgroundColor)) || parseFloat(s.borderTopWidth) > 0 }), choices }
     })
   })
 }

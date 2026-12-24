@@ -1,0 +1,74 @@
+// A TanStack Start app: a server draws its pages, and server code lies beside the rest. The copy starts none of it, and none of its text
+// comes out. Start itself isn't installed here: the test's own stand-in has its parts by the same names, and does what they do
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { after, test } from 'node:test'
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'declar-live-start-')))
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+after(() => rmSync(root, { recursive: true, force: true }))
+const { openDoor, runCopy } = await import('../server/live.ts'), { getRepo } = await import('../server/store.ts')
+
+/** Start's plugins: one takes the inside of a server function out of what a browser gets, one answers every page by running the app */
+const start = (parts: string) => `const names = ${parts}
+const all = {
+  compiler: { name: 'tanstack-start-core::server-fn:client', transform(code, id) { if (/functions\\.js$/.test(id)) return { code: code.replace(/\\.handler\\(.*\\)/, '.handler("asks the server")'), map: { version: 3, sources: ['functions.js'], sourcesContent: [code], names: [], mappings: 'AAAA' } } } },
+  pages: { name: 'tanstack-start-core:dev-server', configureServer(server) { return () => server.middlewares.use(async (req, res) => { await server.ssrLoadModule('/src/lib/functions.js'); res.end('PLANTED drawn by the server') }) } },
+  loads: { name: 'an-add-on', async configureServer(server) { await server.ssrLoadModule('/src/lib/functions.js') } },
+  strange: { name: 'tanstack-start-core:made-up-later' }
+}
+export const tanstackStart = () => [names.map(n => all[n]), Promise.resolve([null])]`
+
+function app(name: string, parts: string[]) {
+  const dir = join(root, name)
+  for (const [f, text] of Object.entries({
+    'package.json': '{"type":"module","dependencies":{"react":"19","react-dom":"19","@tanstack/react-start":"1"},"devDependencies":{"vite":"7"}}',
+    'node_modules/@tanstack/react-start/package.json': '{"name":"@tanstack/react-start","version":"1.0.0","type":"module","exports":{".":"./index.js","./plugin":"./plugin.js"}}',
+    'node_modules/@tanstack/react-start/index.js': 'export const createServerFn = () => ({ handler: f => f })',
+    'node_modules/@tanstack/react-start/plugin.js': start(JSON.stringify(parts)),
+    'vite.config.js': 'import { tanstackStart } from "@tanstack/react-start/plugin"\nexport default async () => ({ esbuild: { jsx: "automatic" }, plugins: [tanstackStart()] })',
+    'src/styles.css': 'b { color: red }',
+    'src/routes/__root.jsx': 'import css from "../styles.css?url"\nexport const Shell = () => <html lang="en" className="dark"><body className="calm">{css}</body></html>',
+    'src/lib/keys.server.js': 'export const key = "PLANTED in a server-only file"',
+    'src/server/data.js': 'export const data = "PLANTED in the server folder"',
+    'src/lib/functions.js': 'import { createServerFn } from "@tanstack/react-start"\nglobalThis.process?.stdout?.write("PLANTED ran")\nexport const save = createServerFn().handler(() => "PLANTED in a server function")',
+    'src/components/Save.jsx': 'import { save } from "../lib/functions.js"\nexport function Save() { return <b onClick={save}>Save</b> }'
+  })) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), text) }
+  // Its packages lie in the app itself, as an install puts them: a link that leads out of an app isn't followed
+  const left = ['vite', 'react', 'react-dom']
+  for (const one of left) { if (existsSync(join(dir, 'node_modules', one))) continue; const from = realpathSync(join('node_modules', one)); cpSync(from, join(dir, 'node_modules', one), { recursive: true, mode: constants.COPYFILE_FICLONE }); const its = JSON.parse(readFileSync(join(from, 'package.json'), 'utf8')); left.push(...Object.keys(its.dependencies ?? {}), ...Object.keys(its.optionalDependencies ?? {}).filter(d => existsSync(join('node_modules', d)))) }
+  execFileSync('git', ['init', '-q'], { cwd: dir })
+  return getRepo(dir)
+}
+const example = { save: { code: 'import { Save } from "../components/Save";\nexport default function Example() { return <Save /> }', of: 'x' } }
+const ask = (origin: string, path: string, kind = 'script') => new Promise<{ status: number; text: string }>((done, fail) => { const { host, port } = new URL(origin); request({ host: '127.0.0.1', port, path, headers: { host, 'sec-fetch-dest': kind } }, res => { let text = ''; res.setEncoding('utf8'); res.on('data', d => { text += d }); res.on('end', () => done({ status: res.statusCode!, text })) }).on('error', fail).end() })
+const inside = (text: string) => text + [...text.matchAll(/base64,([\w+/=]+)/g)].map(m => Buffer.from(m[1], 'base64').toString()).join('')
+
+test('a TanStack Start app opens on a component, and its server code neither runs nor comes out', { timeout: 180_000 }, async () => {
+  const door = await openDoor(() => 'http://127.0.0.1:1'), stop = new AbortController()
+  let copy: Awaited<ReturnType<typeof runCopy>> | undefined
+  try {
+    copy = await runCopy(app('app', ['compiler', 'pages']), '', () => example, door, stop.signal, true)
+    const page = await ask(door.origin, '/', 'iframe')
+    assert.equal(page.status, 200); assert.match(page.text, /<html lang="en" class="dark">/); assert.match(page.text, /<body class="calm">/); assert.doesNotMatch(page.text, /PLANTED/)
+    assert.equal((await ask(door.origin, '/src/components/Save.jsx')).status, 200)
+    const fn = await ask(door.origin, '/src/lib/functions.js')
+    assert.match(fn.text, /asks the server/); assert.doesNotMatch(inside(fn.text), /in a server function/)
+    for (const path of ['/src/lib/functions.js?raw', '/src/lib/functions.js?import&url', '/src/lib/functions.js?tss-serverfn-split', '/src/lib/FUNCTIONS.JS', '/src/lib/keys.server.js', '/src/lib/KEYS.SERVER.JS', '/src/lib/keys.server', '/src/server/data.js', '/src/SERVER/data.js', '/_serverFn/save']) {
+      const got = await ask(door.origin, path)
+      assert.notEqual(got.status, 200, path); assert.doesNotMatch(inside(got.text), /PLANTED/, path)
+    }
+    assert.doesNotMatch(String(copy.output()), /PLANTED ran/)
+  } finally { copy?.stop(); door.close() }
+})
+
+for (const [what, parts, why] of [['has a part Declar doesn’t know', ['compiler', 'strange'], /know this version of TanStack Start/], ['has nothing that takes server code out', ['pages'], /know this version of TanStack Start/], ['has an add-on that runs server code', ['compiler', 'loads'], /runs no server code/]] as const)
+  test('a TanStack Start app that ' + what + ' is stopped, and says so', { timeout: 120_000 }, async () => {
+    const door = await openDoor(() => 'http://127.0.0.1:1')
+    try { await assert.rejects(runCopy(app('app' + parts.join(''), [...parts]), '', () => example, door, new AbortController().signal, true).then(copy => copy.stop()), (error: Error & { detail?: string }) => { assert.match(error.message, /didn’t start/); assert.match(error.detail ?? '', why); assert.doesNotMatch(error.detail ?? '', /PLANTED ran/); return true }) }
+    finally { door.close() }
+  })

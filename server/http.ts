@@ -343,7 +343,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'import-signin') return json(res, z.object({ done: z.boolean().optional() }).parse(payload ?? {}).done ? await signedIn(repo) : openSignIn(repo))
         if (action === 'live-start') return json(res, (({ yes, open }) => startLive(repo, yes, open))(z.object({ yes: z.literal(true).optional(), open: z.literal(true).optional() }).parse(payload ?? {})))
         if (action === 'live-stop') { stopLive(repo); return json(res, liveState(repo)) }
-        if (action === 'live-failed') { const { component, why, v } = z.object({ component: z.string().min(1).max(200), why: z.string().max(400), v: z.string().max(20).optional() }).parse(payload); return json(res, failedLive(repo, component, why, v)) }
+        if (action === 'live-failed') { const { component, why, v } = z.object({ component: z.string().min(1).max(200), why: z.string().max(400), v: z.string().max(20).optional() }).parse(payload); return json(res, await failedLive(repo, component, why, v)) }
         if (action === 'live-again') return json(res, againLive(repo, z.object({ components: z.array(z.string().min(1).max(200)).min(1).max(1000) }).parse(payload).components))
         if (action === 'import-again') { const input = z.object({ thread: z.uuid().optional(), behind: z.boolean().optional() }).parse(payload ?? {}); return json(res, captureAgain(repo, input.thread, input.behind)) }
         if (action === 'screen-apply') {

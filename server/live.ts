@@ -32,7 +32,7 @@ const stamp = (path: string) => { const s = statSync(path, { throwIfNoEntry: fal
 const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js']
 
 // ---------- What the copy opens on
-type Kind = { name: 'next' | 'vite' | 'react-scripts'; major: number; react: number }
+type Kind = { name: 'next' | 'vite' | 'react-scripts'; major: number; react: number; /** TanStack Start, which newer Lovable apps are made with: Vite, but a server draws each page and there is no index.html */ start?: true }
 /** What the app is made with, from its installed packages: what runs is what is there */
 export function kindOf(repo: Repo, root: string): Kind {
   const packages = packagesOf(repo, root)
@@ -40,7 +40,7 @@ export function kindOf(repo: Repo, root: string): Kind {
   const name = (['next', 'react-scripts', 'vite'] as const).find(name => packages.has(name))
   if (!name) throw new NotLive('I can only show components live in React apps made with Next.js, Vite or Create React App for now', 'other')
   if (!major(name) || !major('react')) throw new NotLive('your app’s packages aren’t installed yet', 'packages')
-  return { name, major: major(name), react: major('react') }
+  return { name, major: major(name), react: major('react'), ...(name === 'vite' && packages.has('@tanstack/react-start') ? { start: true as const } : {}) }
 }
 
 /** The stylesheets every page of the app has: the ones its first file and the files it brings in import, in the app's own order */
@@ -51,6 +51,8 @@ function sheetsFrom(repo: Repo, entry: string) {
     seen.add(file)
     for (const m of (textAt(repo, file) ?? '').matchAll(/^\s*(?:import|export)\s+(?:(type\s)?[^'";]*?from\s*)?['"]([^'"]+)['"]/gm)) {
       if (m[1]) continue
+      // TanStack Start links its stylesheet by address: import css from "../styles.css?url"
+      m[2] = m[2].replace(/\?url$/, '')
       if (/\.(css|scss|sass|less)$/.test(m[2]) || /^@fontsource/.test(m[2])) {
         if (/\.module\.\w+$/.test(m[2])) continue
         const found = /^[.@~#/]/.test(m[2]) ? resolveIn(file, m[2], all) : []
@@ -149,7 +151,7 @@ const control = "button, input, textarea, select, a[href], [role=button], [role=
 const opener = "[aria-haspopup]:not([aria-haspopup=false])", popped = "[role=menu], [role=dialog], [role=alertdialog], [role=listbox], [role=tooltip], [data-radix-popper-content-wrapper] > *";
 // Something a person can see: words, a picture, a field, or an area with a color, a line or a shadow of its own
 const ground = at => getComputedStyle(at.closest("[data-declar-tile]") || document.body).backgroundColor;
-const seen = (el, under) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el), clear = c => c === under || /^transparent$|, 0\\)$|\\/ 0\\)$/.test(c); if (r.width < .5 || r.height < .5 || (r.width <= 1 || r.height <= 1) && !(r.width > 8 || r.height > 8)) return false; if (s.visibility === "hidden" || (el.checkVisibility && !el.checkVisibility({ opacityProperty: true }))) return false;
+const seen = (el, under) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el), clear = c => c === under || /^transparent$|^rgba\\(.*, 0\\)$|\\/ 0\\)$/.test(c); if (r.width < .5 || r.height < .5 || (r.width <= 1 || r.height <= 1) && !(r.width > 8 || r.height > 8)) return false; if (s.visibility === "hidden" || (el.checkVisibility && !el.checkVisibility({ opacityProperty: true }))) return false;
   return /^(img|svg|canvas|video|picture|input|textarea|select|progress|meter)$/i.test(el.tagName) || [...el.childNodes].some(n => n.nodeType === 3 && n.data.trim()) || !clear(s.backgroundColor) || s.backgroundImage !== "none" || s.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some(side => parseFloat(s["border" + side + "Width"]) > 0 && s["border" + side + "Style"] !== "none" && !clear(s["border" + side + "Color"])) };
 const spills = el => el.clientHeight > 0 && [...el.childNodes].some(n => n.nodeType === 3 && n.data.trim()) && el.scrollHeight - el.clientHeight > parseFloat(getComputedStyle(el).fontSize) * .8 && getComputedStyle(el).overflow === "visible";
 const blank = at => { const under = ground(at); return !document.querySelector(popped) && ![...at.querySelectorAll("*")].some(el => seen(el, under)) };
@@ -165,7 +167,7 @@ const statesOf = at => {
 // The app's own page color, read before the frame turns see-through around its tiles: its background token first, which changes with
 // the mode even where a page paints something else over it
 const pageColor = clear => {
-  const root = document.documentElement, body = document.body, none = c => /^transparent$|, 0\\)$|\\/ 0\\)$/.test(c);
+  const root = document.documentElement, body = document.body, none = c => /^transparent$|^rgba\\(.*, 0\\)$|\\/ 0\\)$/.test(c);
   for (const el of [root, body]) { el.style.removeProperty("background"); el.style.setProperty("transition", "none", "important") }
   const probe = body.appendChild(document.createElement("i")), token = ["var(--color-background)", "var(--background)", "hsl(var(--background))"].map(c => { probe.style.backgroundColor = c; return getComputedStyle(probe).backgroundColor }).find(c => !none(c)); probe.remove();
   const color = token || [body, root].map(el => getComputedStyle(el).backgroundColor).find(c => !none(c)) || (root.style.colorScheme === "dark" ? "#121212" : "#ffffff");
@@ -325,6 +327,23 @@ export default function Stage() {
 }
 `
 
+const startConfig = 'declar-live.vite.mjs'
+/** TanStack Start in the copy: the app's own Vite settings, without what answers pages or runs the app's server code. Start's code splitter
+ *  stays, because it takes the inside of server functions out of what a browser gets. Nothing of the app may load for a server at all,
+ *  whatever Start or an add-on calls its parts: that stops the copy rather than run it */
+const noServer = (config: string) => `import { loadConfigFromFile } from "vite";
+const flat = async list => (await Promise.all([await list].flat(Infinity).map(async p => { const got = await p; return Array.isArray(got) ? flat(got) : [got]; }))).flat();
+const pages = /^(tanstack-start-core:(dev-server|preview-server|dev-base-rewrite|post-build|load-env)|nitro|netlify|vite-plugin-(netlify|cloudflare|vercel)|cloudflare|vercel)/;
+const known = /^tanstack-start(-core:(config|:server-fn:.*|server-fn-resolver|validate-server-fn-id|capture-server-fn-module-lookup|import-protection.*|virtual-client-entry)|:(plugin-adapters|route-tree-client-plugin|start-manifest-.*))$/;
+const closed = { name: "declar-no-server", enforce: "pre", load: { order: "pre", handler(id, options) { if (options?.ssr || this.environment && this.environment.name !== "client") throw new Error("Declar runs no server code of the app: " + id); } } };
+export default async env => {
+  const app = (await loadConfigFromFile(env, ${JSON.stringify(config)}))?.config ?? {};
+  const plugins = (await flat(app.plugins ?? [])).filter(p => p && !pages.test(p.name ?? ""));
+  const strange = plugins.find(p => /^tanstack-start/.test(p.name ?? "") && !known.test(p.name));
+  if (strange || !plugins.some(p => /^tanstack-start-core::server-fn:/.test(p.name ?? ""))) throw new Error("Declar doesn't know this version of TanStack Start" + (strange ? ": " + strange.name : ""));
+  return { ...app, appType: "spa", plugins: [closed, ...plugins], server: { ...app.server, proxy: undefined } };
+};
+`
 type Set = { files: Map<string, string>; /** The page's address in the app */ page: string; base: string; /** Where Next puts what it makes */ dist: string }
 const slug = (id: string, i: number) => 'e' + i + '-' + id.replace(/[^\w-]+/g, '-')
 /** The files that make the copy open on a component: written in the copy only */
@@ -370,6 +389,21 @@ export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<st
     return { files, page: base + '/declar-live', base, dist: /\bdistDir:\s*(['"])([\w./-]+)\1/.exec(settings)?.[2] ?? '.next' }
   }
   const html = kind.name === 'vite' ? textAt(repo, own('index.html')) : ''
+  if (kind.start) {
+    const at = /\bsrcDirectory:\s*(['"])([\w./-]+)\1/.exec(settings)?.[2]?.replace(/^\.\/|\/$/g, '') ?? 'src'
+    const every = there(['tsx', 'jsx'].map(e => at + '/routes/__root.' + e))
+    if (!every || !config) throw new NotLive('I couldn’t find the route your app’s pages share', 'other')
+    const text = textAt(repo, every) ?? '', main = folder + '/main' + end
+    put({})
+    files.set(main, (typed ? '// @ts-nocheck\n' : '') + sheetsFrom(repo, every).map(s => 'import ' + JSON.stringify(s.startsWith('package:') ? s.slice(8) : from(main, s)) + ';\n').join('')
+      + 'import { createElement } from "react";\nimport { createRoot } from "react-dom/client";\nimport Stage from "./stage";\ncreateRoot(document.getElementById("root")).render(createElement(Stage));\n')
+    // The page's own classes and language, where the root route writes them as plain words
+    const words = (tag: string) => { const given = new RegExp('<' + tag + '\\b([^>]*)>').exec(text)?.[1] ?? ''; return [...given.matchAll(/(?<![\w-])(className|lang|dir|data-[\w-]+)="([^"<>]*)"/g)].map(m => ' ' + (m[1] === 'className' ? 'class' : m[1]) + '="' + m[2] + '"').join('') }
+    const fonts = [...new Set(text.match(sheet) ?? [])].map(f => '<link rel="stylesheet" href="' + f + '">').join('')
+    files.set(own('index.html'), `<!doctype html><html${words('html')}><head><meta charset="utf-8">${fonts}</head><body${words('body')}><div id="root"></div><script type="module" src="/${posix.relative(root || '.', main)}"></script></body></html>\n`)
+    files.set(own(startConfig), noServer(posix.basename(config)))
+    return { files, page: base + '/', base, dist: '' }
+  }
   if (html === undefined) throw new NotLive('I couldn’t find the page your app starts from', 'other')
   const src = kind.name === 'vite' ? [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/g)].map(m => m[1]).filter(s => !/^(https?:)?\/\//.test(s)).at(-1) : undefined
   const entry = src ? there([src.replace(/^\.?\//, ''), 'src/' + src.replace(/^\.?\//, '')]) : there(['src/index.tsx', 'src/index.jsx', 'src/index.ts', 'src/index.js'])
@@ -418,7 +452,7 @@ const types: Record<string, string> = { js: 'text/javascript', mjs: 'text/javasc
 const viteWords = /^(import|url|raw|inline|react|component|used|direct|v=[\da-f]{1,16}|t=\d{1,16})=?$/
 /** What an address stands for: a file of the copy the door reads itself, or one the dev server has to make first. Undefined for all
  *  else. The app's own code never sees an address a component wrote: a name that ends like a file (/api/logout.svg) isn't one */
-export function servedBy(kind: Kind['name'], dir: string, cwd: string, base: string, dist: string) {
+export function servedBy(kind: Kind['name'], dir: string, cwd: string, base: string, dist: string, /** Its code holds server code beside the rest: only what the dev server has taken that out of is given */ start = false) {
   const real = realpathSync(dir)
   /** A file inside the copy, never one a link leads to outside it, nor one that holds settings */
   const within = (path: string) => { try { const at = realpathSync(path); return at.startsWith(real + sep) && statSync(at).isFile() && !/^\.env/.test(basename(at)) ? at : undefined } catch { return undefined } }
@@ -438,7 +472,12 @@ export function servedBy(kind: Kind['name'], dir: string, cwd: string, base: str
     if (kind === 'react-scripts') return /^\/static\/(js|css|media)\/[\w.~-]+$/.test(path) ? { make: address.pathname } : undefined
     const words = address.search.slice(1).split('&').filter(Boolean)
     if (words.some(w => !viteWords.test(w))) return undefined
+    if (start && (/(^|\/)[^/]*\.server(\.\w+)*$|^(?!.*\/node_modules\/).*\/server\//i.test(path) || /\.[cm]?[jt]sx?$/i.test(path) && words.some(w => /^(raw|url|inline)/.test(w)))) return undefined
     const file = path.startsWith('/@fs/') ? within(path.slice(4)) : within(join(cwd, path))
+    // On a disk where Page.TS is page.ts, the dev server would hand out the first one as it was written
+    if (start && file && realpathSync.native(file) !== file) return undefined
+    // Start puts an empty stand-in where the app's page would have brought in a server-only file
+    if (start && /^\/@id\/__x00__tanstack-start-import-protection:[\w:=-]+$/.test(path) && !words.length) return { make: address.pathname }
     return file || /^\/@(vite\/(client|env)|react-refresh)$/.test(path) || /^\/@id\/(__x00__)?@?\w[\w.-]{0,60}([/:]@?\w[\w.-]{0,60}){0,8}$/.test(path) && !words.some(w => /^(raw|url|inline)/.test(w)) ? { make: address.pathname + address.search } : undefined
   }
 }
@@ -461,7 +500,7 @@ export function googleFonts(own: string) {
     }
   }
 }
-export type Door = { /** Its name is made up anew each time Declar starts, so no other page or program that is open can guess where to read the app's code */ origin: string; to?: { port: number; page: string; serves: ReturnType<typeof servedBy>; fonts?: ReturnType<typeof googleFonts> }; /** What it turned away, the latest last */ refused: string[]; /** Called before the page is served: the copy is brought up to date */ before?: () => Promise<void>; seen: number; close: () => void }
+export type Door = { /** Its name is made up anew each time Declar starts, so no other page or program that is open can guess where to read the app's code */ origin: string; to?: { port: number; page: string; serves: ReturnType<typeof servedBy>; /** A TanStack Start app */ start?: true; fonts?: ReturnType<typeof googleFonts> }; /** What it turned away, the latest last */ refused: string[]; /** Called before the page is served: the copy is brought up to date */ before?: () => Promise<void>; seen: number; close: () => void }
 /** One door for as long as Declar runs, so Declar's own page can name it as the only address it may frame. `parent` is that page's */
 export function openDoor(parent: () => string): Promise<Door> {
   return new Promise((done, fail) => {
@@ -485,9 +524,12 @@ export function openDoor(parent: () => string): Promise<Door> {
       if (what && 'read' in what) { res.writeHead(200, { ...always, 'content-type': types[extname(what.read).slice(1).toLowerCase()] ?? 'application/octet-stream', 'cache-control': 'no-cache' }); return createReadStream(what.read).on('error', () => res.destroy()).pipe(res) }
       const ask = request({ host: '127.0.0.1', port: to.port, path: what ? what.make : to.page, headers: { host: '127.0.0.1:' + to.port, accept: page ? 'text/html' : req.headers.accept ?? '*/*', 'accept-encoding': 'identity' } }, from => {
         const head: Record<string, string> = { ...always, 'content-type': from.headers['content-type'] ?? 'text/plain', 'cache-control': page ? 'no-store' : from.headers['cache-control'] ?? 'no-cache', ...(from.headers.etag ? { etag: from.headers.etag } : {}) }
-        if (!page) { res.writeHead(from.statusCode ?? 502, head); return from.pipe(res) }
+        const map = to.start && /javascript/.test(head['content-type'])
+        if (!page && !map) { res.writeHead(from.statusCode ?? 502, head); return from.pipe(res) }
         let text = ''
         from.setEncoding('utf8'); from.on('data', data => { text += data })
+        // A script's source map holds the file as it was written, server code and all
+        if (!page) return void from.on('end', () => res.writeHead(from.statusCode ?? 502, head).end(text.replace(/\bsourceMappingURL=data:[^\s"'`]*/g, '')))
         from.on('end', () => {
           res.writeHead(from.statusCode ?? 502, { ...head, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': rules(own, parent()), 'referrer-policy': 'no-referrer' })
           const start = '<script>' + guard + '</script><style>nextjs-portal,vite-error-overlay{display:none!important}</style>'
@@ -507,15 +549,27 @@ export const frameAt = (door: Door, ask: { name?: string; tiles?: true; props?: 
 
 /** Vite makes an app's packages ready while the first page asks for them, and then tells the page to load again over a socket the
  *  frame doesn't have. So everything the page needs is asked for once before anyone sees it, until none of it is out of date */
+const askDev = (port: number, path: string) => new Promise<{ status: number; text: string }>(done => { const ask = request({ host: '127.0.0.1', port, path, headers: { accept: '*/*' }, timeout: 30_000 }, res => { let text = ''; res.setEncoding('utf8'); res.on('data', d => { text += d }); res.on('end', () => done({ status: res.statusCode ?? 0, text })) }); ask.on('error', () => done({ status: 0, text: '' })); ask.on('timeout', () => ask.destroy()); ask.end() })
+const brings = (text: string) => [...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\bsrc=)["'](\/[^"'\s]+)["']/g)].map(m => m[1])
+/** A browser says only that a file didn't load. Which one, and why, as the dev server has it; undefined when all of them do load */
+async function unloaded(port: number, from: string, serves: (address: URL) => unknown) {
+  const seen = new Set([from]), queue = [from]
+  while (queue.length && seen.size < 500) {
+    const path = queue.pop()!, name = path.replace(/[?#].*/, '')
+    if (!serves(new URL(path, 'http://127.0.0.1'))) return 'It brings in a file that can’t be opened here: ' + name
+    const got = await askDev(port, path), said = /"message":\s*"((?:\\.|[^"\\])*)"/.exec(got.text)?.[1]
+    if (got.status >= 400 && got.status !== 504) return said ? (JSON.parse('"' + said + '"') as string) : name + ' can’t be built.'
+    for (const next of brings(got.text)) if (!seen.has(next) && !next.includes('/node_modules/')) { seen.add(next); queue.push(next) }
+  }
+}
 async function warm(port: number, page: string, signal: AbortSignal, /** The examples the page must know of: Vite takes a moment to see that a file changed */ wanted: string[] = []) {
-  const get = (path: string) => new Promise<{ status: number; text: string }>(done => { const ask = request({ host: '127.0.0.1', port, path, headers: { accept: '*/*' }, timeout: 30_000 }, res => { let text = ''; res.setEncoding('utf8'); res.on('data', d => { text += d }); res.on('end', () => done({ status: res.statusCode ?? 0, text })) }); ask.on('error', () => done({ status: 0, text: '' })); ask.on('timeout', () => ask.destroy()); ask.end() })
   for (let round = 0, last = ''; round < 30; round++) {
     const seen = new Set<string>([page]), queue = [page], ready = new Set<string>()
     let old = false
     const work = async () => { while (queue.length && !signal.aborted && seen.size < 5000) {
-      const got = await get(queue.pop()!)
+      const got = await askDev(port, queue.pop()!)
       if (got.status === 504) old = true
-      for (const m of got.text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\bsrc=)["'](\/[^"'\s]+)["']/g)) { if (!seen.has(m[1])) { seen.add(m[1]); queue.push(m[1]) } if (/[?&]v=/.test(m[1])) ready.add(m[1]) }
+      for (const next of brings(got.text)) { if (!seen.has(next)) { seen.add(next); queue.push(next) } if (/[?&]v=/.test(next)) ready.add(next) }
     } }
     // One after another at first: the page alone, then all it names
     await work()
@@ -528,7 +582,7 @@ async function warm(port: number, page: string, signal: AbortSignal, /** The exa
 }
 
 // ---------- The copy
-export type Copy = { url: string; kind: Kind['name']; /** Only a Mac shuts the copy itself in */ shut: boolean; /** Which examples the page it serves was built with */ holds: () => Record<string, string>; /** Brings it up to date with the project and its examples */ fresh: () => Promise<void>; output: () => string; stop: () => void }
+export type Copy = { url: string; kind: Kind['name']; /** Only a Mac shuts the copy itself in */ shut: boolean; /** Which examples the page it serves was built with */ holds: () => Record<string, string>; /** Brings it up to date with the project and its examples */ fresh: () => Promise<void>; /** Why an example's files don't load: undefined when they do, and only Vite says it file by file */ unloaded?: (id: string) => Promise<string | undefined>; output: () => string; stop: () => void }
 /** Runs a copy of the app that opens on its components. It has none of the app's secrets and nothing of the person's account; on a
  *  Mac it is also shut in (server/box.ts). Only what the app's kind is started with runs, never a script of the app's own */
 /** Says when the app's packages last changed: an install touches one of these */
@@ -589,7 +643,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     const setNow = () => {
       given = kept()
       const set = setFor(repo, root, kind, given, system())
-      for (const file of repoFiles(repo, ['*.css', '*.scss', '*.less', '*.html'], 1_000_000)) { const text = set.files.get(file) ?? (mayCopy(repo, file) ? textAt(repo, file) : undefined), swapped = text && google.swap(text); if (swapped && swapped !== text) set.files.set(file, swapped) }
+      for (const file of new Set([...repoFiles(repo, ['*.css', '*.scss', '*.less', '*.html'], 1_000_000), ...[...set.files.keys()].filter(f => f.endsWith('.html'))])) { const text = set.files.get(file) ?? (mayCopy(repo, file) ? textAt(repo, file) : undefined), swapped = text && google.swap(text); if (swapped && swapped !== text) set.files.set(file, swapped) }
       return set
     }
     const set = setNow()
@@ -609,7 +663,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     const cwd = join(dir, root), bin = (path: string) => [join(cwd, 'node_modules', path), join(dir, 'node_modules', path)].find(existsSync)
     const line = devScript({ ...repo, path: join(repo.path, root) })?.line ?? ''
     const start = kind.name === 'next' ? [bin('next/dist/bin/next'), 'dev', ...(/--(webpack|turbopack|turbo)\b/.exec(line)?.slice(0, 1) ?? []), '--port', String(port), '--hostname', '127.0.0.1']
-      : kind.name === 'vite' ? [bin('vite/bin/vite.js'), ...(line.match(/--(?:config|mode)[ =][\w./-]+/g) ?? []).flatMap(a => a.split(/[ =]/)), '--port', String(port), '--strictPort', '--host', '127.0.0.1']
+      : kind.name === 'vite' ? [bin('vite/bin/vite.js'), ...(line.match(set.files.has(posix.join(root || '.', startConfig)) ? /--mode[ =][\w./-]+/g : /--(?:config|mode)[ =][\w./-]+/g) ?? []).flatMap(a => a.split(/[ =]/)), ...(set.files.has(posix.join(root || '.', startConfig)) ? ['--config', startConfig] : []), '--port', String(port), '--strictPort', '--host', '127.0.0.1']
         : [bin('react-scripts/bin/react-scripts.js'), 'start']
     if (!start[0]) throw new NotLive('your app’s packages aren’t installed yet', 'packages')
     fonts = await fontDoor()
@@ -670,8 +724,8 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     // Many components open at once: they wait for the same update
     let last = Promise.resolve()
     const fresh = door.before = () => last = last.then(update, update)
-    door.to = { port, page: set.page, serves: servedBy(kind.name, dir, cwd, set.base, set.dist), fonts: google }
+    door.to = { port, page: set.page, serves: servedBy(kind.name, dir, cwd, set.base, set.dist, kind.start), ...(kind.start ? { start: true as const } : {}), fonts: google }
     keepPackages(pack, repo)
-    return { url: 'http://127.0.0.1:' + port, kind: kind.name, shut: canBox(), holds: () => holds, fresh: () => fresh().catch(() => undefined), output: () => output, stop }
+    return { url: 'http://127.0.0.1:' + port, kind: kind.name, shut: canBox(), holds: () => holds, fresh: () => fresh().catch(() => undefined), ...(kind.name === 'vite' ? { unloaded: async (id: string) => { const file = [...put.keys()].find(f => f.replace(/\.\w+$/, '').endsWith('/' + slug(id, Object.keys(given).indexOf(id)))), to = door.to; return file && to?.port === port ? unloaded(port, set.base + '/' + posix.relative(root || '.', file), to.serves) : undefined } } : {}), output: () => output, stop }
   } catch (error) { stop(); throw error }
 }

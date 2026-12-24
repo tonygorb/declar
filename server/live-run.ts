@@ -52,6 +52,7 @@ export function startRequest(stuck: Stuck | undefined, detail?: string) {
 export function shortly(why: string): { say: string; fix: boolean } {
   if (/^nothing to draw/i.test(why)) return { say: 'It has nothing to draw', fix: false }
   if (/^(The example|The agent|It drew nothing)/.test(why)) return { say: 'I couldn’t write an example for it', fix: true }
+  if (notLoaded.test(why)) return { say: 'It stopped with an error', fix: true }
   if (/must be used within|\bprovider\b|\bcontext\b|\bstore\b/i.test(why)) return { say: 'It needs something only your app sets up', fix: true }
   if (/\b(data|database|server|fetch\w*|api|quer(y|ies)|session)\b/i.test(why)) return { say: 'It needs data from your app’s server', fix: true }
   return /error|undefined|null|not a function|not found|Can.t|Cannot|kept the page busy|can’t be built|Its code didn’t load|Invalid/i.test(why) ? { say: 'It stopped with an error', fix: true } : { say: 'I couldn’t write an example for it', fix: true }
@@ -147,12 +148,21 @@ async function write(repo: Repo, run: Run, round = 0) {
   if (!round && run.state === 'ready' && !run.trouble && !run.stop.signal.aborted && wantedExamples(repo, componentsNow(repo)).length) await write(repo, run)
 }
 /** What Declar's page heard from a frame: the component stopped with an error, or drew nothing */
-export function failedLive(repo: Repo, id: string, why: string, /** The example it drew: a page that was older says nothing about the one there is now */ v?: string) {
+export async function failedLive(repo: Repo, id: string, why: string, /** The example it drew: a page that was older says nothing about the one there is now */ v?: string) {
   if (now?.repo !== repo.id || now.state !== 'ready' || v && v !== versionsOf(allDrawn(keptExamples(repo).made))[id]) return liveState(repo)
+  // A file that didn't load isn't the example's fault: a busy computer is enough. The page has opened it again by now, and the copy
+  // says whether a file is really broken. When none is, the agent isn't asked
+  const run = now
+  if (notLoaded.test(why) && run.copy?.unloaded) {
+    const broken = await run.copy.unloaded(id).catch(() => undefined)
+    if (now !== run || !broken) return liveState(repo)
+    why = broken
+  }
   failedExample(repo, id, why)
-  void write(repo, now)
+  void write(repo, run)
   return liveState(repo)
 }
+const notLoaded = /dynamically imported module|importing a module script|Its code didn’t load/i
 /** "Ask Declar to fix": the agent writes the example once more, with what went wrong. Only a person asks for this, once for each */
 export function againLive(repo: Repo, ids: string[]) {
   if (now?.repo !== repo.id || now.state !== 'ready') return liveState(repo)

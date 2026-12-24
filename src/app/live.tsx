@@ -164,7 +164,7 @@ export function LiveBoard({ repo, address, dark, max = 1, busy = false, stamp = 
   useEffect(() => { onSaid?.(said) }, [said, onSaid])
   // Packages may still be made ready while the first page asks for them: what stopped is opened once more before anyone hears of it
   // A frame older than an example is opened again too, a few times: that is never a failure of the component
-  const due = (id: string, s: Said) => (s.failed && !skip.current.has(id) || s.missing) && (tries.current.get(id) ?? 0) < (s.missing ? 3 : 1)
+  const due = (id: string, s: Said) => (s.failed && !skip.current.has(id) || s.missing) && (tries.current.get(id) ?? 0) < (s.missing || notLoaded(s) ? 3 : 1)
   useEffect(() => { if (!busy) tries.current.clear() }, [address, busy])
   const wait = Object.entries(said).filter(([id, s]) => due(id, s)).map(([id]) => id).join('\n')
   useEffect(() => {
@@ -180,6 +180,8 @@ export function LiveBoard({ repo, address, dark, max = 1, busy = false, stamp = 
   return <div className="lboard" ref={box}><BoardContext.Provider value={board}>{children}</BoardContext.Provider>
     {address && <iframe key={address + round} ref={frame} className="lover" inert tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" title="" style={{ colorScheme: dark ? 'dark' : 'light' }} src={framed(address, { tiles: true, dark })} />}</div>
 }
+/** Its files didn't come: a busy computer is enough for that, so it is opened again a few times */
+const notLoaded = (said?: Said) => /dynamically imported module|importing a module script|Its code didn’t load/i.test(said?.failed ?? '')
 function tellFailed(repo: string, address: string | undefined, { name, v }: Ask, said: Said) {
   const why = said.failed ?? (said.drawn?.settled && said.drawn.empty && !said.opens && !said.own ? 'It drew nothing.' : undefined), key = [repo, address, name, v].join(' ')
   if (!address || !why || reported.has(key)) return
@@ -192,7 +194,7 @@ export function LiveTile({ id, ask, width, className }: { id: string; ask?: Ask;
   useLayoutEffect(() => { board.put(id, ask && el.current ? { ask, el: el.current, width } : undefined) })
   useEffect(() => () => board.put(id, undefined), [id])
   const said = board.said[id], own = !!ask && !!board.address && !said?.failed && (said?.own || said?.opens || !!width)
-  if (said?.missing && board.gone(id)) return <div ref={el} className={cx(className, 'ltile none')}><b>Can’t be shown yet</b><span>It stopped with an error</span></div>
+  if ((said?.missing || notLoaded(said)) && board.gone(id)) return <div ref={el} className={cx(className, 'ltile none')}><b>Can’t be shown yet</b><span>It stopped with an error</span></div>
   return <div ref={el} className={cx(className, 'ltile')} data-live={ask ? id : undefined}>{own && <OwnFrame address={board.address} ask={ask} dark={board.dark} max={board.max} width={width} held={said?.opens || said?.own || !!ask.part} onBad={why => board.bad(id, why)} onLost={() => board.lost(id)} />}</div>
 }
 
@@ -246,7 +248,7 @@ export function LiveMain({ repo, address, ask, dark, title, width, busy = false,
       // A tall one gets the room it needs when it first shows; after that nothing moves
       if (got.box && !done.current) { done.current = true; setTall(Math.max(!low ? 280 : said.current.opens ? 248 : 200, Math.min(640, Math.round((said.current.drawn?.height ?? 0) + 48)))) }
       onSaid(said.current)
-      if (said.current.failed && !round) { setTimeout(() => setRound(1), 1500); return }
+      if (said.current.failed && round < (notLoaded(said.current) ? 3 : 1)) { setTimeout(() => setRound(round + 1), 1500); return }
       if (!waits.current) tellFailed(repo, address, now.current.ask, said.current)
     }
     window.addEventListener('message', hear)

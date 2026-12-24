@@ -84,7 +84,7 @@ test('an example that asks for a file its package doesn’t have is refused befo
 })
 test('why one can’t be shown is said in a few words, with a fix only where one could help', () => {
   for (const [why, say, fix] of [['Nothing to draw: it only sets a value', 'It has nothing to draw', false], ['useX must be used within XProvider', 'It needs something only your app sets up', true], ['It reads the session from the server', 'It needs data from your app’s server', true],
-    ['Cannot read properties of undefined', 'It stopped with an error', true], ['The example may not use globalThis.', 'I couldn’t write an example for it', true], ['The example imports next/router-context, which the app doesn’t have.', 'I couldn’t write an example for it', true]] as const) assert.deepEqual(shortly(why), { say, fix }, why)
+    ['Cannot read properties of undefined', 'It stopped with an error', true], ['Failed to fetch dynamically imported module: http://x.localhost/src/declar-live/e1-side-nav.tsx', 'It stopped with an error', true], ['The example may not use globalThis.', 'I couldn’t write an example for it', true], ['The example imports next/router-context, which the app doesn’t have.', 'I couldn’t write an example for it', true]] as const) assert.deepEqual(shortly(why), { say, fix }, why)
 })
 test('the request for a person’s own agent never asks to turn off a sign-in, and holds no key', () => {
   for (const stuck of ['start', 'signin'] as const) {

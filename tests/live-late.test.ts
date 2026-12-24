@@ -37,5 +37,11 @@ test('an example that arrives after the page opened is built, and only then said
     examples = { ...examples, late: of('Late', 'again ') }
     await copy.fresh()
     assert.notEqual(copy.holds().late, was); assert.equal(copy.holds().first, versionsOf(examples).first)
+    // A browser says only "Failed to fetch dynamically imported module": the copy says whether a file is broken, and which
+    assert.equal(await copy.unloaded!('first'), undefined)
+    examples = { ...examples, gone: { code: 'import { Gone } from "../components/Gone";\nexport default function Example() { return <Gone /> }', of: 'x' } }
+    await copy.fresh()
+    assert.match(await copy.unloaded!('gone') ?? '', /components\/Gone/)
+    assert.equal(await copy.unloaded!('late'), undefined)
   } finally { copy?.stop(); door.close() }
 })
