@@ -141,9 +141,11 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
   const waiting = run.status === 'asking' || run.status === 'wont-start'
   const ended = run.status === 'done' || run.status === 'stopped'
   const capturing = run.captures.find(c => c.status === 'capturing')
-  const left = ended ? leftOut(run.captures, providerNames[agent ?? 'claude'], skippedIn(run.steps).limit) : undefined
+  // Its screens are all from before this import, which took none: what was left out then isn't this one's news
+  const taken = run.captures.filter(c => c.status === 'done'), kept = ended && taken.length > 0 && !taken.some(c => (c.at ?? '') >= run.started)
+  const left = ended && !kept ? leftOut(run.captures, providerNames[agent ?? 'claude'], skippedIn(run.steps).limit) : undefined
   // Not one page loaded: the step says why
-  const nothing = !run.captures.some(c => c.status === 'done') && !left ? run.steps.find(step => step.bad && step.text.startsWith('Couldn’t capture')) : undefined
+  const nothing = (kept || !taken.length) && !left ? run.steps.find(step => step.bad && step.text.startsWith('Couldn’t capture')) : undefined
   const port = run.error && (/^EADDRINUSE :(\d{2,5})$/.exec(run.error)?.[1] ?? /^Port (\d{2,5}) is in use$/.exec(run.error)?.[1])
   // The command that failed: the install, or the dev script (its run line)
   const failedCommand = [...run.steps].reverse().find(step => step.bad)?.text ?? run.command
@@ -256,7 +258,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
     </div>}
     {ended && !skipped && nothing && <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b></div>
-      <div className="d-ans"><p>{/ timed out$/.test(nothing.value) ? 'The app at ' + nothing.value.replace(/ timed out$/, '') + ' was still loading after 30 seconds' : /^nothing answers/.test(nothing.value) ? 'N' + nothing.value.slice(1) : 'I couldn’t capture the pages: ' + nothing.value}, so there are no screens yet. Try again, or skip it; the change doesn’t need them.</p></div>
+      <div className="d-ans"><p>{/ timed out$/.test(nothing.value) ? 'The app at ' + nothing.value.replace(/ timed out$/, '') + ' was still loading after 30 seconds' : /^nothing answers/.test(nothing.value) ? 'N' + nothing.value.slice(1) : 'I couldn’t capture the pages: ' + nothing.value}{kept ? '. The screens from before are still here.' : ', so there are no screens yet.'} Try again, or skip it; the change doesn’t need them.</p></div>
       <div className="d-sources"><button className="d-btn" onClick={() => void state.again(run.thread)}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>
         <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
     </div>}

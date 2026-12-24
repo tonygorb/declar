@@ -663,7 +663,7 @@ test('One count for an import, in founder words: card, page and message agree on
   const run = adopt.startImport(repo)
   const proposal = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
   // 326 tokens + 11 kept whole = 337 variables; brand.default's brand_b_light kept as written is part of its token
-  assert.deepEqual(importCounts(proposal.changes), { tokens: 326, kept: 11, total: 337, modes: 3 })
+  assert.deepEqual(importCounts(proposal.changes), { tokens: 326, kept: 11, total: 337, modes: 3, components: 0 })
   assert.equal(importLine(proposal.changes), '337 from the file · 326 tokens · 11 kept as written · 3 modes')
   // Design's words for the Add answer (design questions on 02fd62c), word for word
   const adoptSource = readFileSync(new URL('../src/app/adopt.tsx', import.meta.url), 'utf8')

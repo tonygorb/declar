@@ -486,7 +486,7 @@ function prepare(repo: Repo) {
       options: [{ id: 'scale', label: 'Make a type scale now' }, { id: 'keep', label: 'Keep the font sizes for now', recommended: true }] })
   }
   const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${files.map(file => file.file).join(', ')}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
-  return { steps, questions, changes, proposal: proposal.id, summary: summaryText(summaryFacts(best, result, plan, questions)), facts: summaryFacts(best, result, plan, questions),
+  return { steps, questions, changes, proposal: proposal.id, summary: summaryText(summaryFacts(best, result, plan, questions, changes)), facts: summaryFacts(best, result, plan, questions, changes),
     source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes, ...(files.length > 1 ? { files: files.map(file => file.file), from } : {}) } as ImportRun['source'] }
 }
 
@@ -505,8 +505,12 @@ export function startImport(repo: Repo) {
   if (pending) { try { installer = managerOf(repo, JSON.parse(readFileSync(join(repo.path, 'package.json'), 'utf8'))) + ' install' } catch { throw new Error(pending + ' isn’t installed, and this folder has no package.json to install it into.') } }
   const prepared: ReturnType<typeof prepare> = pending ? { steps: [], questions: [], changes: [], proposal: undefined as unknown as string, summary: '', facts: undefined as unknown as SummaryFacts,
     source: { file: 'node_modules/' + pending, kind: 'js', tokens: 0, colors: 0, modes: [] } } : prepare(repo)
+  // Importing again keeps the screens there are, and the pages added or taken off by hand, as Capture again does: they come back
+  // when it takes none, and a skip took them for good (24 Dec)
+  const held = previous?.captures.some(item => item.status === 'done') ? previous.captures : previous?.held
   const run: ImportRun = {
-    thread: thread.id, started: thread.created, finished: new Date().toISOString(), status: 'asking', folder: home(repo.path), captures: [], ...prepared, ...(pending ? { pending, proposal: undefined, facts: undefined } : {}),
+    thread: thread.id, started: thread.created, finished: new Date().toISOString(), status: 'asking', folder: home(repo.path), captures: [], ...(held ? { held } : {}),
+    ...(previous?.added ? { added: previous.added } : {}), ...(previous?.removed ? { removed: previous.removed } : {}), ...prepared, ...(pending ? { pending, proposal: undefined, facts: undefined } : {}),
     command: dev?.command, script: dev?.script, ...(listed ? { scripts: listed } : {}), ask: dev ? 'run' : 'url', trusted: previous?.trusted,
     ...(dev && notInstalled(repo) ? { install: dev.manager + ' install' } : {}), ...(pending ? { install: installer, ask: 'run' as const } : {})
   }
@@ -521,12 +525,12 @@ function swatch(system: System, key: string) {
   try { const rgb = toRgb(resolveToken(system.tokens, key).value as DtcgColor); return rgb ? hexOf(rgb) : key } catch { return key }
 }
 
-function summaryFacts(best: Read, result: ReturnType<typeof importTokens>, imported: ImportPlan, questions: Question[]): SummaryFacts {
+function summaryFacts(best: Read, result: ReturnType<typeof importTokens>, imported: ImportPlan, questions: Question[], changes: Change[]): SummaryFacts {
   const tokens = Object.entries(result.tokens)
-  const colors = tokens.filter(([, token]) => token.type === 'color').length
+  const colors = tokens.filter(([, token]) => token.type === 'color').length, { components } = importCounts(changes)
   // D072 (design questions, bug 93): nothing is dropped; what Declar can't read yet comes in as written, counted with the
   // same count the change's card and page show (shared importCounts)
-  return { kind: best.kind, ...(best.parts.some(part => part.kind === 'css' && !/\.(css|scss|sass|less|pcss)$/.test(part.file)) ? { config: true as const } : {}), ...(best.leftOut ? { leftOut: best.leftOut } : {}), ...(best.js ? { source: best.js.name, used: best.js.used } : {}), colors, other: tokens.length - colors, modes: result.modes ?? [], matching: imported.matching, replaced: imported.replaced.length, moded: imported.moded.length, newModes: imported.newModes, clashes: imported.clashes.length, added: imported.added.length, kept: importCounts(imported.changes).kept, questions: questions.length, tokens: tokens.length }
+  return { kind: best.kind, ...(best.parts.some(part => part.kind === 'css' && !/\.(css|scss|sass|less|pcss)$/.test(part.file)) ? { config: true as const } : {}), ...(best.leftOut ? { leftOut: best.leftOut } : {}), ...(best.js ? { source: best.js.name, used: best.js.used } : {}), colors, other: tokens.length - colors, modes: result.modes ?? [], matching: imported.matching, replaced: imported.replaced.length, moded: imported.moded.length, newModes: imported.newModes, clashes: imported.clashes.length, added: imported.added.length, ...(components ? { components } : {}), kept: importCounts(imported.changes).kept, questions: questions.length, tokens: tokens.length }
 }
 
 /** Capture again sets the screens aside, and brings them back when it takes none: a capture that failed left Screens empty (test

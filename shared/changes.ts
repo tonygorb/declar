@@ -210,7 +210,7 @@ export function touches(proposal: Pick<Proposal, 'changes'> & { rationale?: stri
   // The revert of an import removes what it brought: say how many go, not "0 tokens" over a list of them (journey sims round 3, Rae)
   const removed = proposal.changes.filter(change => change.kind === 'token' && !change.value).length
   if ((n('modes') || n('unread')) && removed && !importCounts(proposal.changes).total) return plural(removed, 'token') + ' removed'
-  if (n('modes') || n('unread')) { const c = importCounts(proposal.changes); return [c.tokens.toLocaleString('en-US') + (c.tokens === 1 ? ' token' : ' tokens'), c.kept ? c.kept.toLocaleString('en-US') + ' kept as written' : '', c.modes > 1 ? plural(c.modes, 'mode') : '', lines ? plural(lines, 'line') : ''].filter(Boolean).join(' · ') }
+  if (n('modes') || n('unread')) { const c = importCounts(proposal.changes); return [c.tokens.toLocaleString('en-US') + (c.tokens === 1 ? ' token' : ' tokens'), c.kept ? c.kept.toLocaleString('en-US') + ' kept as written' : '', c.modes > 1 ? plural(c.modes, 'mode') : '', c.components ? plural(c.components, 'component') : '', lines ? plural(lines, 'line') : ''].filter(Boolean).join(' · ') }
   return [n('token') && plural(n('token'), 'token'), n('component') && plural(n('component'), 'component'), n('guideline') && plural(n('guideline'), 'guideline'),
     n('modes') && 'modes', lines && plural(lines, 'line')].filter(Boolean).join(', ')
 }
@@ -474,18 +474,21 @@ export function importCounts(changes: Change[]) {
   const tokens = new Set(changes.flatMap(change => change.kind === 'token' && change.value ? [change.id] : []))
   const kept = changes.filter(change => change.kind === 'unread' && change.value && !tokens.has(change.id)).length
   const modes = (changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined)?.length ?? 0
-  return { tokens: tokens.size, kept, total: tokens.size + kept, modes }
+  const components = changes.filter(change => change.kind === 'component' && change.value).length
+  return { tokens: tokens.size, kept, total: tokens.size + kept, modes, components }
 }
-/** "365 from the file · 352 tokens · 13 kept as written · 3 modes": the parts that apply, in founder words (never "unreads") */
+/** "365 from the file · 352 tokens · 13 kept as written · 3 modes · 27 components": the parts that apply, in founder words (never
+ *  "unreads"). An import that brings only components says only them: its card read "0 from the file · 0 tokens" (24 Dec) */
 export function importLine(changes: Change[], lead = 'from the file') {
   const n = importCounts(changes)
   const count = (value: number, one: string, many = one + 's') => value.toLocaleString('en-US') + ' ' + (value === 1 ? one : many)
-  return [n.total.toLocaleString('en-US') + ' ' + lead, count(n.tokens, 'token'), n.kept ? n.kept.toLocaleString('en-US') + ' kept as written' : '', n.modes > 1 ? count(n.modes, 'mode') : ''].filter(Boolean).join(' · ')
+  if (!n.total && n.components) return count(n.components, 'component')
+  return [n.total.toLocaleString('en-US') + ' ' + lead, count(n.tokens, 'token'), n.kept ? n.kept.toLocaleString('en-US') + ' kept as written' : '', n.modes > 1 ? count(n.modes, 'mode') : '', n.components ? count(n.components, 'component') : ''].filter(Boolean).join(' · ')
 }
 
 /** What Declar's message about an import says, saved with the run so the message is written from it each time the run is
  *  read: a run saved by an earlier version reads in today's words (usability recheck-02fd62c) */
-export type SummaryFacts = { kind: string; /** Some of these are in a Tailwind 3 config or its classes, not in a stylesheet */ config?: true; /** D096: another version of the system, found and left out, in one line */ leftOut?: string; /** A JavaScript tokens package, named in the summary (D097), and the themes the app imports from it */ source?: string; used?: string[]; colors: number; other: number; modes: string[]; matching: number; replaced: number; moded: number; newModes: string[]; clashes: number; added: number; kept: number; questions: number; tokens: number }
+export type SummaryFacts = { kind: string; /** Some of these are in a Tailwind 3 config or its classes, not in a stylesheet */ config?: true; /** D096: another version of the system, found and left out, in one line */ leftOut?: string; /** A JavaScript tokens package, named in the summary (D097), and the themes the app imports from it */ source?: string; used?: string[]; colors: number; other: number; modes: string[]; matching: number; replaced: number; moded: number; newModes: string[]; clashes: number; added: number; /** The components it brings in */ components?: number; kept: number; questions: number; tokens: number }
 export function summaryText(f: SummaryFacts) {
   const known = f.replaced + f.moded + f.matching + f.clashes
   const lead = (f.kind === 'css' ? (f.config ? 'Your styles hold ' : 'Your CSS defines ') : f.kind === 'js' ? (f.source ?? 'The package') + ' holds ' : 'Your tokens file holds ') + plural(f.colors, 'color') + (f.other ? ' and ' + plural(f.other, 'other token') : '') + (f.modes.length > 1 ? (f.kind === 'js' ? ', in ' + f.modes.length + ' themes' + (f.used?.length ? ', ' + f.used.length + ' used by your app (' + f.used.join(', ') + ')' : '') : ', in ' + f.modes.join(' and ')) : '') + '.'
@@ -496,7 +499,7 @@ export function summaryText(f: SummaryFacts) {
     // Several new modes read as a plain list (recheck 96b6286, 4): "270 get a value in white, g10, g90 and g100"
     f.moded && f.moded + (f.moded === 1 ? ' gets ' : ' get ') + modeValue(f.newModes)].filter(Boolean)
   const clash = f.clashes ? ' ' + plural(f.clashes, 'is', 'are') + ' another type, so I’ll ask before replacing ' + (f.clashes === 1 ? 'it.' : 'them.') : ''
-  const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens' + (parts.length ? ': ' + parts.join(', ') : '') + '.' + clash + (f.added ? ' It adds ' + f.added + '.' : '') : ' I’d bring them in as ' + plural(f.tokens, 'token') + '.'
+  const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens' + (parts.length ? ': ' + parts.join(', ') : '') + '.' + clash + (f.added || f.components ? ' It adds ' + (f.components ? [f.added && plural(f.added, 'token'), plural(f.components, 'component')].filter(Boolean).join(' and ') : f.added) + '.' : '') : ' I’d bring them in as ' + plural(f.tokens, 'token') + (f.components ? ', and add ' + plural(f.components, 'component') : '') + '.'
   const kept = f.kept ? ' ' + plural(f.kept, 'value') + ' Declar can’t read yet ' + (f.kept === 1 ? 'comes' : 'come') + ' in as written.' : ''
   const ask = kept + (f.questions ? ' It’s one change on the right. ' + (f.questions === 1 ? 'One thing is yours to decide.' : f.questions + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.')
   return lead + plan + (f.leftOut ? ' ' + f.leftOut : '') + ask
