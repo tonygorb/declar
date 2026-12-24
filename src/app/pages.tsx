@@ -14,7 +14,7 @@ import { typeSpec } from './areas.tsx'
 import { cardColors, resolveToken, valueIn, type Token } from '../../shared/system.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
-import { codeLine, partOf, useStandard } from './standard.tsx'
+import { allFrom, codeLine, partOf, useStandard } from './standard.tsx'
 import type { Part } from '../../shared/standard.ts'
 import { InfoTip } from './info-tip.tsx'
 import { Dialog, Popover, cx, toast, useCompact, useDiscard, useExit, useRowMenu } from './shell.tsx'
@@ -396,7 +396,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   // D118: "24 tokens · 22 in the code only", or for a part with none, what its classes use ("15 steps in the code")
   const stdLine = (area: Area) => {
     if (to || !std) return ''
-    if (area === 'components') return !n.components && std.components.length ? plural(std.components.length, 'component') + ' in ' + (std.componentsFrom ?? 'the code') : ''
+    if (area === 'components') return !n.components && std.components.length ? plural(std.components.length, 'component') + ' in ' + (allFrom(std, std.components.map(c => c.file)) ?? 'the code') : ''
     // The family counts as its page counts it ("1 family, 10 sizes, 5 weights"; journey sims round 5, F4)
     const reading = partOfArea(area), k = reading ? reading.groups.reduce((m, g) => m + g.values.length, 0) + (reading.family ? 1 : 0) : 0
     return !k ? '' : n[area] ? k + ' in the code only' : codeLine(reading, 0)

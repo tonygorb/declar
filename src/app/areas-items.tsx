@@ -16,7 +16,7 @@ import { go, href } from './route.ts'
 import { Frame, ModePick, More, Table, Toolbar, copy, matches, pendingLine, pendingOf, type AreaProps } from './areas-parts.tsx'
 import { PageHead as PageHeadShim, cx } from './shell.tsx'
 import { noPicture } from '../../shared/left-out.ts'
-import { useStandard } from './standard.tsx'
+import { allFrom, useStandard } from './standard.tsx'
 import type { FoundComponent, StandardRead } from '../../server/standard.ts'
 
 // ---------- Components as they really appear (D103, sc-components, sc-component): cropped from the app's captures in the mode
@@ -141,8 +141,7 @@ export function Components(p: AreaProps) {
   const behind = onScreens === undefined ? 0 : all.filter(([id, item]) => noPicture(item.name, usages.get(id), std?.components.find(c => c.file === item.source || c.name === item.name)) === true).length
   const found = std?.componentsFrom ? new Map(std.components.flatMap(c => [[c.file, c], [c.file + '#' + c.name, c]] as const)) : undefined, foundOf = (item: { name: string; source: string }) => found?.get(item.source + '#' + item.name) ?? found?.get(item.source)
   const json = !!found && all.some(([, item]) => found.has(item.source))
-  // Said only when it is true of the whole list: components from elsewhere are listed too, once 3 files draw them (design D147)
-  const allJson = json && all.every(([, item]) => item.source.startsWith(std!.componentsFrom + '/'))
+  const allJson = json && !!allFrom(std, all.map(([, item]) => item.source))
   // With no picture and no drawing there is nothing to show in a mode: the count alone, no picker (sc-components-not-captured)
   const inMode = modes.length > 1 && (onScreens !== undefined ? all.length > 0 : all.some(([, item]) => drawn(item.specimen)))
   // The components in the code the Overview counts, while the system has none (journey sims round 5, F4)
@@ -154,7 +153,7 @@ export function Components(p: AreaProps) {
   // Some have no example yet: said the way the start is, and what needs a fix is counted when all are done
   const making = running && live.writing && all.some(([id]) => !live.components[id]?.frame && !live.components[id]?.cant)
   const fix = running && !making ? all.filter(([id]) => live.components[id]?.cant?.fix).length : 0
-  const line = read ? [plural(all.length, 'component'), 'read from your code', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : running ? [plural(all.length, 'component'), making ? 'starting a copy of your app' : fix ? fix + (fix === 1 ? ' needs a fix' : ' need a fix') : 'drawn from your code', allJson && !fix && !making && !p.compact ? 'found through components.json' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : [none ? '' : plural(all.length, 'component'), !all.length && std?.componentsFrom && std.components.length ? std.components.length + ' in ' + std.componentsFrom : '', onScreens !== undefined ? onScreens + ' on your screens' : '', inMode && !p.compact ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const line = read ? [plural(all.length, 'component'), 'read from your code', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : running ? [plural(all.length, 'component'), making ? 'starting a copy of your app' : fix ? fix + (fix === 1 ? ' needs a fix' : ' need a fix') : 'drawn from your code', allJson && !fix && !making && !p.compact ? 'found through components.json' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : [none ? '' : plural(all.length, 'component'), !all.length && std?.componentsFrom && std.components.length ? std.components.length + ' in ' + (allFrom(std, std.components.map(c => c.file)) ?? 'the code') : '', onScreens !== undefined ? onScreens + ' on your screens' : '', inMode && !p.compact ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const caption = (c: FoundComponent) => (c.variants || c.sizes ? [c.variants ? plural(c.variants, 'variant') : '', c.sizes ? plural(c.sizes, 'size') : ''].filter(Boolean).join(', ') : plural(c.parts, 'part')) + ' · imported in ' + plural(c.importedIn, 'file')
   // The ones with a picture come first (sc-components-some-pictures)
   if (!live) shown.sort((a, b) => Number(!usages.get(a[0])?.first) - Number(!usages.get(b[0])?.first))
