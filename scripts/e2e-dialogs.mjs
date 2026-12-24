@@ -158,12 +158,12 @@ try {
     if (list.join() !== '6px,58,rgb(10, 10, 10)') failures.push('Guides: the list is ' + list.join(' · ') + ', not 6px · 58 · rgb(10, 10, 10)')
     await guides.close()
   }
-  // A dialog opened inside a page centers on the window, as sc-review-add draws Add a screen (490, 256 at 1440 by 900)
+  // A dialog opened inside a page centers on the window, as sc-review-add draws Add a screen: the same room left and right, and above and below
   {
     const screens = await browser.newPage({ viewport: { width: 1440, height: 900 }, fixed: true })
     await screens.goto(url + '/#/p/' + screensRepo + '/screens'); await screens.getByRole('button', { name: 'Add screen' }).click({ timeout: 10000 }); await screens.waitForTimeout(600)
-    const at = await screens.locator('.d-dialog').evaluate(box => { const r = box.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)] })
-    if (at.join() !== '490,256') failures.push('Add a screen: the dialog is at ' + at.join(', ') + ', not 490, 256 (centered on the window)')
+    const at = await screens.locator('.d-dialog').evaluate(box => { const r = box.getBoundingClientRect(); return [r.left, innerWidth - r.right, r.top, innerHeight - r.bottom].map(Math.round) })
+    if (at[0] !== 490 || Math.abs(at[0] - at[1]) > 1 || at[2] < 24 || Math.abs(at[2] - at[3]) > 1) failures.push('Add a screen: the dialog has ' + at.join(', ') + ' px left, right, above and below, so it isn’t centered on the window')
     await screens.close()
   }
   // First run in Dark (sc-first-launch): the app moves focus to a new question's first choice, with no ring; a ring shows
