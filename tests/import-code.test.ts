@@ -12,7 +12,7 @@ const root = mkdtempSync(join(tmpdir(), 'declar-import-code-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 const { codeSystem, scan } = await import('../server/adopt.ts')
 const { loadedSheets, unsetVariables } = await import('../server/loaded.ts')
-const { componentsOf, stylesheetOf } = await import('../server/standard.ts')
+const { componentsOf, standardOf, stylesheetOf } = await import('../server/standard.ts'), { allFrom, foundOf } = await import('../src/app/found.ts')
 const { sources } = await import('../server/adopt.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
@@ -93,6 +93,16 @@ test('components: beside the ui folder, any other of the app’s own that three 
   const three = (line: string, tag: string) => Object.fromEntries(['a', 'b', 'c'].map(f => ['src/' + f + '.tsx', page(line, tag)]))
   assert.deepEqual(list({ ...ui, ...three("import { Link } from 'next/link'", 'Link') }), ['Button 0'])
   assert.deepEqual(list({ ...ui, 'src/components/icons/star.tsx': 'export const Star = () => <svg />', ...three("import { Star } from './components/icons/star'", 'Star') }), ['Button 0'])
+})
+
+test('several components in one file each say their own numbers, and one a person renamed is still found by its file', () => {
+  const repo = app({ 'components.json': '{"aliases":{"ui":"@/components/ui"}}', 'src/components/ui/button.tsx': 'export function Button() { return <button /> }', 'src/parts.tsx': 'export const Pill = () => <i />\nexport const Row = () => <p />',
+    ...Object.fromEntries(['a', 'b', 'c', 'd'].map(f => ['src/' + f + '.tsx', "import { Pill, Row } from './parts'\nexport const Page = () => <>" + (f === 'd' ? '' : '<Row />') + '<Pill /></>'])) })
+  const std = standardOf(repo), says = (name: string, source: string) => foundOf(std, { name, source })?.importedIn
+  assert.deepEqual([says('Pill', 'src/parts.tsx'), says('Row', 'src/parts.tsx'), says('Main button', 'src/components/ui/button.tsx'), says('Row', 'src/other.tsx')], [4, 3, 0, undefined])
+  // The folder is named only when all of them lie in it
+  assert.equal(allFrom(std, std.components.map(c => c.file)), undefined)
+  assert.equal(allFrom(std, ['src/components/ui/button.tsx']), 'src/components/ui')
 })
 
 test('a style takes the letter spacing its rules set beside it, and none is a shadow where the variable is one', () => {

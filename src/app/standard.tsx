@@ -12,9 +12,6 @@ import { plural } from './model.ts'
 // The last reading of each project, kept across pages: each foundation page read the code again on opening and showed "No
 // tokens yet" for seconds first (test round 7, Sam and Nia)
 const lastRead = new Map<string, StandardRead & { repo?: string }>()
-/** The folder components.json names, when every one of these came from it: others are listed beside it once 3 files draw them (design D147) */
-export const allFrom = (std: StandardRead | undefined, files: string[]) => std?.componentsFrom && files.every(file => file.startsWith(std.componentsFrom + '/')) ? std.componentsFrom : undefined
-
 export function useStandard(workspace: Workspace): StandardRead | undefined {
   const { repo, revision, library } = workspace
   const live = repo.id !== 'example' && !library && workspace.initialized
