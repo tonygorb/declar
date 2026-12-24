@@ -1,0 +1,101 @@
+// The app's components, live: one closed copy at a time, for the project whose components are being looked at. Nothing starts by
+// itself the first time: the person is told that Declar runs a copy of the app and that their agent writes an example for each
+// component, and says yes once per project. After that only new or changed components get an example.
+import { posix } from 'node:path'
+import type { Repo } from '../shared/workspace.ts'
+import { providerNames } from '../shared/workspace.ts'
+import { repoFiles } from './adopt.ts'
+import { canBox } from './box.ts'
+import { textTurn } from './composer.ts'
+import { appOf, exampleInstructions, examplePrompt, keepExamples, keptExamples, packagesOf, takeExamples, wantedExamples } from './examples.ts'
+import { type Door, frameAt, kindOf, NotLive, openDoor, runCopy, type Copy } from './live.ts'
+import { getSettings, readData, readSystem, writeData } from './store.ts'
+
+const eachTurn = 10, atOnce = 5, turnMs = 10 * 60_000, idleMs = 10 * 60_000
+type Run = { repo: string; state: 'starting' | 'ready' | 'failed'; why?: string; detail?: string; writing: boolean; /** What went wrong while examples were written: the components that have one still show */ trouble?: string; copy?: Copy; stop: AbortController; asked: number }
+let door: Door | undefined, now: Run | undefined
+
+/** The app the components belong to, in a repo that may hold several: the folder of the nearest package that names a framework */
+export function appRoot(repo: Repo, sources: string[]) {
+  const roots = repoFiles(repo, ['package.json', '**/package.json'], 1_000_000).map(f => posix.dirname(f)).map(d => d === '.' ? '' : d)
+    .filter(root => { const own = packagesOf(repo, root); return ['next', 'vite', 'react-scripts'].some(name => own.has(name)) })
+  const holds = (root: string) => sources.filter(s => !root || s.startsWith(root + '/')).length
+  return roots.sort((a, b) => holds(b) - holds(a) || b.length - a.length)[0] ?? ''
+}
+const rootOf = (repo: Repo) => appRoot(repo, Object.values(readSystem(repo).system.components).map(c => c.source))
+
+/** Opened once with Declar: its own page names this address as the only one it may frame */
+export async function openLive(page: () => string) { door ??= await openDoor(page); return door.origin }
+export const liveOrigin = () => door?.origin
+
+export function liveState(repo: Repo) {
+  const run = now?.repo === repo.id ? now : undefined, kept = keptExamples(repo), wanted = wantedExamples(repo, readSystem(repo).system)
+  if (run) run.asked = Date.now()
+  return {
+    state: run?.state ?? 'off' as const, agreed: !!readData<{ yes?: string }>(repo, 'live.json', {}).yes, shut: canBox(), agent: providerNames[getSettings().profile.provider],
+    ...(run?.why ? { why: run.why } : {}), ...(run?.detail ? { detail: run.detail } : {}), ...(run?.trouble ? { trouble: run.trouble } : {}),
+    writing: !!run?.writing, waiting: wanted.map(w => w.id),
+    components: Object.fromEntries([...Object.entries(kept.not).map(([id, n]) => [id, { why: n.why }]), ...Object.entries(kept.made).map(([id, e]) => [id, { takes: !!e.takes, ...(e.width ? { width: e.width } : {}), ...(run?.state === 'ready' && door ? { frame: frameAt(door, { name: id }) } : {}) }])]) as Record<string, { why?: string; takes?: boolean; width?: number; frame?: string }>
+  }
+}
+
+/** `yes` is the person's own answer to the question before the first run */
+export function startLive(repo: Repo, yes = false) {
+  if (!door) throw new Error('Declar is still starting. Try again.')
+  if (yes) writeData(repo, 'live.json', { yes: new Date().toISOString() })
+  else if (!readData<{ yes?: string }>(repo, 'live.json', {}).yes) throw new Error('Declar runs a copy of your app to show its components. Say yes to that first.')
+  if (now?.repo === repo.id && now.state !== 'failed') { if (!now.writing) void write(repo, now); return liveState(repo) }
+  stopLive()
+  const run: Run = { repo: repo.id, state: 'starting', writing: false, stop: new AbortController(), asked: Date.now() }
+  now = run
+  void begin(repo, run)
+  return liveState(repo)
+}
+async function begin(repo: Repo, run: Run) {
+  try {
+    // An app that can't run costs the person no agent usage
+    kindOf(repo, rootOf(repo))
+    void write(repo, run)
+    const copy = await runCopy(repo, rootOf(repo), () => keptExamples(repo).made, door!, run.stop.signal, true)
+    if (run.stop.signal.aborted) return copy.stop()
+    run.copy = copy
+    run.state = 'ready'
+    watch(run)
+  } catch (error) {
+    if (run.stop.signal.aborted) return
+    run.state = 'failed'
+    run.why = error instanceof NotLive ? error.message : 'the copy of your app didn’t start'
+    run.detail = (error as { detail?: string }).detail ?? (error instanceof NotLive ? undefined : (error as Error).message)
+    run.stop.abort()
+  }
+}
+/** Examples for the components that have none, or that changed since: the agent is asked for nothing else */
+async function write(repo: Repo, run: Run) {
+  run.writing = true
+  try {
+    const root = rootOf(repo), wanted = wantedExamples(repo, readSystem(repo).system), app = appOf(repo, root), turns: (typeof wanted)[] = []
+    for (let i = 0; i < wanted.length; i += eachTurn) turns.push(wanted.slice(i, i + eachTurn))
+    run.trouble = undefined
+    const next = async () => {
+      for (let turn; !run.stop.signal.aborted && (turn = turns.shift());) try {
+        const some = turn, made = takeExamples(repo, root, some, await textTurn(repo, getSettings().profile.provider, examplePrompt(some, app), exampleInstructions, [], turnMs))
+        // One place at a time in the file, and an example that failed before makes room for the one that works
+        keepExamples(repo, had => { const drop = <T>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([id]) => !some.some(w => w.id === id))); return { made: { ...drop(had.made), ...made.made }, not: { ...drop(had.not), ...made.not } } })
+      } catch (error) { run.trouble = (error as Error).message }
+    }
+    await Promise.all(Array.from({ length: Math.min(atOnce, turns.length) }, next))
+  } catch (error) { run.trouble = (error as Error).message } finally { run.writing = false }
+}
+/** A copy nobody looks at is closed: no page asked how it is, and no frame was drawn */
+function watch(run: Run) {
+  const timer = setInterval(() => {
+    if (now !== run) return clearInterval(timer)
+    if (Date.now() - Math.max(run.asked, door?.seen ?? 0) > idleMs) { clearInterval(timer); stopLive() }
+  }, 30_000)
+  timer.unref()
+}
+export function stopLive(repo?: Repo) {
+  if (!now || repo && now.repo !== repo.id) return
+  now.stop.abort(); now.copy?.stop(); now = undefined
+}
+export function closeLive() { stopLive(); door?.close(); door = undefined }

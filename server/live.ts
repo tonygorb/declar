@@ -3,7 +3,7 @@
 // server. Between the frame and the copy stands a door that passes the app's scripts, styles, fonts and pictures, and nothing else.
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, join, posix, sep } from 'node:path'
 import { parse } from '@babel/parser'
@@ -27,7 +27,7 @@ const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '
 // ---------- What the copy opens on
 type Kind = { name: 'next' | 'vite' | 'react-scripts'; major: number; react: number }
 /** What the app is made with, from its installed packages: what runs is what is there */
-function kindOf(repo: Repo, root: string): Kind {
+export function kindOf(repo: Repo, root: string): Kind {
   const packages = packagesOf(repo, root)
   const major = (name: string) => { for (const at of [root, '']) try { return Number(/^\d+/.exec(JSON.parse(readFileSync(join(repo.path, at, 'node_modules', name, 'package.json'), 'utf8')).version)![0]) } catch { /* not here */ } return 0 }
   const name = (['next', 'react-scripts', 'vite'] as const).find(name => packages.has(name))
@@ -240,13 +240,36 @@ export function servedBy(kind: Kind['name'], dir: string, cwd: string, base: str
     return file || /^\/@(vite\/(client|env)|react-refresh)$/.test(path) || /^\/@id\/(__x00__)?@?\w[\w.-]{0,60}([/:]@?\w[\w.-]{0,60}){0,8}$/.test(path) && !words.some(w => /^(raw|url|inline)/.test(w)) ? { make: address.pathname + address.search } : undefined
   }
 }
-export type Door = { /** Its name is made up anew each time Declar starts, so no other page or program that is open can guess where to read the app's code */ origin: string; to?: { port: number; page: string; serves: ReturnType<typeof servedBy> }; /** What it turned away, the latest last */ refused: string[]; /** Called before the page is served: the copy is brought up to date */ before?: () => Promise<void>; seen: number; close: () => void }
+// ---------- Google's fonts
+/** Many apps load their typeface from Google as each page opens, and a closed frame can't. So the copy asks the door for it instead,
+ *  and Declar fetches exactly the stylesheets the app's own files name, and the font files those name: a component can't add one */
+const sheet = /https:\/\/fonts\.googleapis\.com\/(?:css2?|icon)\?[^"'\s)<>\\]+/g, browser = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
+export function googleFonts(own: string) {
+  const known = new Map<string, string>(), had = new Map<string, Promise<Buffer>>()
+  const at = (url: string, end: string) => { const path = '/declar-fonts/' + createHash('sha256').update(url).digest('hex').slice(0, 24) + end; known.set(path, url); return own + path }
+  const get = async (url: string) => { const res = await fetch(url, { headers: { 'user-agent': browser }, redirect: 'error', signal: AbortSignal.timeout(15_000) }); if (!res.ok) throw new Error('No font'); return Buffer.from(await res.arrayBuffer()) }
+  return {
+    /** A stylesheet or page of the app, asking the door */
+    swap: (text: string) => text.replace(sheet, url => at(url.replace(/&amp;/g, '&'), '.css')),
+    async read(path: string) {
+      const url = known.get(path)
+      if (!url) return undefined
+      if (!had.has(path)) had.set(path, get(url).then(data => path.endsWith('.css') ? Buffer.from(data.toString('utf8').replace(/https:\/\/fonts\.gstatic\.com\/[\w./~-]+\.(woff2?|ttf|otf)/g, (font, end) => at(font, '.' + end))) : data))
+      try { return await had.get(path) } catch { had.delete(path); return undefined }
+    }
+  }
+}
+export type Door = { /** Its name is made up anew each time Declar starts, so no other page or program that is open can guess where to read the app's code */ origin: string; to?: { port: number; page: string; serves: ReturnType<typeof servedBy>; fonts?: ReturnType<typeof googleFonts> }; /** What it turned away, the latest last */ refused: string[]; /** Called before the page is served: the copy is brought up to date */ before?: () => Promise<void>; seen: number; close: () => void }
 /** One door for as long as Declar runs, so Declar's own page can name it as the only address it may frame. `parent` is that page's */
 export function openDoor(parent: () => string): Promise<Door> {
   return new Promise((done, fail) => {
     const door: Door = { origin: '', refused: [], seen: 0, close: () => { server.close(); server.closeAllConnections() } }
     const answer = async (req: IncomingMessage, res: ServerResponse) => {
       const own = door.origin, url = new URL(req.url || '/', own), kind = String(req.headers['sec-fetch-dest'] ?? ''), to = door.to
+      if (to?.fonts && url.pathname.startsWith('/declar-fonts/') && req.headers.host === own.slice(7) && req.method === 'GET' && (kind === 'style' || kind === 'font')) {
+        const data = await to.fonts.read(url.pathname)
+        if (data) return res.writeHead(200, { 'access-control-allow-origin': 'null', 'x-content-type-options': 'nosniff', 'content-type': types[extname(url.pathname).slice(1)], 'cache-control': 'max-age=86400' }).end(data)
+      }
       const page = kind === 'iframe' && url.pathname === to?.page
       const what = to && !page && parts.has(kind) ? to.serves(url) : undefined
       if (!to || req.headers.host !== own.slice(7) || req.method !== 'GET' || !page && !what) {
@@ -319,7 +342,14 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
   }
   const port = await freePort()
   try {
-    const set = setFor(repo, root, kind, examples())
+    const google = googleFonts(door.origin)
+    /** What the copy opens on, with the app's own stylesheets asking the door for Google's fonts */
+    const setNow = () => {
+      const set = setFor(repo, root, kind, examples())
+      for (const file of repoFiles(repo, ['*.css', '*.scss', '*.less', '*.html'], 1_000_000)) { const text = set.files.get(file) ?? (mayCopy(repo, file) ? textAt(repo, file) : undefined), swapped = text && google.swap(text); if (swapped && swapped !== text) set.files.set(file, swapped) }
+      return set
+    }
+    const set = setNow()
     clearLeft(join(dataPath, 'runtime'))
     const tmp = join(home, 'tmp')
     for (const at of [dir, tmp]) mkdirSync(at, { recursive: true })
@@ -357,17 +387,23 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     // The person goes on working: what changed in the project since is brought over before a component is shown
     const stamps = () => new Map(repoFiles(repo, ['*'], 1_000_000).map(f => [f, stamp(join(repo.path, f))]))
     let had = stamps()
-    door.before = async () => {
+    const update = async () => {
       if (over) return
       const now = stamps()
       const changed = [...now].filter(([f, at]) => had.get(f) !== at).map(([f]) => f), gone = [...had.keys()].filter(f => !now.has(f))
       had = now
-      const next = setFor(repo, root, kind, examples())
+      const next = setNow(), same = !changed.length && !gone.length && next.files.size === put.size && [...next.files].every(([f, text]) => put.get(f) === text)
+      if (same) return
       for (const f of changed) if (!next.files.has(f) && mayCopy(repo, f)) { const text = textAt(repo, f); if (text !== undefined && /\.(m?[jt]sx?|css|s[ac]ss|less|json|html|svg)$/.test(f)) placeIn(dir, f, text) }
       for (const f of gone) placeIn(dir, f, undefined)
       place(next.files)
+      // A new example or an edit can bring in a package the copy hasn't made ready yet
+      if (kind.name === 'vite') await warm(port, set.page, signal)
     }
-    door.to = { port, page: set.page, serves: servedBy(kind.name, dir, cwd, set.base, set.dist) }
+    // Many components open at once: they wait for the same update
+    let last = Promise.resolve()
+    door.before = () => last = last.then(update, update)
+    door.to = { port, page: set.page, serves: servedBy(kind.name, dir, cwd, set.base, set.dist), fonts: google }
     return { url: 'http://127.0.0.1:' + port, kind: kind.name, shut: canBox(), output: () => output, stop }
   } catch (error) { stop(); throw error }
 }

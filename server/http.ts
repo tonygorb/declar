@@ -33,6 +33,7 @@ import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { githubSetup, installThenSignIn, reopenSignIn, signInGh } from './gh.ts'
 import { allRuns, limitsOf } from './usage.ts'
+import { closeLive, liveOrigin, liveState, openLive, startLive, stopLive } from './live-run.ts'
 import { crop, readPng } from './compare.ts'
 import { revealDownload, saveDownload } from './downloads.ts'
 import { approveAll, approveScreen, approveWaiting, baselineFile, clearRejected, headCommit, readReview, rejectScreen, reviewFile, reviewOf } from './review.ts'
@@ -91,6 +92,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (origin && origin !== 'http://' + host) return json(res, { error: 'Open Declar from its local workspace.' }, 403)
       res.setHeader('X-Content-Type-Options', 'nosniff')
       res.setHeader('X-Frame-Options', 'DENY')
+      // The closed frame a component runs in is the only page Declar's own may hold, wherever that one tries to go
+      res.setHeader('Content-Security-Policy', 'frame-src ' + (liveOrigin() ?? "'none'"))
       const url = new URL(req.url || '/', 'http://' + host)
       if (!url.pathname.startsWith('/api/')) {
         if (vite) return vite.middlewares(req, res)
@@ -216,6 +219,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
         if (action === 'agents') return json(res, agentsStatus(repo, outsideTools.map(tool => tool.name), url.searchParams.get('app') || undefined))
         if (action === 'scan') return json(res, scan(repo))
+        if (action === 'live') return json(res, liveState(repo))
         if (action === 'home') return json(res, await homeOf(repo))
         if (action === 'import') {
           const run = importRun(repo)
@@ -327,6 +331,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'screen-restore') return json(res, restoreScreen(repo, z.object({ path: z.string().min(1).max(2048) }).parse(payload).path))
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
         if (action === 'import-signin') return json(res, z.object({ done: z.boolean().optional() }).parse(payload ?? {}).done ? await signedIn(repo) : openSignIn(repo))
+        if (action === 'live-start') return json(res, startLive(repo, z.object({ yes: z.literal(true).optional() }).parse(payload ?? {}).yes))
+        if (action === 'live-stop') { stopLive(repo); return json(res, liveState(repo)) }
         if (action === 'import-again') { const input = z.object({ thread: z.uuid().optional(), behind: z.boolean().optional() }).parse(payload ?? {}); return json(res, captureAgain(repo, input.thread, input.behind)) }
         if (action === 'screen-apply') {
           // Approve and apply on a redo (sc-review-redo): the draft is applied, its preview capture becomes the baseline, and the
@@ -498,7 +504,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Could not start Declar.')
   noteOpen('http://127.0.0.1:' + address.port)
-  return { url: 'http://127.0.0.1:' + address.port, close: () => { server.close(); void vite?.close() } }
+  await openLive(() => 'http://127.0.0.1:' + address.port + ' http://localhost:' + address.port)
+  return { url: 'http://127.0.0.1:' + address.port, close: () => { closeLive(); server.close(); void vite?.close() } }
 }
 
 function dataStamp(repo: Parameters<typeof dataDir>[0]) {

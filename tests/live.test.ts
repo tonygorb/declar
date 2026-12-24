@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { request } from 'node:http'
 import { after, test } from 'node:test'
 import { checkExample, textOf } from '../server/examples.ts'
-import { bareLayout, openDoor, servedBy, setFor, wrapperOf } from '../server/live.ts'
+import { bareLayout, googleFonts, openDoor, servedBy, setFor, wrapperOf } from '../server/live.ts'
 
 const app = { root: '', files: ['src/components/Counter.tsx', 'src/actions.ts'], packages: new Set(['react', 'lucide-react', 'babel-plugin-preval']), typed: true, text: (f: string) => f === 'src/actions.ts' ? '"use server"; export const go = 1' : '' }
 const check = (text: string, name = 'Counter') => checkExample(text, name, app, 'src/declar-live')
@@ -85,4 +85,15 @@ test('a Next app with a pages folder opens on the component: its stylesheets sta
   assert.match(set.files.get('pages/_app.tsx')!, /import "\.\.\/styles\/a\.css"/)
   assert.doesNotMatch(set.files.get('pages/_app.tsx')!, /Room/)
   assert.match(set.files.get('pages/declar-live.tsx')!, /ssr: false/)
+})
+test('the door fetches only the Google stylesheets the app itself names', async () => {
+  const fonts = googleFonts('http://door'), was = globalThis.fetch, asked: string[] = []
+  after(() => { globalThis.fetch = was })
+  globalThis.fetch = (async (url: string) => { asked.push(url); return new Response(url.includes('css2') ? 'src:url(https://fonts.gstatic.com/s/inter/v1/a.woff2)' : 'font') }) as typeof fetch
+  const text = fonts.swap(`<link href="https://fonts.googleapis.com/css2?family=Inter&amp;display=swap"><link href="https://evil.test/css2?x">`), path = /http:\/\/door(\/declar-fonts\/\w+\.css)/.exec(text)![1]
+  assert.match(text, /evil\.test/)
+  assert.equal(await fonts.read('/declar-fonts/other.css'), undefined)
+  const css = (await fonts.read(path))!.toString(), font = /door(\/declar-fonts\/\w+\.woff2)/.exec(css)![1]
+  assert.equal((await fonts.read(font))!.toString(), 'font')
+  assert.deepEqual(asked, ['https://fonts.googleapis.com/css2?family=Inter&display=swap', 'https://fonts.gstatic.com/s/inter/v1/a.woff2'])
 })
