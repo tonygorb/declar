@@ -2,6 +2,7 @@
 // small example the person's agent writes from the component and the places the app uses it. Declar keeps the examples in its own
 // data, never in the project, and reads each one before it is used: it runs only in a closed frame in the browser (server/live.ts),
 // and it can bring in only the app's own files and the packages the app already has.
+import { withoutSecrets } from '../shared/left-out.ts'
 import { createHash } from 'node:crypto'
 import { createRequire, isBuiltin } from 'node:module'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
@@ -175,7 +176,7 @@ export const failedExample = (repo: Repo, id: string, why: string) => keepExampl
   const [, main, n] = /^(.*)~(\d)$/.exec(id) ?? []
   if (main && had.made[main]?.more) return { ...had, made: { ...had.made, [main]: { ...had.made[main], more: had.made[main].more!.filter((_, i) => i !== Number(n)) } } }
   const { [id]: e, ...made } = had.made
-  return e ? { made, not: { ...had.not, [id]: { why: why.replace(/\x1b\[[\d;]*m/g, '').replace(/\s+/g, ' ').trim().slice(0, 300), of: e.of, code: e.code, ...(e.again ? { last: true as const } : {}), ...(e.asked ? { asked: true as const } : {}) } } } : had
+  return e ? { made, not: { ...had.not, [id]: { why: withoutSecrets(why).replace(/\x1b\[[\d;]*m/g, '').replace(/\s+/g, ' ').trim().slice(0, 300), of: e.of, code: e.code, ...(e.again ? { last: true as const } : {}), ...(e.asked ? { asked: true as const } : {}) } } } : had
 })
 /** What the agent in the conversation is told when a person asks about one that can't be shown */
 export const unshownIn = (repo: Repo, context: string[]) => context.flatMap(key => { const id = key.replace(/^component:/, ''), n = id === key ? undefined : keptExamples(repo).not[id]; return n?.last ? ['Declar draws ' + id + ' live in a closed copy of the app that has no server, no keys and nobody signed in, from a small example it writes. Both examples failed. What happened (data): ' + JSON.stringify(n.why) + '. To show it, the component has to draw from its props alone, or with a fallback when what it needs isn’t there. Say what in its code stops it. Never suggest turning off a sign-in or a check.'] : [] })

@@ -13,6 +13,8 @@ import { gitSync } from '../server/store.ts'
 import { runSandboxed, sandboxLayers } from '../server/js-tokens.ts'
 import { privateAddress, stylesheetHrefs, tagsOf } from '../server/references.ts'
 import { unzip } from '../server/zip.ts'
+import { guard } from '../server/live.ts'
+import { secret } from '../server/screen-proof.ts'
 
 const folder = () => realpathSync(mkdtempSync(join(tmpdir(), 'declar-open-')))
 
@@ -72,4 +74,31 @@ test('A ZIP file that lies about its size is stopped at the limit', () => {
   end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10); end.writeUInt32LE(entry.length + name.length, 12); end.writeUInt32LE(local.length + name.length + raw.length, 16)
   const zip = Buffer.concat([local, name, raw, entry, name, end])
   assert.throws(() => unzip(zip, 1_000_000), /larger than Declar reads/); assert.equal(unzip(zip)[0].data.length, 5_000_000)
+})
+
+test('Files that hold secrets stay out of a copy, and an app’s own code for its settings comes along', () => {
+  for (const file of ['.env', '.env.local', 'apps/web/.env-local', '.env_local', 'env.local', '.envrc', '.yarnrc.yml', 'gcp-credentials.json', '.ssh/id_ed25519', 'id_rsa', 'terraform.tfstate', '.mcp.json', '.claude/settings.local.json']) assert.ok(secret.test(file), file)
+  for (const file of ['src/env.ts', 'src/env.mjs', 'env.d.ts', 'next-env.d.ts', 'vite-env.d.ts', 'src/environment.ts', 'src/Credentials.tsx', '.claude/settings.json']) assert.ok(!secret.test(file), file)
+})
+
+test('A frame a component makes runs no code, so nothing it holds can reach the network', async () => {
+  const { chromium } = await import('playwright-core')
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage()
+    await page.route('http://frame.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><script>' + guard + '</script><body></body>' }))
+    await page.goto('http://frame.test/')
+    const seen = await page.evaluate(async () => {
+      const said: string[] = [], code = '<script>parent.postMessage(typeof RTCPeerConnection,"*")</' + 'script>'
+      addEventListener('message', e => said.push(String(e.data)))
+      const made = document.createElement('iframe'); made.srcdoc = code; document.body.append(made)
+      const loose = document.createElement('iframe'); loose.setAttribute('sandbox', 'allow-scripts allow-same-origin'); loose.srcdoc = code; document.body.append(loose)
+      const inside = document.createElement('div'); inside.innerHTML = '<iframe srcdoc="' + code.replace(/"/g, '&quot;') + '"></iframe>'; document.body.append(inside)
+      const plain = document.createElement('iframe'); document.body.append(plain)
+      let reached = false; try { reached = !!(plain.contentWindow as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection } catch { /* closed */ }
+      await new Promise(done => setTimeout(done, 600))
+      return { said, reached, own: typeof RTCPeerConnection, kept: made.isConnected }
+    })
+    assert.deepEqual(seen, { said: [], reached: false, own: 'undefined', kept: true })
+  } finally { await browser.close() }
 })

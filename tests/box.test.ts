@@ -22,19 +22,20 @@ test('a copy reaches nothing outside itself', { skip: !canBox() }, async () => {
   await new Promise<void>(done => service.listen(0, '127.0.0.1', done))
   const local = createServer(socket => { hits++; socket.destroy() }); await new Promise<void>(done => local.listen(socketAt, done))
   const { wrap } = await box(join(root, 'walls.sb'), [dir], [repo], [], true)
+  const bystander = spawn('/bin/sleep', ['60'])
   const script = `const fs = require('fs'), net = require('net'), cp = require('child_process'), out = {}
     const did = (name, act) => { try { act(); out[name] = true } catch { out[name] = false } }, call = (name, to) => new Promise(done => net.connect(to).on('connect', function () { out[name] = true; this.destroy(); done() }).on('error', () => { out[name] = false; done() }))
     const dir = ${JSON.stringify(dir)}, repo = ${JSON.stringify(repo)}
     did('own', () => fs.writeFileSync(dir + '/a', '1')); did('write', () => fs.writeFileSync(repo + '/b', '1')); did('read', () => fs.readFileSync(repo + '/secret'))
-    did('home', () => fs.readdirSync(${JSON.stringify(homedir())})); did('link', () => fs.linkSync(repo + '/secret', dir + '/l')); did('clone', () => fs.copyFileSync(repo + '/secret', dir + '/c', fs.constants.COPYFILE_FICLONE_FORCE))
+    did('temp', () => fs.readdirSync('/private/tmp')); did('stop', () => process.kill(${bystander.pid}, 0)); did('home', () => fs.readdirSync(${JSON.stringify(homedir())})); did('link', () => fs.linkSync(repo + '/secret', dir + '/l')); did('clone', () => fs.copyFileSync(repo + '/secret', dir + '/c', fs.constants.COPYFILE_FICLONE_FORCE))
     for (const [name, ...args] of [['/bin/launchctl', 'setenv', 'DECLAR_BOX', '1'], ['./lc', 'setenv', 'DECLAR_BOX', '1'], ['./lc', 'submit', '-l', 'declar.box.test', '--', '/usr/bin/touch', repo + '/b'], ['/usr/bin/open', '-h'], ['/usr/bin/security', 'list-keychains'], ['/usr/bin/osascript', '-e', '1']]) did(args[0] === 'submit' ? 'submit' : name, () => cp.execFileSync(name, args, { stdio: 'ignore' }))
     const own = net.createServer(s => s.destroy()).listen(0, '127.0.0.1', async () => {
       await call('ownPort', { port: own.address().port, host: '127.0.0.1' }); await call('service', { port: ${(service.address() as { port: number }).port}, host: '127.0.0.1' }); await call('unix', { path: ${JSON.stringify(socketAt)} }); await call('internet', { port: 443, host: '1.1.1.1' })
       console.log(JSON.stringify(out)); process.exit() })`
   const start = wrap({ file: process.execPath, args: ['-e', script] })
   const said = await new Promise<string>(done => { let text = ''; const child = spawn(start.file, start.args, { cwd: dir }); child.stdout.on('data', data => { text += data }); child.stderr.on('data', data => { text += data }); child.once('close', () => done(text)) })
-  service.close(); local.close()
-  assert.deepEqual(JSON.parse(said), { own: true, write: false, read: false, home: false, link: false, clone: false, '/bin/launchctl': false, './lc': false, submit: false, '/usr/bin/open': false, '/usr/bin/security': false, '/usr/bin/osascript': false, ownPort: true, service: false, unix: false, internet: false })
+  service.close(); local.close(); bystander.kill()
+  assert.deepEqual(JSON.parse(said), { own: true, write: false, read: false, temp: false, stop: false, home: false, link: false, clone: false, '/bin/launchctl': false, './lc': false, submit: false, '/usr/bin/open': false, '/usr/bin/security': false, '/usr/bin/osascript': false, ownPort: true, service: false, unix: false, internet: false })
   assert.equal(hits, 0); assert.equal(existsSync(join(repo, 'b')), false)
 })
 test('a folder is removed from the copy, never through a link the app left in it', { skip: !canBox() }, async () => {

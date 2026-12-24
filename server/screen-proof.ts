@@ -22,7 +22,7 @@ import { covering, drawnOn, namesOf, namesOn, readValues, valuesDiffer, whereSho
 export class Unproven extends Error {}
 export type Step = (text: string, /** It ended: what is kept in the conversation */ done?: boolean) => void
 
-const secret = /(^|\/)(\.env(\.[\w.-]+)?|[\w.-]+\.env|\.dev\.vars(\.[\w.-]+)?|secrets?(\.[\w-]+)*\.(json|ya?ml|toml)|[\w.-]+\.tfvars|\.pypirc|\.git-credentials|[\w.-]*firebase-adminsdk[\w.-]*\.json|\.npmrc|\.netrc|[\w.-]+\.(pem|key|p12|pfx|keystore)|service-?account[\w.-]*\.json|credentials(\.json)?)$/i
+export const secret = /(^|\/)(\.env([._-][\w.-]*)?|env\.local|\.envrc|\.ssh\/.+|\.aws\/.+|id_(rsa|dsa|ecdsa|ed25519)|\.yarnrc\.yml|\.mcp\.json|\.claude\/settings\.local\.json|\.clasprc\.json|[\w.-]+\.tfstate(\.backup)?|[\w.-]*credentials[\w.-]*\.json|[\w.-]+\.env|\.dev\.vars(\.[\w.-]+)?|secrets?(\.[\w-]+)*\.(json|ya?ml|toml)|[\w.-]+\.tfvars|\.pypirc|\.git-credentials|[\w.-]*firebase-adminsdk[\w.-]*\.json|\.npmrc|\.netrc|[\w.-]+\.(pem|key|p12|pfx|keystore)|service-?account[\w.-]*\.json|credentials(\.json)?)$/i
 const example = /\.(example|sample|template)$/i
 /** Writes a file in the copy, or takes it away. The app has run there and may have put a link in its place or above it: none is
  *  followed, so nothing outside the copy is ever written (the app can leave links; it can't write through them itself) */

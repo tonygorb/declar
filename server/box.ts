@@ -1,5 +1,7 @@
-// The temporary copy of an app runs shut in (component cleanup, 23 Dec): its server and its build can't reach a database or any
-// other service on this computer, nor the internet, can write only inside the copy, and can't read the person's own files. An app often falls back to localhost for its
+// The temporary copy of an app runs shut in (component cleanup, 23 Dec): its server and its build can't call a database, any other
+// service on this computer or the internet, can write only inside the copy, and can't read the person's own files or temp folders.
+// Two things macOS has no wall for (tried on 24 Dec): a program in the copy can still read the environment of the person's other
+// programs, and answer someone on the same network who calls it. So this lowers the risk of code made to hurt; it doesn't end it. An app often falls back to localhost for its
 // database in code Git tracks, so leaving its secrets out isn't enough. macOS does the shutting in, for native code too; where there
 // is nothing like it, an app isn't run at all.
 import { execFile } from 'node:child_process'
@@ -62,9 +64,10 @@ export async function box(profile: string, dirs: string[], hidden: string[], por
   writeFileSync(profile, ['(version 1)', '(allow default)', '(deny network-outbound)', ...lines,
     '(allow network-outbound ' + dirs.map(path).join(' ') + ')',
     '(deny file-write*)', '(allow file-write* ' + dirs.map(path).join(' ') + ' (regex #"^/dev/"))',
-    '(deny file-read-data ' + ['/Users', '/Volumes', home, ...hidden].map(path).join(' ') + ')', '(allow file-read-data ' + [...dirs, ...programs(home)].map(path).join(' ') + ')',
+    '(deny file-read-data ' + ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders', home, ...hidden].map(path).join(' ') + ')', '(allow file-read-data ' + [...dirs, ...programs(home)].map(path).join(' ') + ')',
     // Nor link one in, nor ask another program: no other app, no settings, no keychain; only looking up users and certificates
     '(deny file-link file-clone)', '(allow file-link file-clone ' + dirs.map(path).join(' ') + ')',
+    '(deny process-info* (target others))', '(deny signal)', '(allow signal (target same-sandbox))',
     '(deny appleevent-send lsopen job-creation user-preference-read user-preference-write)',
     '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/security") (literal "/bin/launchctl"))',
     '(deny mach-lookup)', '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.system.opendirectoryd.membership") (global-name "com.apple.system.logger") (global-name "com.apple.system.notification_center") (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent") (global-name "com.apple.FSEvents"))', ''].join('\n'), { flag: 'wx', mode: 0o600 })

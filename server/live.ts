@@ -27,7 +27,8 @@ export class NotLive extends Error {
   constructor(message: string, stuck: Stuck = 'start') { super(message); this.stuck = stuck }
 }
 export type Stuck = 'start' | 'packages' | 'signin' | 'other'
-const textAt = (repo: Repo, file: string) => { try { return readFileSync(join(repo.path, file), 'utf8') } catch { return undefined } }
+// Never through a link that leads out of the project: what is read here is written into the copy
+const textAt = (repo: Repo, file: string) => { try { const at = realpathSync(join(repo.path, file)); return at.startsWith(realpathSync(repo.path) + sep) ? readFileSync(at, 'utf8') : undefined } catch { return undefined } }
 const stamp = (path: string) => { const s = statSync(path, { throwIfNoEntry: false }); return s ? s.mtimeMs + ' ' + s.size : '' }
 const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js']
 
@@ -421,11 +422,11 @@ export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<st
 
 // ---------- The door
 /** Runs first in the frame. A closed frame has no storage, cookies or connections: a component that asks for them gets empty ones, so
- *  it still draws. WebRTC would get past the page's rules, so it isn't there. A link goes nowhere. A picture from another address can't come, and a
+ *  it still draws. WebRTC would get past the page's rules, so it isn't there, and a frame inside runs no code that could bring it back. A link goes nowhere. A picture from another address can't come, and a
  *  plain gray one of its size stands in its place, once the component's own answer to that has had its turn. A page can also be asked for ahead of
  *  time (rel="prerender"), which no rule of the page covers, so that word is taken out wherever it is set. This stops a component that
  *  does it the usual ways, not code written to get around it */
-const guard = `(()=>{const make=()=>{const m=new Map();return{getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem:(k,v)=>{m.set(String(k),String(v))},removeItem:k=>{m.delete(String(k))},clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}};
+export const guard = `(()=>{const make=()=>{const m=new Map();return{getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem:(k,v)=>{m.set(String(k),String(v))},removeItem:k=>{m.delete(String(k))},clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}};
 for(const n of['localStorage','sessionStorage'])Object.defineProperty(window,n,{value:make()});
 Object.defineProperty(document,'cookie',{get:()=>'',set(){}});
 for(const n of['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','WebTransport'])Object.defineProperty(window,n,{value:undefined});
@@ -434,14 +435,15 @@ const early=/\\bprerender\\b/gi,ahead=v=>early.test(String(v))?(early.lastIndex=
 const swap=(o,n,f)=>{const was=o&&o[n];if(typeof was==='function')Object.defineProperty(o,n,{configurable:true,writable:true,value:f(was)})},give=(o,n,f)=>{const[at,d]=own(o,n);if(d&&d.set)Object.defineProperty(at,n,{...d,set(v){d.set.call(this,f(v,this))}})};
 const html=t=>{if(!/<link/i.test(t))return t;const all=new DOMParser().parseFromString('<template>'+t+'</template>','text/html'),box=all.querySelector('template'),bad=[];const go=at=>{for(const l of at.querySelectorAll('link[rel],template')){if(l.localName==='template')go(l.content);else if(ahead(l.rel)!==l.rel)bad.push(l)}};go(all);if(!bad.length)return t;for(const l of bad)l.remove();return box.innerHTML},
 rel=(name,v)=>/(^|:)rel$/i.test(name)?ahead(v):v;
-swap(E,'setAttribute',was=>function(n,v){return was.call(this,n,rel(n,v))});swap(E,'setAttributeNS',was=>function(s,n,v){return was.call(this,s,n,rel(n,v))});
+swap(E,'setAttribute',was=>function(n,v){return was.call(this,n,/^i?frame$/.test(this.localName)&&/^sandbox$/i.test(n)?'':rel(n,v))});swap(E,'setAttributeNS',was=>function(s,n,v){return was.call(this,s,n,rel(n,v))});
 for(const n of['value','nodeValue','textContent']){const[at,d]=own(Attr.prototype,n);if(d&&d.set)Object.defineProperty(Attr.prototype,n,{...d,set(v){d.set.call(this,rel(this.name,v))}})}
 for(const n of['setAttributeNode','setAttributeNodeNS'])swap(E,n,was=>function(a){if(a&&a.name)a.value=a.value;return was.call(this,a)});for(const n of['setNamedItem','setNamedItemNS'])swap(NamedNodeMap.prototype,n,was=>function(a){if(a&&a.name)a.value=a.value;return was.call(this,a)});
 give(HTMLLinkElement.prototype,'rel',ahead);
 {const[at,d]=own(HTMLLinkElement.prototype,'relList'),lists=new WeakSet();if(d){Object.defineProperty(at,'relList',{...d,get(){const l=d.get.call(this);lists.add(l);return l}});const T=DOMTokenList.prototype,ok=(l,w)=>!lists.has(l)||ahead(w)===w;swap(T,'add',was=>function(...w){return was.apply(this,w.filter(x=>ok(this,x)))});swap(T,'toggle',was=>function(w,...r){return ok(this,w)&&was.call(this,w,...r)});swap(T,'replace',was=>function(a,b){return ok(this,b)&&was.call(this,a,b)});give(T,'value',(v,l)=>lists.has(l)?ahead(v):v)}}
 for(const P of[E,ShadowRoot.prototype]){for(const n of['innerHTML','outerHTML'])if(Object.getOwnPropertyDescriptor(P,n))give(P,n,v=>v==null?v:html(String(v)));swap(P,'setHTMLUnsafe',was=>function(t,...r){return was.call(this,html(String(t)),...r)})}
 swap(E,'insertAdjacentHTML',was=>function(p,t){return was.call(this,p,html(String(t)))});swap(Range.prototype,'createContextualFragment',was=>function(t){return was.call(this,html(String(t)))});for(const n of['write','writeln'])swap(Document.prototype,n,was=>function(...t){return was.call(this,html(t.join('')))});
-const make2=document.createElement;document.createElement=function(name,...rest){const el=make2.call(this,name,...rest);if(String(name).toLowerCase()==='link')el.crossOrigin='anonymous';return el};
+const make2=document.createElement;document.createElement=function(name,...rest){const el=make2.call(this,name,...rest);if(String(name).toLowerCase()==='link')el.crossOrigin='anonymous';if(/^i?frame$/i.test(name))el.setAttribute('sandbox','');return el};
+new MutationObserver(all=>{for(const m of all)for(const n of m.type==='attributes'?[m.target]:m.addedNodes)if(n.nodeType===1)for(const f of[n,...n.querySelectorAll('iframe,frame,object,embed')])if(/^(iframe|frame|object|embed)$/.test(f.localName)&&f.getAttribute('sandbox')!=='')f.remove()}).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['sandbox']});
 addEventListener('click',e=>{if(e.target?.closest?.('a[href]'))e.preventDefault()},true);
 addEventListener('submit',e=>e.preventDefault());
 addEventListener('error',e=>{const i=e.target;if(i?.tagName==='IMG'&&!i.src.startsWith('data:'))setTimeout(()=>{if(i.complete&&!i.naturalWidth&&!i.src.startsWith('data:')){for(const s of i.parentElement?.localName==='picture'?i.parentElement.querySelectorAll('source'):[])s.removeAttribute('srcset');i.removeAttribute('srcset');i.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="'+(i.getAttribute('width')|0||320)+'" height="'+(i.getAttribute('height')|0||200)+'"><rect width="100%" height="100%" fill="#8883"/></svg>')}})},true);
