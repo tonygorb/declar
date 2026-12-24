@@ -29,8 +29,9 @@ node --permission --allow-fs-read=<app>/node_modules --allow-fs-read=<guard> --a
 | `guard.mjs`: `fetch`, `WebSocket`, `EventSource` deleted; `net`, `http`, `https`, `http2`, `tls`, `dgram`, `dns`, `child_process`, `worker_threads`, `cluster`, `inspector` resolve to a module that throws | yes | yes |
 | macOS: `sandbox-exec` with `(deny network*)` | yes, on macOS | yes, on macOS |
 
-On Linux with Node 24 only the guard applies. A package could still reach the network there through a native path, but
-native addons are refused. `sandboxLayers()` reports the layers that hold on the running machine.
+The package is read as soon as the folder is opened, so it only runs where macOS holds it: `sandbox-exec` denies the network
+and every file of the person's outside `node_modules` (Node follows a link out of the folder it allows). On other systems a
+package made to hurt could get past the guard (security audit, 24 Dec), so it isn't run, and the dialog says why.
 
 `tests/js-tokens.test.ts` runs a package that tries `fetch`, `http`, `https`, `net`, `tls`, `dgram`, `dns`,
 `child_process`, `worker_threads`, a write, a read outside `node_modules` and the environment, and expects each to be
