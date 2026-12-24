@@ -1,0 +1,247 @@
+// The app's components, live (design sc-std-component, sc-components, 24 Dec): each runs from the app's own code in a closed frame that
+// can't reach this page (server/live.ts). A list draws all its components in one frame laid over its tiles, since every frame costs
+// memory; a component that opens over the whole page, like a menu, gets a small frame of its own, held open.
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import type { liveState } from '../../server/live-run.ts'
+import type { Control, LiveDoc, Piece, Value } from '../../server/live-doc.ts'
+import type { Workspace } from '../../shared/workspace.ts'
+import { request } from '../api.ts'
+import { Icon } from './icons.tsx'
+import { cx, useCompact } from './shell.tsx'
+import './live.css'
+
+export type LiveState = ReturnType<typeof liveState>
+export type Props = Record<string, Value>
+/** What a frame is asked to draw: a component's example with these props, or one of its states held on */
+export type Ask = { name: string; props?: Props; parts?: Record<string, Props>; force?: 'hover' | 'focus'; /** The part the state is held on */ part?: string; /** An icon in place of its words */ icon?: boolean }
+export type Said = { drawn?: { width: number; height: number; empty: boolean }; failed?: string; states?: string[]; opens?: boolean; own?: boolean; box?: { x: number; y: number; w: number; h: number } }
+
+// ---------- The copy that runs them: it starts by itself once the person has said yes, and only for a page that shows components
+export function useLive(workspace: Workspace): LiveState | undefined {
+  const { repo, revision } = workspace, on = repo.id !== 'example' && !workspace.library && workspace.initialized && Object.keys(workspace.system.components).length > 0
+  const [state, setState] = useState<{ repo: string; live: LiveState }>()
+  useEffect(() => {
+    if (!on) return
+    let current = true, timer = 0, started = false
+    const at = '/api/workspace/' + repo.id
+    const look = async () => {
+      if (document.hidden) { timer = window.setTimeout(() => void look(), 5000); return }
+      let live: LiveState | undefined
+      try {
+        live = await request<LiveState>(at + '/live')
+        // Started once per visit, and again when a component is new or changed; one that failed is not started over and over
+        if (current && live.agreed && !live.writing && (live.state === 'off' && !started || live.state === 'ready' && live.waiting.length > 0 && !started)) { started = true; live = await request<LiveState>(at + '/live-start', {}) }
+        else if (live.state === 'off' && !live.agreed) started = false
+      } catch { /* asked again below */ }
+      if (!current) return
+      const next = live
+      if (next) setState(was => was?.repo === repo.id && JSON.stringify(was.live) === JSON.stringify(next) ? was : { repo: repo.id, live: next })
+      timer = window.setTimeout(() => void look(), next?.state === 'starting' || next?.writing ? 1000 : next?.state === 'ready' ? 30_000 : 5000)
+    }
+    void look()
+    return () => { current = false; clearTimeout(timer) }
+  }, [repo.id, revision, on])
+  return on && state?.repo === repo.id ? state.live : undefined
+}
+export const darkMode = (mode: string) => /dark|night|black/i.test(mode)
+
+/** The address of a frame, with what it is asked to draw */
+const framed = (address: string, ask: object) => address.replace(/#.*$/, '') + '#' + encodeURIComponent(JSON.stringify(ask))
+const heard = (event: MessageEvent, frame: HTMLIFrameElement | null) => frame && event.source === frame.contentWindow && event.data && typeof event.data.declar === 'object' ? event.data.declar as Record<string, unknown> : undefined
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const reported = new Set<string>()
+
+// ---------- Many in one frame
+type Place = { ask: Ask; el: HTMLElement; width?: number }
+type Board = { put: (id: string, place: Place | undefined) => void; said: Record<string, Said>; address: string; dark: boolean; max: number }
+const BoardContext = createContext<Board | undefined>(undefined)
+
+/** Holds tiles, and lays the one frame that draws them over them. `address` is the live state's `tiles`; none, and tiles stay plain */
+export function LiveBoard({ repo, address, dark, max = 1, onSaid, children }: { /** The largest a component is drawn: a phone's small tiles draw at .7 */ max?: number; repo: string; address?: string; dark: boolean; onSaid?: (said: Record<string, Said>) => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null), frame = useRef<HTMLIFrameElement>(null), places = useRef(new Map<string, Place>()), near = useRef(new Set<string>())
+  const [said, setSaid] = useState<Record<string, Said>>({}), [ready, setReady] = useState(false), [round, setRound] = useState(0), skip = useRef(new Set<string>()), last = useRef<{ id: string; at: number }>(undefined)
+  const sent = useRef(''), saidNow = useRef(said); saidNow.current = said
+  const post = useCallback(() => {
+    const root = box.current?.getBoundingClientRect(), to = frame.current?.contentWindow
+    if (!root || !to) return
+    const tiles = [...places.current].filter(([id, p]) => near.current.has(id) && !skip.current.has(id) && !p.width && !saidNow.current[id]?.own && !(saidNow.current[id]?.opens && !p.ask.force)).map(([id, { ask, el }]) => {
+      const r = el.getBoundingClientRect()
+      return { ...ask, id, max, x: r.x - root.x, y: r.y - root.y, w: r.width, h: r.height, r: getComputedStyle(el).borderRadius }
+    })
+    const next = JSON.stringify({ tiles, dark })
+    if (next === sent.current) return
+    sent.current = next
+    to.postMessage({ declar: { tiles, dark } }, '*')
+  }, [dark, max])
+  const postRef = useRef(post), up = useRef(false); postRef.current = () => { if (up.current) post() }
+  const watch = useRef<IntersectionObserver>(undefined)
+  // Only those near the screen run; one that has come near stays
+  useEffect(() => {
+    const seen = new IntersectionObserver(list => { let more = false; for (const e of list) if (e.isIntersecting) for (const [id, p] of places.current) if (p.el === e.target && !near.current.has(id)) { near.current.add(id); more = true } if (more) { postRef.current(); setSaid(was => ({ ...was })) } }, { rootMargin: '300px 0px' })
+    watch.current = seen
+    for (const p of places.current.values()) seen.observe(p.el)
+    const size = new ResizeObserver(() => postRef.current())
+    size.observe(box.current!)
+    return () => { seen.disconnect(); size.disconnect(); watch.current = undefined }
+  }, [])
+  const put = useCallback((id: string, place: Place | undefined) => {
+    const was = places.current.get(id)
+    if (place) { places.current.set(id, place); if (was?.el !== place.el) watch.current?.observe(place.el) } else { if (was) watch.current?.unobserve(was.el); places.current.delete(id); near.current.delete(id) }
+  }, [])
+  // Moved, searched or changed: the frame is told after every draw of the page, and only of what differs
+  useLayoutEffect(() => { if (ready) post() })
+  useEffect(() => {
+    sent.current = ''; up.current = false; setReady(false)
+    const hear = (event: MessageEvent) => {
+      const got = heard(event, frame.current)
+      if (!got) return
+      // It says so again when it starts over: it holds nothing then
+      if (got.ready) { up.current = true; sent.current = ''; setReady(true); postRef.current(); return }
+      if (typeof got.drawing === 'string') { last.current = { id: got.drawing, at: Date.now() }; return }
+      const id = typeof got.own === 'string' ? got.own : got.id
+      if (typeof id !== 'string') return
+      if (last.current?.id === id) last.current = undefined
+      const { id: _, own, ...rest } = got
+      setSaid(was => { const next = { ...was[id], ...rest as Said, ...(own ? { own: true } : {}) }; return same(was[id], next) ? was : { ...was, [id]: next } })
+    }
+    window.addEventListener('message', hear)
+    // A component that never lets the frame draw again: the frame is opened anew without it
+    const stuck = setInterval(() => { if (last.current && Date.now() - last.current.at > 12_000 && !document.hidden) { const { id } = last.current; last.current = undefined; skip.current.add(id); setSaid(was => ({ ...was, [id]: { ...was[id], failed: 'It kept the page busy and never finished.' } })); setRound(n => n + 1) } }, 3000)
+    return () => { window.removeEventListener('message', hear); clearInterval(stuck) }
+  }, [address, round])
+  useEffect(() => { onSaid?.(said) }, [said, onSaid])
+  // What stopped goes back to Declar once, for the agent's second try
+  useEffect(() => { for (const [id, s] of Object.entries(said)) { const ask = places.current.get(id)?.ask; if (ask && id === ask.name) tellFailed(repo, address, ask.name, s) } }, [said, repo, address])
+  const board = useMemo(() => ({ put, said, address: address ?? '', dark, max }), [put, said, address, dark, max])
+  return <div className="lboard" ref={box}><BoardContext.Provider value={board}>{children}</BoardContext.Provider>
+    {address && <iframe key={address + round} ref={frame} className="lover" inert tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" title="" style={{ colorScheme: dark ? 'dark' : 'light' }} src={framed(address, { tiles: true, dark })} />}</div>
+}
+function tellFailed(repo: string, address: string | undefined, name: string, said: Said) {
+  const why = said.failed ?? (said.drawn?.empty && !said.opens && !said.own ? 'It drew nothing.' : undefined), key = [repo, address, name].join(' ')
+  if (!address || !why || reported.has(key)) return
+  // Empty for a moment is not empty: it is asked again after a while
+  setTimeout(() => { if (reported.has(key)) return; reported.add(key); void request('/api/workspace/' + repo + '/live-failed', { component: name, why }).catch(() => undefined) }, said.failed ? 0 : 3000)
+}
+
+/** One component's place in a list or a section. It takes no pointer and no keyboard: what is around it opens its page */
+export function LiveTile({ id, ask, width, className }: { id: string; ask?: Ask; /** The window it needs to show at all */ width?: number; className: string }) {
+  const board = useContext(BoardContext)!, el = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { board.put(id, ask && el.current ? { ask, el: el.current, width } : undefined) })
+  useEffect(() => () => board.put(id, undefined), [id])
+  const said = board.said[id], own = !!ask && !!board.address && !said?.failed && (said?.own || said?.opens || !!width)
+  return <div ref={el} className={cx(className, 'ltile')} data-live={ask ? id : undefined}>{own && <OwnFrame address={board.address} ask={ask} dark={board.dark} max={board.max} width={width} held={said?.opens || said?.own || !!ask.part} />}</div>
+}
+
+/** A frame of its own, larger than its tile, moved so that what the component shows is in the middle */
+export function OwnFrame({ address, ask, dark, max = 1, width = 640, held }: { max?: number; address: string; ask: Ask; dark: boolean; width?: number; held?: boolean }) {
+  const frame = useRef<HTMLIFrameElement>(null), at = useRef<HTMLDivElement>(null), [box, setBox] = useState<Said['box']>(), [color, setColor] = useState<string>(), [near, setNear] = useState(false), [size, setSize] = useState({ w: 0, h: 0 })
+  useEffect(() => {
+    const seen = new IntersectionObserver(([e]) => { if (e.isIntersecting) setNear(true) }, { rootMargin: '300px 0px' }), sized = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }))
+    seen.observe(at.current!); sized.observe(at.current!)
+    return () => { seen.disconnect(); sized.disconnect() }
+  }, [])
+  useEffect(() => {
+    const hear = (event: MessageEvent) => { const got = heard(event, frame.current); if (got?.box) { setBox(got.box as Said['box']); setColor(typeof got.color === 'string' ? got.color : undefined) } }
+    window.addEventListener('message', hear)
+    return () => window.removeEventListener('message', hear)
+  }, [])
+  const wide = width, tall = 520, scale = box && size.w ? Math.min(max, (size.w - 24) / Math.max(1, box.w), (size.h - 24) / Math.max(1, box.h)) : 1
+  const style: CSSProperties = { width: wide, height: tall, colorScheme: dark ? 'dark' : 'light', ...(box ? { transform: `translate(${size.w / 2 - (box.x + box.w / 2) * scale}px, ${size.h / 2 - (box.y + box.h / 2) * scale}px) scale(${scale})` } : { visibility: 'hidden' }) }
+  return <div className="lown" ref={at} style={{ backgroundColor: color }}>{near && <iframe ref={frame} inert tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" title="" style={style} src={framed(address, { ...ask, dark, held: held ? 'open' : true })} />}</div>
+}
+
+/** The component itself, to try: its props change it in place, and what just happened is said over it for a moment */
+export function LiveMain({ repo, address, ask, dark, title, width, onSaid }: { repo: string; address: string; ask: Ask; dark: boolean; title: string; width?: number; onSaid: (said: Said) => void }) {
+  const frame = useRef<HTMLIFrameElement>(null), [event, setEvent] = useState(''), [on, setOn] = useState(false), [tall, setTall] = useState(280), clicks = useRef(0), now = useRef({ ask, dark }); now.current = { ask, dark }
+  const said = useRef<Said>({}), done = useRef(false)
+  const first = useMemo(() => framed(address, { ...ask, dark }), [address, ask.name])
+  const post = () => frame.current?.contentWindow?.postMessage({ declar: { props: now.current.ask.props ?? {}, parts: now.current.ask.parts ?? {}, icon: !!now.current.ask.icon, dark: now.current.dark } }, '*')
+  useEffect(post, [JSON.stringify(ask), dark])
+  useEffect(() => {
+    let off = 0
+    said.current = {}; done.current = false; clicks.current = 0
+    const hear = (message: MessageEvent) => {
+      const got = heard(message, frame.current)
+      if (!got) return
+      if (got.ready) return post()
+      if (typeof got.event === 'string') {
+        if (got.event === 'Closed') return
+        if (got.event === 'Clicked') clicks.current++
+        setEvent(got.event === 'Clicked' ? 'Clicked ' + clicks.current + (clicks.current === 1 ? ' time' : ' times') : got.event.slice(0, 80)); setOn(true)
+        clearTimeout(off); off = window.setTimeout(() => setOn(false), 2400)
+        return
+      }
+      said.current = { ...said.current, ...got as Said }
+      // A tall one gets the room it needs when it first shows; after that nothing moves
+      if (got.box && !done.current) { done.current = true; setTall(Math.max(280, Math.min(640, Math.round((said.current.drawn?.height ?? 0) + 48)))) }
+      onSaid(said.current)
+      tellFailed(repo, address, now.current.ask.name, said.current)
+    }
+    window.addEventListener('message', hear)
+    return () => { window.removeEventListener('message', hear); clearTimeout(off) }
+  }, [first])
+  return <div className="live lg" style={{ height: tall }}><iframe key={first} ref={frame} sandbox="allow-scripts" title={title} style={{ colorScheme: dark ? 'dark' : 'light', ...(width ? { width, margin: '0 auto' } : {}) }} src={first} />
+    <div className={cx('said', on && 'is-on')} aria-live="polite">{event && <span>{event}</span>}</div></div>
+}
+
+// ---------- One list for every choice, 2 options or 100: a menu at its field, a sheet from the bottom on a phone, a search past 8
+export function Choice({ name, options, value, usual, pick, className, children }: { name: string; options: string[]; value: string; usual?: string; pick: (value: string) => void; className: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false), field = useRef<HTMLButtonElement>(null)
+  return <><button type="button" ref={field} className={className} aria-haspopup="listbox" aria-expanded={open} aria-label={name + ': ' + value} onClick={() => setOpen(!open)} onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true) } }}>{children}</button>
+    {open && <ChoiceList name={name} options={options} value={value} usual={usual} field={field.current!} pick={pick} close={back => { setOpen(false); if (back) field.current?.focus({ preventScroll: true }) }} />}</>
+}
+function ChoiceList({ name, options, value, usual, field, pick, close }: { name: string; options: string[]; value: string; usual?: string; field: HTMLElement; pick: (value: string) => void; close: (back?: boolean) => void }) {
+  const phone = useCompact(), long = options.length > 8, wrap = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null)
+  const [q, setQ] = useState(''), shown = options.filter(o => o.toLowerCase().includes(q.trim().toLowerCase())), [on, setOn] = useState(() => Math.max(0, options.indexOf(value))), [style, setStyle] = useState<CSSProperties>({ opacity: 0 }), [max, setMax] = useState<number>()
+  const choose = (i: number) => { if (shown[i] === undefined) return; close(true); pick(shown[i]) }
+  // Beside its field and out of the page's flow, so nothing moves; over the field where there is more room there
+  useLayoutEffect(() => {
+    if (phone) { setStyle({}); (list.current)!.focus({ preventScroll: true }); return }
+    const menu = wrap.current!.querySelector<HTMLElement>('.choose')!, f = field.getBoundingClientRect(), extra = menu.offsetHeight - list.current!.offsetHeight, tall = extra + Math.min(264, list.current!.scrollHeight)
+    const below = innerHeight - f.bottom - 14, above = f.top - 62, up = tall > below && above > below, right = field.classList.contains('d-btn')
+    setMax(Math.max(96, Math.min(264, (up ? above : below) - extra)))
+    setStyle({ position: 'fixed', ...(up ? { bottom: innerHeight - f.top + 6 } : { top: f.bottom + 6 }), ...(right ? { right: document.documentElement.clientWidth - f.right, minWidth: 160 } : { left: f.left, minWidth: f.width }) })
+    ;(search.current ?? list.current!).focus({ preventScroll: true })
+  }, [phone])
+  useEffect(() => {
+    const away = (event: PointerEvent) => { if (!wrap.current?.contains(event.target as Node) && !field.contains(event.target as Node)) close() }
+    const blur = () => setTimeout(() => { if (document.activeElement?.tagName === 'IFRAME') close() }), moved = (event: Event) => { if (!wrap.current?.contains(event.target as Node)) close() }
+    document.addEventListener('pointerdown', away, true); window.addEventListener('blur', blur); window.addEventListener('resize', moved); document.addEventListener('scroll', moved, true)
+    return () => { document.removeEventListener('pointerdown', away, true); window.removeEventListener('blur', blur); window.removeEventListener('resize', moved); document.removeEventListener('scroll', moved, true) }
+  }, [])
+  // Scrolls the list, never the page
+  useLayoutEffect(() => { const box = list.current!, it = box.children[on] as HTMLElement | undefined; if (it) box.scrollTop = Math.max(it.offsetTop - box.offsetTop + it.offsetHeight - box.clientHeight, Math.min(box.scrollTop, it.offsetTop - box.offsetTop)) }, [on, q, max])
+  const keys = (event: React.KeyboardEvent) => {
+    const to = event.key === 'ArrowDown' ? Math.min(on + 1, shown.length - 1) : event.key === 'ArrowUp' ? Math.max(on - 1, 0) : !long && event.key === 'Home' ? 0 : !long && event.key === 'End' ? shown.length - 1 : undefined
+    if (to !== undefined) { event.preventDefault(); setOn(to) } else if (event.key === 'Enter' || event.key === ' ' && !long) { event.preventDefault(); choose(on) } else if (event.key === 'Escape' || event.key === 'Tab') { event.preventDefault(); event.stopPropagation(); close(true) }
+  }
+  return createPortal(<div ref={wrap} style={{ display: 'contents' }} onKeyDown={keys}>{phone && <div className="msheet-scrim" onClick={() => close(true)} />}
+    <div className={cx('d-menu', phone && 'msheet', 'choose')} role="dialog" aria-label={name} style={style}>{phone && <div className="hd">{name}</div>}
+      {long && <input ref={search} className="d-field q" type="text" placeholder={'Search ' + options.length} aria-label="Search" value={q} onChange={event => { setQ(event.target.value); setOn(0) }} />}
+      <div className="opts" ref={list} role="listbox" tabIndex={-1} aria-label={name} aria-activedescendant={shown.length ? 'choice-' + on : undefined} style={{ maxHeight: phone ? undefined : max }}>{shown.length ? shown.map((o, i) => <div key={o} id={'choice-' + i} className={cx('it', i === on && 'on')} role="option" aria-selected={o === value} onPointerMove={() => { if (i !== on) setOn(i) }} onClick={() => choose(i)}>
+        <span>{o}</span>{o === usual && o !== 'default' && <small>Default</small>}<span className="sp" style={{ flex: 1 }} />{o === value && <Icon name="check" size={14} />}</div>) : <div className="hd">Nothing found</div>}</div></div></div>,
+  (phone ? document.querySelector('.phone') : null) ?? document.querySelector('.d') ?? document.body)
+}
+/** Light and Dark, one width whichever is on */
+export function LiveMode({ modes, mode, setMode }: { modes: string[]; mode: string; setMode: (mode: string) => void }) {
+  if (modes.length < 2) return null
+  return <Choice name="Mode" options={modes} value={mode} pick={setMode} className="d-btn"><Icon name="circle-half" size={14} /><span className="mnow">{mode}{modes.filter(m => m !== mode).map(m => <i key={m} aria-hidden="true">{m}</i>)}</span><Icon name="caret-down" size={12} /></Choice>
+}
+
+// ---------- A component's choices, and the code that follows them
+export function ControlField({ control, value, set }: { control: Control; value: Value | undefined; set: (value: Value) => void }) {
+  const [typed, setTyped] = useState(String(value ?? '')), { label } = control
+  if (control.kind === 'switch') return <div className="prop flip"><span className="k">{label}</span><button type="button" className="sw" role="switch" aria-checked={value === true} aria-label={label} onClick={() => set(value !== true)}><i /></button></div>
+  if (control.kind === 'choice') return <div className="prop"><span className="k">{label}</span><Choice className="d-field" name={label} options={control.words!} value={String(value ?? '')} usual={control.usual as string | undefined} pick={set}><span>{value === undefined ? 'Not set' : String(value)}</span><Icon name="caret-down" size={12} /></Choice></div>
+  return <div className="prop"><span className="k">{label}</span><input className="d-field" aria-label={label} {...(control.kind === 'number' ? { type: 'number', inputMode: 'numeric' as const, min: 0, max: Math.max(64, Number(control.usual ?? 0) * 4) } : {})} value={typed} onChange={event => { setTyped(event.target.value); if (control.kind !== 'number') set(event.target.value); else if (event.target.value !== '' && event.target.checkValidity()) set(Number(event.target.value)) }} /></div>
+}
+export const keyOf = (c: Control) => (c.part ?? '') + '.' + c.prop
+/** The code to copy, with what differs from each prop's own default written out */
+export function codeOf(doc: LiveDoc, values: Record<string, Value | undefined>, words: string | undefined, icon: boolean) {
+  const attrs = (part: string) => doc.controls.filter(c => (c.part ?? '') === part).map(c => { const v = values[keyOf(c)]; return v === undefined || v === c.usual || v === false && c.usual === undefined ? '' : ' ' + c.prop + (v === true ? '' : typeof v === 'string' ? '="' + v.replace(/"/g, '&quot;') + '"' : '={' + v + '}') }).join('')
+  const safe = (text: string) => /[{}<>]/.test(text) ? '{' + JSON.stringify(text) + '}' : text
+  const text = doc.usage.map((p: Piece) => typeof p === 'string' ? p : 'attrs' in p ? attrs(p.attrs) : icon ? '<Menu />' : safe(words ?? '')).join('')
+  // Words alone sit on their tag's own line
+  return text.replace(/>\n\s*([^<\n]*|<Menu \/>)\n\s*<\/(\w+)>$/, '>$1</$2>')
+}

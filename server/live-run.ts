@@ -1,6 +1,7 @@
 // The app's components, live: one closed copy at a time, for the project whose components are being looked at. Nothing starts by
 // itself the first time: the person is told that Declar runs a copy of the app and that their agent writes an example for each
 // component, and says yes once per project. After that only new or changed components get an example.
+import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
 import { providerNames } from '../shared/workspace.ts'
@@ -8,10 +9,12 @@ import { applyChanges, type System } from '../shared/system.ts'
 import { importRun, repoFiles } from './adopt.ts'
 import { canBox } from './box.ts'
 import { textTurn } from './composer.ts'
-import { appOf, exampleInstructions, examplePrompt, keepExamples, keptExamples, failedExample, packagesOf, takeExamples, wantedExamples } from './examples.ts'
+import { allDrawn, appOf, exampleInstructions, examplePrompt, keepExamples, keptExamples, failedExample, packagesOf, takeExamples, wantedExamples } from './examples.ts'
 import { type Door, frameAt, kindOf, NotLive, openDoor, runCopy, type Copy } from './live.ts'
+import { liveDoc } from './live-doc.ts'
 import { getSettings, readData, readSystem, writeData, workspace } from './store.ts'
 
+const hashOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 8)
 const eachTurn = 10, atOnce = 5, turnMs = 10 * 60_000, idleMs = 10 * 60_000
 type Run = { repo: string; state: 'starting' | 'ready' | 'failed'; why?: string; detail?: string; writing: boolean; /** What went wrong while examples were written: the components that have one still show */ trouble?: string; copy?: Copy; stop: AbortController; asked: number }
 let door: Door | undefined, now: Run | undefined
@@ -41,11 +44,14 @@ export function liveState(repo: Repo) {
   return {
     state: run?.state ?? 'off' as const, agreed: agreed(repo), shut: canBox(), agent: providerNames[getSettings().profile.provider],
     ...(run?.why ? { why: run.why } : {}), ...(run?.detail ? { detail: run.detail } : {}), ...(run?.trouble ? { trouble: run.trouble } : {}),
+    /** One frame that draws many, each where Declar's page says */ ...(run?.state === 'ready' && door ? { tiles: frameAt(door, { tiles: true }) } : {}),
     writing: !!run?.writing, waiting: wanted.map(w => w.id),
-    components: Object.fromEntries([...Object.entries(kept.not).map(([id, n]) => [id, { why: n.why }]), ...Object.entries(kept.made).map(([id, e]) => [id, { takes: !!e.takes, ...(e.width ? { width: e.width } : {}), ...(run?.state === 'ready' && door ? { frame: frameAt(door, { name: id }) } : {}) }])]) as Record<string, { why?: string; takes?: boolean; width?: number; frame?: string }>
+    components: Object.fromEntries([...Object.entries(kept.not).map(([id, n]) => [id, { why: n.why }]), ...Object.entries(kept.made).map(([id, e]) => [id, { v: hashOf(e.code), takes: !!e.takes, ...(e.more?.length ? { more: e.more.map(m => m.title) } : {}), ...(e.width ? { width: e.width } : {}), ...(run?.state === 'ready' && door ? { frame: frameAt(door, { name: id }) } : {}) }])]) as Record<string, { why?: string; /** Changes when its example does */ v?: string; takes?: boolean; more?: string[]; width?: number; frame?: string }>
   }
 }
 
+/** What a component's page shows beside it */
+export const liveDetail = (repo: Repo, id: string) => liveDoc(repo, componentsNow(repo), id)
 /** `yes` is the person's own answer to the question before the first run */
 type Yes = { yes?: string; /** Said knowing that this computer can't close the copy off */ open?: true }
 const agreed = (repo: Repo) => { const said = readData<Yes>(repo, 'live.json', {}); return !!said.yes && (canBox() || !!said.open) }
@@ -65,7 +71,7 @@ async function begin(repo: Repo, run: Run) {
     // An app that can't run costs the person no agent usage
     kindOf(repo, rootOf(repo))
     void write(repo, run)
-    const copy = await runCopy(repo, rootOf(repo), () => keptExamples(repo).made, door!, run.stop.signal, !!readData<Yes>(repo, 'live.json', {}).open, (id, why) => { failedExample(repo, id, why); void write(repo, run) })
+    const copy = await runCopy(repo, rootOf(repo), () => allDrawn(keptExamples(repo).made), door!, run.stop.signal, !!readData<Yes>(repo, 'live.json', {}).open, (id, why) => { failedExample(repo, id, why); void write(repo, run) })
     if (run.stop.signal.aborted) return copy.stop()
     run.copy = copy
     run.state = 'ready'

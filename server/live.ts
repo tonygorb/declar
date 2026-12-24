@@ -106,7 +106,9 @@ const tell = said => window.parent.postMessage({ declar: said }, "*");
 const asked = () => { try { return JSON.parse(decodeURIComponent(location.hash.slice(1))) || {} } catch { return {} } };
 // Only words, numbers and yes or no, under a prop's plain name
 const plain = props => Object.fromEntries(Object.entries(props && typeof props === "object" ? props : {}).filter(([name, value]) => /^([a-z][A-Za-z0-9]*|aria-invalid)$/.test(name) && !/^(dangerously|on[A-Z]|ref$|key$|style$|src[A-Z]|href$|formAction$|action$)/.test(name) && ["string", "number", "boolean"].includes(typeof value)));
-const taken = ask => { const parts = ask.parts && typeof ask.parts === "object" ? Object.fromEntries(Object.entries(ask.parts).filter(([name]) => /^[A-Z]\\w*$/.test(name)).map(([name, props]) => [name, plain(props)])) : {}; return { ...plain(ask.props), ...(Object.keys(parts).length ? { parts } : {}) } };
+// An icon stands where the words would, in a size made for one
+const icon = () => h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", "aria-hidden": true }, h("path", { d: "M4 6h16M4 12h16M4 18h16" }));
+const taken = ask => { const parts = ask.parts && typeof ask.parts === "object" ? Object.fromEntries(Object.entries(ask.parts).filter(([name]) => /^[A-Z]\\w*$/.test(name)).map(([name, props]) => [name, { ...plain(props), "data-declar-part": name }])) : {}; return { ...plain(ask.props), ...(ask.held === "open" ? { open: true } : {}), ...(ask.icon ? { children: icon() } : {}), ...(Object.keys(parts).length ? { parts } : {}) } };
 const closed = typeof window !== "undefined" && window.origin === "null" && window.parent !== window;
 const why = error => String(error && error.message || error).slice(0, 300);
 const frames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -128,6 +130,7 @@ const hold = () => rules((rule, own) => {
   if (more !== rule.selectorText) try { rule.selectorText = rule.selectorText + ", " + more } catch { /* stays as it is */ }
 });
 const control = "button, input, textarea, select, a[href], [role=button], [role=switch], [role=checkbox], [role=tab]";
+const opener = "[aria-haspopup]:not([aria-haspopup=false])", popped = "[role=menu], [role=dialog], [role=alertdialog], [role=listbox], [role=tooltip], [data-radix-popper-content-wrapper] > *";
 const main = at => { const el = at && [...at.children].find(e => e.tagName !== "STYLE"); return el && (el.matches(control) ? el : el.querySelector(control) || el) };
 /** The states its own styles know */
 const statesOf = at => {
@@ -135,12 +138,14 @@ const statesOf = at => {
   if (el) rules((rule, own) => { if (own) for (const [name, real] of Object.entries(kinds)) if (!out.has(name) && own.search(real) >= 0) { const base = own.replace(real, "").replace(/:is\\(\\s*\\)/g, ""); try { if (/[\\w.#]/.test(base.replace(/[*:&]/g, "")) && el.matches(base)) out.add(name) } catch { /* not a selector without it */ } } });
   return Object.keys(kinds).filter(name => out.has(name));
 };
-// The app's own page color, read before the frame turns see-through around its tiles
+// The app's own page color, read before the frame turns see-through around its tiles: its background token first, which changes with
+// the mode even where a page paints something else over it
 const pageColor = clear => {
   const root = document.documentElement, body = document.body, none = c => /^transparent$|, 0\\)$|\\/ 0\\)$/.test(c);
   for (const el of [root, body]) { el.style.removeProperty("background"); el.style.setProperty("transition", "none", "important") }
-  const color = [body, root].map(el => getComputedStyle(el).backgroundColor).find(c => !none(c)) || (root.style.colorScheme === "dark" ? "#121212" : "#ffffff");
-  if (clear) for (const el of [root, body]) el.style.setProperty("background", "transparent", "important");
+  const probe = body.appendChild(document.createElement("i")), token = ["var(--color-background)", "var(--background)", "hsl(var(--background))"].map(c => { probe.style.backgroundColor = c; return getComputedStyle(probe).backgroundColor }).find(c => !none(c)); probe.remove();
+  const color = token || [body, root].map(el => getComputedStyle(el).backgroundColor).find(c => !none(c)) || (root.style.colorScheme === "dark" ? "#121212" : "#ffffff");
+  for (const el of [root, body]) el.style.setProperty("background", clear ? "transparent" : color, "important");
   return color;
 };
 const mode = dark => { const root = document.documentElement; root.classList.toggle("dark", dark === true); root.style.colorScheme = dark ? "dark" : "light"; if (dark) root.dataset.theme = "dark"; else if (root.dataset.theme === "dark") root.dataset.theme = "light" };
@@ -160,20 +165,38 @@ function One({ ask, tile, say, done }) {
       const width = el.offsetWidth, height = el.offsetHeight, box = el.getBoundingClientRect();
       // Something that only stretches (a line, a progress bar) gets a width to stretch over
       if (width < 8) setFit(had => had.wide ? had : { ...had, wide: true });
-      if (tile) { const scale = Math.max(.35, Math.min(1, (w - 24) / Math.max(1, width), (tall - 24) / Math.max(1, height))); setFit(had => Math.abs(had.scale - scale) < .01 ? had : { ...had, scale }) }
+      if (tile) { const scale = Math.max(.35, Math.min(tile.max || 1, (w - 24) / Math.max(1, width), (tall - 24) / Math.max(1, height))); setFit(had => Math.abs(had.scale - scale) < .01 ? had : { ...had, scale }) }
       say({ drawn: { width, height, empty: !el.innerText.trim() && !document.querySelector("[role=dialog], [role=menu]") && ![...el.querySelectorAll("*")].some(e => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 }) } });
     };
     const watch = new ResizeObserver(size); watch.observe(at.current); size();
     let on = true;
     frames().then(() => { if (on && done) done() });
-    const later = setTimeout(() => { if (on) say({ states: statesOf(at.current) }) }, 300);
-    return () => { on = false; clearTimeout(later); watch.disconnect() };
+    const look = () => {
+      if (!on || !at.current) return;
+      say({ states: statesOf(at.current), ...(at.current.querySelector(opener) ? { opens: true } : {}) });
+      if (tile) return;
+      // What it opened over the page is what there is to see: its place, so Declar can put that in the middle
+      const over = [...document.querySelectorAll(popped)].find(el => !at.current.contains(el) && el.getBoundingClientRect().height > 1), r = (over || at.current).getBoundingClientRect();
+      if (over && ask.held) at.current.style.visibility = "hidden";
+      const box = { x: r.x, y: r.y, w: r.width, h: r.height }, key = Object.values(box).map(Math.round).join();
+      if (key !== last) { last = key; say({ box, color: getComputedStyle(document.body).backgroundColor }) }
+    };
+    // What opens settles after a moment, and may move once more when its pictures and fonts are in
+    let last = ""; const later = [300, 700, 1500].map(ms => setTimeout(look, ms));
+    return () => { on = false; later.forEach(clearTimeout); watch.disconnect() };
   }, [Example, w, tall]);
   React.useEffect(() => {
-    const el = ask.force && main(at.current); if (!el) return;
+    const el = ask.force && Example && (ask.part ? document.querySelector('[data-declar-part="' + String(ask.part).replace(/\\W/g, "") + '"]') : main(at.current)); if (!el) return;
     hold(); el.classList.add("declar-" + ask.force);
+    if (ask.part) el.setAttribute("data-highlighted", "");
     return () => el.classList.remove("declar-" + ask.force);
   });
+  // One part on its own: what lies beside it steps aside
+  React.useEffect(() => {
+    if (!ask.part || !ask.held || !Example) return;
+    const alone = () => { for (let el = document.querySelector('[data-declar-part="' + String(ask.part).replace(/\\W/g, "") + '"]'), top = el && el.closest(popped); el && top && el !== top; el = el.parentElement) for (const beside of el.parentElement.children) if (beside !== el) beside.style.display = "none" };
+    const soon = [0, 100, 250].map(ms => setTimeout(alone, ms)); return () => soon.forEach(clearTimeout);
+  }, [Example]);
   const room = tile ? Math.max(w - 32, 352) + "px" : "calc(100vw - 48px)";
   return h("div", { style: { width: room, display: "grid", justifyItems: "center", flex: "none", transform: tile ? "scale(" + fit.scale + ")" : undefined } },
     h("div", { ref: at, "data-declar-live": "", style: { width: fit.wide ? "min(320px, 100%)" : "fit-content", maxWidth: "100%", boxSizing: "border-box" } }, Example && h(Edge, { say }, h(Example, taken(ask)))));
@@ -181,7 +204,7 @@ function One({ ask, tile, say, done }) {
 /** Many in one frame, drawn one after another: one that opens over the whole page (a dialog held open) is told apart and gets a frame of its own */
 function Board({ tiles, color }) {
   const [step, next] = React.useState(0), [own, leave] = React.useState([]), shown = React.useRef(new Set());
-  const order = React.useRef([]); for (const t of tiles) if (!order.current.includes(t.id)) { order.current.push(t.id); if (Object.hasOwn(made, t.name)) made[t.name]().catch(() => 0) }
+  const order = React.useRef([]); for (const t of tiles) if (!order.current.includes(t.id)) { order.current.push(t.id); if (closed && Object.hasOwn(made, t.name)) made[t.name]().catch(() => 0) }
   const now = order.current[step], here = now !== undefined && tiles.some(t => t.id === now);
   React.useEffect(() => {
     if (now === undefined) return;
@@ -200,11 +223,13 @@ function Board({ tiles, color }) {
     h(One, { ask: t, tile: t, say: said => { tell({ ...said, id: t.id }); if (said.failed) finish(t.id) }, done: () => finish(t.id) })));
 }
 export default function Stage() {
-  const [now, set] = React.useState(asked), [color, paint] = React.useState(undefined), at = React.useRef(null);
+  const [now, set] = React.useState(asked), [opens, lift] = React.useState(false), [color, paint] = React.useState(undefined), at = React.useRef(null);
   React.useLayoutEffect(() => {
     if (options.hide) for (const el of document.body.children) if (!el.contains(at.current)) el.style.setProperty("display", "none", "important");
     mode(now.dark); paint(pageColor(!!now.tiles));
     if (now.tiles) document.body.style.setProperty("overflow", "hidden", "important");
+    // Held open to be looked at: it's there at once
+    if (now.held) { const still = document.createElement("style"); still.textContent = "*, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition: none !important }"; document.head.append(still) }
   }, [now.dark]);
   React.useEffect(() => {
     if (!closed) return;
@@ -220,11 +245,14 @@ export default function Stage() {
     window.addEventListener("click", press, true);
     const watch = new MutationObserver(list => { for (const m of list) if (touched && m.oldValue !== null && m.target.getAttribute("aria-expanded") !== m.oldValue) { const open = m.target.getAttribute("aria-expanded") === "true"; if (open || !chose) tell({ event: open ? "Opened" : "Closed" }); chose = false } });
     watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-expanded"], attributeOldValue: true });
+    // A dialog taller than this frame is made to fit while it is open
+    const big = new MutationObserver(() => requestAnimationFrame(() => { const root = document.documentElement, box = !now.held && !now.tiles && document.querySelector("body > [role=dialog], body > * > [role=dialog], [role=alertdialog]"); if (!box) root.style.zoom = ""; else if (!root.style.zoom && box.offsetHeight > innerHeight - 16) root.style.zoom = String(Math.max(.4, (innerHeight - 16) / box.offsetHeight)) }));
+    big.observe(document.body, { childList: true, subtree: true });
     tell({ ready: true });
-    return () => { window.removeEventListener("message", hear); window.removeEventListener("click", press, true); for (const name of ["pointerdown", "keydown"]) window.removeEventListener(name, touch, true); HTMLElement.prototype.focus = focus; watch.disconnect() };
+    return () => { big.disconnect(); window.removeEventListener("message", hear); window.removeEventListener("click", press, true); for (const name of ["pointerdown", "keydown"]) window.removeEventListener(name, touch, true); HTMLElement.prototype.focus = focus; watch.disconnect() };
   }, []);
-  const inside = h("div", { ref: at, style: now.tiles ? { position: "absolute", inset: 0 } : { minHeight: "100vh", padding: "24px 0", boxSizing: "border-box", display: "grid", placeItems: "center" } },
-    color && (now.tiles ? h(Board, { tiles: Array.isArray(now.tiles) ? now.tiles : [], color }) : h(One, { ask: now, say: tell })));
+  const inside = h("div", { ref: at, style: now.tiles ? { position: "absolute", inset: 0 } : { minHeight: "100vh", padding: (now.held ? 24 : opens ? "max(24px, 26vh)" : 24) + (now.held || !opens ? "px" : "") + " 0 24px", boxSizing: "border-box", display: "grid", placeItems: now.held || opens ? "start center" : "center" } },
+    closed && color && (now.tiles ? h(Board, { tiles: Array.isArray(now.tiles) ? now.tiles : [], color }) : h(One, { ask: now, say: said => { if (said.opens) lift(true); tell(said) } })));
   return options.wrap ? h("div", { className: options.wrap, style: { minHeight: 0, height: "auto", display: "block" } }, inside) : inside;
 }
 `

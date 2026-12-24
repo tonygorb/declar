@@ -13,7 +13,7 @@ import { repoFiles } from './adopt.ts'
 import { readData, writeData } from './store.ts'
 
 type Node = { type: string; start: number; end: number; [key: string]: any }
-export type Example = { code: string; /** The component's file when it was written: another one asks for a new example */ of: string; /** It takes the component's own props */ takes?: true; /** The window it needs to show at all */ width?: number; /** The agent's second try */ again?: true }
+export type Example = { code: string; /** The component's file when it was written: another one asks for a new example */ of: string; /** It takes the component's own props */ takes?: true; /** The window it needs to show at all */ width?: number; /** The agent's second try */ again?: true; /** More of its parts, each held open in a small example of its own */ more?: { title: string; code: string }[] }
 export type Kept = { made: Record<string, Example>; /** Why one can't be drawn, as the agent or Declar found */ not: Record<string, { why: string; of: string; /** Tried twice: the person is told, and the agent isn't asked again until the component changes */ last?: true; /** The example that failed */ code?: string }> }
 export const keptExamples = (repo: Repo) => readData<Kept>(repo, 'examples.json', { made: {}, not: {} })
 export const keepExamples = (repo: Repo, revise: (kept: Kept) => Kept) => writeData(repo, 'examples.json', revise(keptExamples(repo)))
@@ -142,20 +142,27 @@ Rules:
 - It works: a person can click, type and open it. Keep its state inside the example with useState. What opens starts closed, with the button that opens it. Handlers do nothing else. No network, storage or navigation.
 - When the source is a stylesheet, draw plain elements with those classes, and leave props out.
 - When it only shows below or above a window width, give that width in "width".
+- When the component's file exports several parts, spread that part's own props last on one of each part you use, by its name: <DropdownMenuItem {...props.parts?.DropdownMenuItem}>Sign out</DropdownMenuItem>. For a list of items, on the last one.
+- When its file has parts your example leaves out, write up to 4 more small examples in "more", each for one or two of them, with a short title like "Checkbox items". Same rules, but they take no props and start open: <DropdownMenu open>.
 - When a component can't be drawn this way, give null, and say why in one short sentence in "reasons".
-Answer with only one JSON object, its keys the ids below: {"files": {"id": "the file's text" or null}, "reasons": {"id": "why"}, "width": {"id": 390}}
+Answer with only one JSON object, its keys the ids below: {"files": {"id": "the file's text" or null}, "reasons": {"id": "why"}, "width": {"id": 390}, "more": {"id": [{"title": "Checkbox items", "file": "the file's text"}]}}
 
 ` + [...new Map(wanted.map(w => [w.file, w.text]))].map(([file, text]) => `# File ${at(file)}\n\`\`\`\n${text}\n\`\`\``).join('\n\n') + '\n\n' + wanted.map(w => `## id: ${w.id}\n${w.name ? 'Component: ' + w.name + ', in ' : 'In '}${at(w.file)}\n` + (w.uses.length ? w.uses.map(u => `Used in ${at(u.file)}, line ${u.line}:\n\`\`\`\n${u.text}\n\`\`\``).join('\n') : w.example ? 'As the design system writes it:\n```\n' + w.example + '\n```' : 'The app uses it nowhere.') + (w.again ? `\nThis is the second and last try. The first ${w.again.code ? 'one was:\n\`\`\`\n' + w.again.code + '\n\`\`\`\nWhat went wrong' : 'had none, because'}: ${w.again.why}\nFind another way to show it. You may import the context, store or package the component itself reads and give it made-up values. One that shows something only after a call or an event gets a button that makes that call, and makes it once as it opens. Show the part a person would see, even without its data.` : '')).join('\n\n')
 }
+/** Every example the copy holds: a component's own, and the ones for more of its parts */
+export const allDrawn = (made: Record<string, Example>) => Object.fromEntries(Object.entries(made).flatMap(([id, e]) => [[id, e], ...(e.more ?? []).map((m, i) => [id + '~' + i, { code: m.code, of: e.of }] as [string, Example])]))
 /** One that ran and failed, or drew nothing: the agent is told why and tries once more */
 export const failedExample = (repo: Repo, id: string, why: string) => keepExamples(repo, had => {
+  // One of its other parts: the component itself still shows
+  const [, main, n] = /^(.*)~(\d)$/.exec(id) ?? []
+  if (main && had.made[main]?.more) return { ...had, made: { ...had.made, [main]: { ...had.made[main], more: had.made[main].more!.filter((_, i) => i !== Number(n)) } } }
   const { [id]: e, ...made } = had.made
   return e ? { made, not: { ...had.not, [id]: { why: why.slice(0, 300), of: e.of, code: e.code, ...(e.again ? { last: true as const } : {}) } } } : had
 })
 /** The agent's answer, each example read before it is kept */
 export function takeExamples(repo: Repo, root: string, wanted: Wanted[], said: string): Kept {
   const from = said.indexOf('{'), to = said.lastIndexOf('}')
-  let answer: { files?: Record<string, unknown>; reasons?: Record<string, unknown>; width?: Record<string, unknown> }
+  let answer: { files?: Record<string, unknown>; reasons?: Record<string, unknown>; width?: Record<string, unknown>; more?: Record<string, unknown> }
   try { answer = JSON.parse(said.slice(from, to + 1)) } catch { throw new Error('The agent’s answer couldn’t be read.') }
   const needs = createRequire(join(repo.path, root, 'package.json'))
   // A file a package doesn't have keeps the whole page from being built. One it only gives to other tools isn't missing
@@ -164,7 +171,8 @@ export function takeExamples(repo: Repo, root: string, wanted: Wanted[], said: s
   for (const w of wanted) {
     const text = answer.files?.[w.id], width = Number(answer.width?.[w.id])
     if (typeof text !== 'string') { out.not[w.id] = { why: String(answer.reasons?.[w.id] ?? 'The agent wrote no example.').slice(0, 300), of: w.of, ...(w.again ? { last: true as const } : {}) }; continue }
-    try { out.made[w.id] = { ...checkExample(text, w.name, app, folderIn(repo, root)), of: w.of, ...(w.again ? { again: true as const } : {}), ...(width >= 200 && width <= 2000 ? { width } : {}) } } catch (error) { out.not[w.id] = { why: (error as Error).message, of: w.of, code: text.slice(0, 20_000), ...(w.again ? { last: true as const } : {}) } }
+    const more = (Array.isArray(answer.more?.[w.id]) ? answer.more[w.id] as { title?: unknown; file?: unknown }[] : []).slice(0, 4).flatMap(m => { try { return [{ title: String(m.title).replace(/\s+/g, ' ').trim().slice(0, 40), code: checkExample(String(m.file), w.name, app, folderIn(repo, root)).code }] } catch { return [] } })
+    try { out.made[w.id] = { ...checkExample(text, w.name, app, folderIn(repo, root)), of: w.of, ...(more.length ? { more } : {}), ...(w.again ? { again: true as const } : {}), ...(width >= 200 && width <= 2000 ? { width } : {}) } } catch (error) { out.not[w.id] = { why: (error as Error).message, of: w.of, code: text.slice(0, 20_000), ...(w.again ? { last: true as const } : {}) } }
   }
   return out
 }

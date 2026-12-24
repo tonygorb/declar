@@ -33,7 +33,7 @@ import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { githubSetup, installThenSignIn, reopenSignIn, signInGh } from './gh.ts'
 import { allRuns, limitsOf } from './usage.ts'
-import { closeLive, liveOrigin, liveState, openLive, startLive, stopLive, failedLive } from './live-run.ts'
+import { closeLive, liveOrigin, liveState, openLive, startLive, stopLive, failedLive, liveDetail } from './live-run.ts'
 import { crop, readPng } from './compare.ts'
 import { revealDownload, saveDownload } from './downloads.ts'
 import { approveAll, approveScreen, approveWaiting, baselineFile, clearRejected, headCommit, readReview, rejectScreen, reviewFile, reviewOf } from './review.ts'
@@ -220,6 +220,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'agents') return json(res, agentsStatus(repo, outsideTools.map(tool => tool.name), url.searchParams.get('app') || undefined))
         if (action === 'scan') return json(res, scan(repo))
         if (action === 'live') return json(res, liveState(repo))
+        if (action === 'live-detail') return json(res, { detail: liveDetail(repo, z.string().min(1).max(200).parse(url.searchParams.get('component'))) ?? null })
         if (action === 'home') return json(res, await homeOf(repo))
         if (action === 'import') {
           const run = importRun(repo)
