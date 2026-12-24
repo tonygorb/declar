@@ -127,14 +127,21 @@ test('what deletes is never one thing with what doesn’t, and an unsure group a
   const ask = { title: 'Red button', name: 'RedButton', purpose: 'A red button', sure: false, looks: [{ id: buttons.id }], kinds: [{ what: 'Buy', does: 'Saves', places: [1, 2] }, { what: 'Delete', does: 'Deletes it', places: [3] }] }
   assert.throws(() => draftPart(repo, ask, 'Declar'), /stay separate/)
   assert.throws(() => draftPart(repo, { ...ask, looks: [{ id: group(repo, 'p').id }], kinds: [{ what: 'Link', does: 'Opens a', places: [1, 2] }, { what: 'link ', does: 'Opens b', places: [3] }] }, 'Declar'), /same name/)
-  const p = group(repo, 'p'), asked = draftPart(repo, { ...ask, title: 'Note', name: 'Note', looks: [{ id: p.id }] }, 'Declar')
+  const p = group(repo, 'p'), note = () => draftPart(repo, { ...ask, title: 'Note', name: 'Note', looks: [{ id: p.id }] }, 'Declar')
+  let asked = note()
   assert.equal(partsForAgent(repo).groups.some(g => g.id === p.id), false, 'a group that waits isn’t offered twice')
   assert.match((await followPart(repo, asked.id, never, () => undefined)).text, /Are these the same thing\?$/)
   assert.match((await followPart(repo, asked.id, never, () => undefined, 'next')).text, /^Next, your note: 3 copies in \d files?\. They look the same, but they may be two things: Buy \(2 places\) and Delete \(1 place\)\./)
   assert.throws(() => store.decideProposal(repo, asked.id, 'apply'), /Answer the question/)
   // Same thing isn't the OK to run the app: that is asked first, with the commands it runs, and nothing runs until then
-  await answerPart(repo, asked.id, 'same', never, () => assert.fail('nothing runs before the OK'))
+  const same = await answerPart(repo, asked.id, 'same', never, () => assert.fail('nothing runs before the OK'))
   if (canBox()) assert.equal((store.proposalsOf(repo).find(p => p.id === asked.id)!.origin as PartOrigin).runs, 'npm run build and npm run dev')
+  // Where no copy can be run, the change can't be checked: it is dropped, says so, and may be asked for again
+  else {
+    assert.equal(store.proposalsOf(repo).length, 0)
+    assert.match(same.text, /I can only run a copy of your app safely on a Mac for now\. Nothing was changed\.$/)
+    asked = note()
+  }
   assert.match((await answerPart(repo, asked.id, 'separate', never, () => undefined)).text, /^Kept separate/)
   assert.equal(store.proposalsOf(repo).length, 0)
   assert.equal(partsForAgent(repo).groups.some(g => g.id === p.id), false, 'and it isn’t asked about again')
