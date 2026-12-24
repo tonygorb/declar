@@ -334,7 +334,7 @@ const startConfig = 'declar-live.vite.mjs'
 const noServer = (config: string) => `import { loadConfigFromFile } from "vite";
 const flat = async list => (await Promise.all([await list].flat(Infinity).map(async p => { const got = await p; return Array.isArray(got) ? flat(got) : [got]; }))).flat();
 const pages = /^(tanstack-start-core:(dev-server|preview-server|dev-base-rewrite|post-build|load-env)|nitro|netlify|vite-plugin-(netlify|cloudflare|vercel)|cloudflare|vercel)/;
-const known = /^tanstack-start(-core:(config|:server-fn:.*|server-fn-resolver|validate-server-fn-id|capture-server-fn-module-lookup|import-protection.*|virtual-client-entry)|:(plugin-adapters|route-tree-client-plugin|start-manifest-.*))$/;
+const known = /^tanstack-start(-core:(config|:server-fn:.*|server-fn-resolver|validate-server-fn-id|capture-server-fn-module-lookup|import-protection.*|virtual-client-entry|dev-client-entry|compiler-virtual-module|test-run-router-entry)|:(plugin-adapters|route-tree-client-plugin|start-manifest-.*))$/;
 const closed = { name: "declar-no-server", enforce: "pre", load: { order: "pre", handler(id, options) { if (options?.ssr || this.environment && this.environment.name !== "client") throw new Error("Declar runs no server code of the app: " + id); } } };
 export default async env => {
   const app = (await loadConfigFromFile(env, ${JSON.stringify(config)}))?.config ?? {};
@@ -449,6 +449,7 @@ const rules = (own: string, parent: string) => `default-src 'none'; script-src $
 const parts = new Set(['script', 'style', 'font', 'image', 'video', 'audio'])
 const types: Record<string, string> = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', ico: 'image/x-icon', json: 'application/json', mp4: 'video/mp4', webm: 'video/webm' }
 /** What Vite itself adds to a file's address, and nothing a component could write a message in */
+// Start's own (tss-serverfn-split, server-fn-module-lookup, tss-hydrate) stay out: each gives a part of a file, or all of it, as it was written
 const viteWords = /^(import|url|raw|inline|react|component|used|direct|v=[\da-f]{1,16}|t=\d{1,16})=?$/
 /** Server code of a TanStack Start app by its place, and any script asked for as it was written */
 const closedOff = (path: string, words: string[]) => /(^|\/)[^/]*\.server(\.\w+)*$|^(?!.*\/node_modules\/).*\/server\//i.test(path) || /\.[cm]?[jt]sx?$/i.test(path) && words.some(w => /^(raw|url|inline)/.test(w))

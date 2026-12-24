@@ -19,6 +19,9 @@ const all = {
   compiler: { name: 'tanstack-start-core::server-fn:client', transform(code, id) { if (/functions\\.js$/.test(id)) return { code: code.replace(/\\.handler\\(.*\\)/, '.handler("asks the server")'), map: { version: 3, sources: ['functions.js'], sourcesContent: [code], names: [], mappings: 'AAAA' } } } },
   pages: { name: 'tanstack-start-core:dev-server', configureServer(server) { return () => server.middlewares.use(async (req, res) => { await server.ssrLoadModule('/src/lib/functions.js'); res.end('PLANTED drawn by the server') }) } },
   loads: { name: 'an-add-on', async configureServer(server) { await server.ssrLoadModule('/src/lib/functions.js') } },
+  // From 1.168 on: parts of a file by a word in the address, which hold what the compiler would have taken out
+  parts: { name: 'tanstack-start-core:compiler-virtual-module', enforce: 'pre', load(id) { if (/[?&](tss-hydrate=|tss-serverfn-split|server-fn-module-lookup)/.test(id)) return 'export const part = "PLANTED part of a file"' } },
+  entry: { name: 'tanstack-start-core:dev-client-entry' }, run: { name: 'tanstack-start-core:test-run-router-entry' },
   strange: { name: 'tanstack-start-core:made-up-later' }
 }
 export const tanstackStart = () => [names.map(n => all[n]), Promise.resolve([null])]`
@@ -52,7 +55,7 @@ test('a TanStack Start app opens on a component, and its server code neither run
   const door = await openDoor(() => 'http://127.0.0.1:1'), stop = new AbortController()
   let copy: Awaited<ReturnType<typeof runCopy>> | undefined
   try {
-    copy = await runCopy(app('app', ['compiler', 'pages']), '', () => example, door, stop.signal, true)
+    copy = await runCopy(app('app', ['compiler', 'pages', 'parts', 'entry', 'run']), '', () => example, door, stop.signal, true)
     const page = await ask(door.origin, '/', 'iframe')
     assert.equal(page.status, 200); assert.match(page.text, /<html lang="en" class="dark">/); assert.match(page.text, /<body class="calm">/); assert.doesNotMatch(page.text, /PLANTED/)
     assert.equal((await ask(door.origin, '/src/components/Save.jsx')).status, 200)
@@ -62,7 +65,7 @@ test('a TanStack Start app opens on a component, and its server code neither run
     assert.match(fn.text, /asks the server/); assert.doesNotMatch(inside(fn.text), /in a server function/)
     const dir = join(realpathSync(join(root, 'data')), 'runtime'), at = '/@fs' + join(dir, readdirSync(dir).find(n => /^parts-.*[\da-f]{12}$/.test(n))!)
     assert.equal((await ask(door.origin, at + '/src/components/Save.jsx')).status, 200)
-    for (const path of [...['functions.js/', 'functions.js/?raw', 'functions.js?raw', 'keys.server.js', 'keys.server.js/', 'keys.server.js//', '/keys.server.js'].flatMap(f => ['/src/lib/' + f, at + '/src/lib/' + f]), at + '/src/server/data.js/', at + '/src//server/data.js', '/src/lib/keys.server.js%2F', '/src/lib/functions.js?raw', '/src/lib/functions.js?import&url', '/src/lib/functions.js?tss-serverfn-split', '/src/lib/FUNCTIONS.JS', '/src/lib/keys.server.js', '/src/lib/KEYS.SERVER.JS', '/src/lib/keys.server', '/src/server/data.js', '/src/SERVER/data.js', '/_serverFn/save']) {
+    for (const path of [...['functions.js/', 'functions.js/?raw', 'functions.js?raw', 'keys.server.js', 'keys.server.js/', 'keys.server.js//', '/keys.server.js'].flatMap(f => ['/src/lib/' + f, at + '/src/lib/' + f]), at + '/src/server/data.js/', at + '/src//server/data.js', '/src/lib/keys.server.js%2F', '/src/lib/functions.js?raw', '/src/lib/functions.js?import&url', '/src/lib/functions.js?tss-serverfn-split', '/src/lib/functions.js?server-fn-module-lookup', '/src/lib/functions.js?import&server-fn-module-lookup', '/src/components/Save.jsx?tss-hydrate=0_abc', '/src/components/Save.jsx?import&tss-hydrate=0_abc', '/src/components/Save.jsx%3Ftss-hydrate=0_abc', '/@id/src/components/Save.jsx?tss-hydrate=0_abc', '/src/lib/FUNCTIONS.JS', '/src/lib/keys.server.js', '/src/lib/KEYS.SERVER.JS', '/src/lib/keys.server', '/src/server/data.js', '/src/SERVER/data.js', '/_serverFn/save']) {
       const got = await ask(door.origin, path)
       assert.notEqual(got.status, 200, path); assert.doesNotMatch(inside(got.text), /PLANTED/, path)
     }
