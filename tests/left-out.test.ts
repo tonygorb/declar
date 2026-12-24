@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { pageName } from '../server/adopt.ts'
 import { pagePath } from '../server/capture.ts'
 import { unreadOf } from '../server/standard.ts'
-import { addressName, leftOut, withoutSecrets, type LeftOutCapture } from '../shared/left-out.ts'
+import { addressName, leftOut, noPicture, withoutSecrets, type LeftOutCapture } from '../shared/left-out.ts'
 
 let n = 0
 const page = (name: string, status: 'done' | 'failed', more: Partial<LeftOutCapture> = {}): LeftOutCapture => ({ id: 'p' + n++, name, path: '/' + name.toLowerCase(), status, ...more })
@@ -82,4 +82,13 @@ test('an error that repeats a key or a password is copied without it', () => {
   assert.equal(withoutSecrets('fetch http://localhost:3000/api failed'), 'fetch http://localhost:3000/api failed')
   assert.equal(withoutSecrets('Bad token a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8'), 'Bad token …')
   assert.equal(withoutSecrets('Cannot read properties of undefined (reading map)'), 'Cannot read properties of undefined (reading map)')
+})
+
+test('a component without a picture says only what Declar knows', () => {
+  assert.equal(noPicture('Dialog', { count: 0, closed: true }), 'Only shows when it’s opened')
+  assert.equal(noPicture('Form', { count: 0, closed: true }), 'No picture yet')
+  assert.equal(noPicture('Form', { count: 0, unsure: true }, { importedIn: 14 }), 'No picture yet')
+  assert.equal(noPicture('Accordion', { count: 0, unsure: true }, { importedIn: 0 }), 'No page uses this yet')
+  assert.equal(noPicture('Card', { count: 0 }, { importedIn: 3 }), true)
+  assert.equal(noPicture('Card', { count: 2 }), 'No picture yet')
 })

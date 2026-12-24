@@ -11,6 +11,7 @@ import { css, fontOf, plural } from './model.ts'
 import { go, href } from './route.ts'
 import { Frame, ModePick, More, Table, Toolbar, copy, matches, pendingLine, pendingOf, type AreaProps } from './areas-parts.tsx'
 import { PageHead as PageHeadShim, cx } from './shell.tsx'
+import { noPicture } from '../../shared/left-out.ts'
 import { useStandard } from './standard.tsx'
 import type { FoundComponent, StandardRead } from '../../server/standard.ts'
 
@@ -20,7 +21,7 @@ type Crop = { x: number; y: number; w: number; h: number }
 /** pic: its own picture (24 Dec), whole and sharp; a capture from before has only its cut-out */
 type Spot = { id: string; crop?: Crop; bg: string; pic?: { file: string; w: number; h: number; v: string; score: number } }
 type Usage = { count: number; total: number; screens: { id: string; name: string; count: number; src: string; boxes: SpotOn[] }[]; first?: Spot & { screen: string }
-  variants: Map<string, { count: number; first?: Spot & { screen: string } }>; words?: string[]; /** "size lg" → its picture */ looks: Map<string, Spot & { screen: string }>; prop?: string; tokens: string[]; /** On a screen, but closed there, like a dialog nobody opened */ closed?: boolean; /** The mode its picture is in, when the one asked for has none */ from?: string }
+  variants: Map<string, { count: number; first?: Spot & { screen: string } }>; words?: string[]; /** "size lg" → its picture */ looks: Map<string, Spot & { screen: string }>; prop?: string; tokens: string[]; /** On a screen, but closed there, like a dialog nobody opened */ closed?: boolean; /** Not seen, where Declar couldn't have known it */ unsure?: boolean; /** The mode its picture is in, when the one asked for has none */ from?: string }
 const cropSrc = (repo: string, spot: Spot) => spot.pic ? '/api/workspace/' + repo + '/capture?file=' + spot.pic.file + '&v=' + encodeURIComponent(spot.pic.v) : !spot.crop ? undefined : '/api/workspace/' + repo + '/crop?id=' + spot.id + '&x=' + spot.crop.x + '&y=' + spot.crop.y + '&w=' + spot.crop.w + '&h=' + spot.crop.h
 function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
   const modes = modesOf(p.workspace.system).length
@@ -37,6 +38,7 @@ function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
     if (!mark) continue
     const pictured = (pic: NonNullable<typeof mark.pic>): Spot & { screen: string } => ({ id: capture.id, crop: pic.crop, bg: pic.bg, pic: { file: pic.file, w: pic.w, h: pic.h, v: p.run!.finished || p.run!.started, score: pic.score ?? 0 }, screen: capture.name.replace(new RegExp(', ' + capture.mode + '$'), '') })
     if (mark.closed) usage.closed = true
+    if (mark.unsure) usage.unsure = true
     if (mark.pic && (mark.pic.score ?? 0) > (usage.first?.pic?.score ?? -1)) usage.first = pictured(mark.pic)
     for (const look of mark.choices ?? []) if ((look.pic.score ?? 0) > (usage.looks.get(look.prop + ' ' + look.word)?.pic?.score ?? -1)) usage.looks.set(look.prop + ' ' + look.word, pictured(look.pic))
     if (!mark.count) continue
@@ -86,8 +88,6 @@ const drawn = (kind?: string) => !!kind && ['button', 'input', 'badge', 'card', 
 /** No picture and no drawing (sc-components-not-captured, sc-components-some-pictures). Never its example: that is code (22 Dec).
  *  lost: the app's screens are captured and it isn't found on them, which is true whether it isn't there or Declar missed it */
 const NoPicture = ({ lost }: { lost?: boolean | string }) => typeof lost === 'string' ? <small className="none">{lost}</small> : lost ? <small className="none">Not found on your screens</small> : <Icon name="cube" />
-/** Why it has none, from what the capture and the code say (24 Dec, Decided overnight) */
-const noPicture = (usage: Usage | undefined, code?: FoundComponent) => usage?.count ? 'No picture yet' : usage?.closed ? 'Only shows when it’s opened' : code && !code.importedIn && !code.uses ? 'No page uses this yet' : true
 const captured = (p: AreaProps) => !!p.run?.captures.some(c => c.status === 'done')
 /** Components in a language Declar can't read yet, in place of "No components yet" (design words, 24 Dec) */
 const cantRead = (unread: NonNullable<StandardRead['unread']>) => unread.kinds.length === 1 ? 'Declar can’t read ' + unread.kinds[0] + ' components yet. This app has ' + plural(unread.all, 'component file') + '.' : 'Declar can’t read this app’s components yet. It has ' + plural(unread.all, 'component file') + '.'
@@ -126,7 +126,7 @@ export function Components(p: AreaProps) {
   // variants or parts and the files that import it
   const std = useStandard(workspace)
   // Drawn somewhere, but on no page Declar could open: a page behind a sign-in may show them
-  const behind = onScreens === undefined ? 0 : all.filter(([id, item]) => noPicture(usages.get(id), std?.components.find(c => c.file === item.source || c.name === item.name)) === true).length
+  const behind = onScreens === undefined ? 0 : all.filter(([id, item]) => noPicture(item.name, usages.get(id), std?.components.find(c => c.file === item.source || c.name === item.name)) === true).length
   const found = std?.componentsFrom ? new Map(std.components.map(c => [c.file, c])) : undefined
   const json = !!found && all.some(([, item]) => found.has(item.source))
   // With no picture and no drawing there is nothing to show in a mode: the count alone, no picker (sc-components-not-captured)
@@ -146,7 +146,7 @@ export function Components(p: AreaProps) {
     <div className="body">{onScreens === undefined && p.onCapture && all.length > 0 && <div className="behind"><Icon name="app-window" size={16} /><span>No pictures until your app’s screens are captured.</span><span className="sp" />
         <button className="d-btn primary" disabled={p.run?.status === 'starting' || p.run?.status === 'capturing'} onClick={p.onCapture}>Capture screens</button></div>}{behind > 0 && p.signIn?.(plural(behind, 'component') + (behind === 1 ? ' isn’t' : ' aren’t') + ' on the pages Declar could open.')}{json && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
       ? <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
-        {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : loading ? <div className="stage none" /> : onScreens !== undefined || !drawn(item.specimen) ? <div className="stage none"><NoPicture lost={onScreens !== undefined && noPicture(usages.get(id), std?.components.find(c => c.name === item.name))} /></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}
+        {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : loading ? <div className="stage none" /> : onScreens !== undefined || !drawn(item.specimen) ? <div className="stage none"><NoPicture lost={onScreens !== undefined && noPicture(item.name, usages.get(id), std?.components.find(c => c.name === item.name))} /></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}
         <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(found!.get(item.source)!)}</small> : usages.get(id)?.count ? <small className="un">{usedLine(usages.get(id)!)}</small> : <small>{item.source}</small>}</div></a>)}</div>
       : q ? <Empty icon="magnifying-glass" text={'No components match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="cube" text={none ? cantRead(unread!) : 'No components yet.'} action="Add component" onAction={() => p.ui.setEditing('component:new')} />}
       {all.length > 0 && unread && <p className="cjson">{plural(unread.files, 'more component file')} {unread.files === 1 ? 'is' : 'are'} in {unread.kinds.length > 1 ? unread.kinds.slice(0, -1).join(', ') + ' and ' + unread.kinds.at(-1) : unread.kinds[0]}, which Declar can’t read yet.</p>}</div></Frame>
@@ -211,7 +211,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
       <div className="canvas"><div className="bar"><span className="t">{usage?.first ? (firstWord ? word(firstWord) : item.name) + ' · ' + usage.first.screen : item.name}</span><span className="sp" style={{ flex: 1 }} />
         {modes.length > 1 && <span className="minitab">{modes.map(m => <button key={m} className={cx(m === mode && 'on')} onClick={() => setMode(m)}>{m}</button>)}</span>}
 </div>
-        {usage?.first ? realStage(workspace.repo.id, usage.first, true, crop(usage.first, firstWord)) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} lost={captured(p) && noPicture(usage, std?.components.find(c => c.name === item.name))} /></div>}
+        {usage?.first ? realStage(workspace.repo.id, usage.first, true, crop(usage.first, firstWord)) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} lost={captured(p) && noPicture(item.name, usage, std?.components.find(c => c.name === item.name))} /></div>}
         {item.example && <CodeBlock className="code" text={item.example} />}</div></section>
     {found?.variantList && <section className="sec"><div className="sh"><h2>Variants</h2><small>{found.variantList.length}</small></div>
       <div className="inst3">{[...found.variantList].sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || b.places - a.places).map(v => { const shot = usage?.looks.get('variant ' + v.name) ?? usage?.variants.get(v.name)?.first; return <div className="canvas" key={v.name}><div className="bar"><span className="t">{word(v.name)}</span><span className="sp" style={{ flex: 1 }} />

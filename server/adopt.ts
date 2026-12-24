@@ -32,7 +32,7 @@ import { aliasChains, pagePath, withAliases } from './capture.ts'
 import { choicesOf, componentDoc } from './props.ts'
 import { addressName, leftOut, withoutSecrets } from '../shared/left-out.ts'
 import { Album, picturesOf } from './pictures.ts'
-import { appPages, filled, isPattern, languageOf, never, ownPassword, pageAt, signInPath } from './pages.ts'
+import { acts, appPages, filled, isPattern, languageOf, never, ownPassword, pageAt, serverRoutes, signInPath } from './pages.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Browser, type Marks, type Probe, type Running } from './capture.ts'
 import { baselineFile, baselineFindings, baselineMember, headCommit, nameOf, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
@@ -724,7 +724,16 @@ function variantProbe(repo: Repo, component: { source: string; name: string }, t
   const doc = found?.variants, choices = choicesOf(text, component.name), first = choices.find(c => c.prop === 'variant')
   const variants = doc ?? first
   const all = [...choices, ...(doc?.prop && !choices.some(c => c.prop === doc.prop) ? [{ prop: doc.prop, words: doc.words, ...(doc.fallback ? { fallback: doc.fallback } : {}) }] : [])]
-  return { ...(/\.[jt]sx$/.test(component.source) ? { react: true as const, ...(drawsIcon(text, component.name) ? { icon: true as const } : {}) } : {}), ...(variants ? { variants: { prop: variants.prop, words: variants.words, fallback: variants.fallback } } : {}), ...(all.length ? { choices: all } : {}) }
+  return { ...(/\.[jt]sx$/.test(component.source) ? { react: true as const, ...(drawsIcon(text, component.name) ? { icon: true as const } : {}), ...(unnamed(text, component.name) ? { unnamed: true as const } : {}) } : {}), ...(variants ? { variants: { prop: variants.prop, words: variants.words, fallback: variants.fallback } } : {}), ...(all.length ? { choices: all } : {}) }
+}
+
+/** React won't record it under its own name: it is another component's second name (const Form = FormProvider), or a function
+ *  nobody named (forwardRef((props) => …) without a displayName) */
+export function unnamed(text: string, name: string) {
+  const own = name.replace(/\W/g, ''), is = new RegExp('(?:const|let|var)\\s+' + own + '\\b[^=]*=\\s*([\\s\\S]{0,400})').exec(text)?.[1]
+  if (!own || is === undefined) return false
+  if (/^[A-Za-z_$][\w$.]*\s*(?:as\b[^\n;]*)?(?:;|\n|$)/.test(is)) return true
+  return /^(?:React\.)?(?:forwardRef|memo)\b/.test(is) && !/^[^(]*\(\s*(?:async\s+)?(?:function\s+[A-Za-z_$]|[A-Z]\w*\s*[),])/.test(is) && !new RegExp('\\b' + own + '\\.displayName\\s*=').test(text)
 }
 
 /** Whether what the component draws is an icon: its first element is an svg, or one of an icon library's */
@@ -874,18 +883,28 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
       if (only) return
       for (const link of links) {
         const at = inApp(link.path), page = pageAt(at, known.pages)
-        if (never.test(at)) continue
+        if (never.test(at) || pageAt(at, server)) continue
         // Many addresses of one kind (/blog/one, /blog/two) are one screen: the first one stands for it
-        if (page && isPattern(page.path)) { if (!given.has(page.path)) { given.set(page.path, at); join1(link.path, link.title || nameOf(link.path), { from: page.file }) } continue }
+        if (page && isPattern(page.path)) { if (!given.has(page.path)) { given.set(page.path, at)
+          // It has its address now, so the line that asked for one goes
+          const now = importRun(repo)!, kept = now.captures.filter(c => c.why !== 'address' || c.path !== addressOf(page.path))
+          if (kept.length < now.captures.length) { now.captures = kept; save(repo, now) }
+          join1(link.path, link.title || nameOf(link.path), { from: page.file }) } continue }
         if (page) { join1(link.path, link.title || nameOf(link.path), { from: page.file }); continue }
         if (importRun(repo)!.captures.some(c => c.path === link.path)) continue
         // Opened as the person, a link the code has no page for could do something for real: said, never opened
         if (inside) { if (!risky.includes(link.path)) risky.push(link.path); continue }
+        if (coded) { stray.add(link.path); continue }
+        if (acts.test(at)) { if (!risky.includes(link.path)) risky.push(link.path); continue }
         if (linked < mostLinked) { linked++; join1(link.path, link.title || nameOf(link.path)) } else over.add(link.path)
       }
     }
     // Pages the code has whose address may do something when it opens (/orders/cancel): said, never opened
     const over = new Set<string>(), risky: string[] = []
+    /** Links the code has no page for: said, never opened. An address the server answers can act */
+    const stray = new Set<string>(), server = serverRoutes(repo)
+    /** The code says which addresses are pages, and it is this app's code: its links are among them */
+    let coded = importRun(repo)!.captures.some(c => c.from)
     if (signedIn && dark) for (const c of importRun(repo)!.captures) if (c.status === 'waiting' && c.mode === first && !importRun(repo)!.captures.some(o => o.path === c.path && o.mode === dark)) { const now = importRun(repo)!; now.captures.push(besideOf(c, dark)); save(repo, now) }
     if (!only && !signedIn) {
       const page = await context.newPage()
@@ -916,6 +935,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
         if (path === landed && landed !== found[0].path) continue
         join1(path, titles.get(path) || nameOf(path), { from: page.file })
       }
+      coded = known.pages.some(page => page.path !== '/' && !isPattern(page.path) && found.some(item => inApp(item.path).replace(/[?#].*$/, '').replace(/(.)\/$/, '$1') === page.path)) || (known.pages.length > 0 && (found.length === 1 || !!pageAt(at, known.pages)))
       follow(found.slice(1).filter(item => item.path !== landed))
       // Pages added by address that no link reaches stay on Screens (D104)
       for (const page of run.added ?? []) {
@@ -952,7 +972,8 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
           }
         })
         if (item.mode === first) named(item, marks)
-        update(repo, item.id, { status: 'done', file, marks, member: context === member ? true : undefined, commit: headCommit(repo), at: new Date().toISOString(), pixels: pixelsOf(join(dir, file)) })
+        update(repo, item.id, { status: 'done', file, marks, member: context === member ? true : undefined,
+commit: headCommit(repo), at: new Date().toISOString(), pixels: pixelsOf(join(dir, file)) })
       } catch (error) {
         const message = (error as Error).message, not = (error as { not?: Not }).not
         if (not?.why === 'signin' && member && context !== member) return capturePage(item, member)
@@ -985,6 +1006,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
       await Promise.all([line(), line()])
       tidy(repo)
       if (risky.length) importStep(repo, { text: 'Didn’t open ' + plural(risky.length, 'page') + ' that may change something', value: risky.slice(0, 3).join(', ') + (risky.length > 3 ? '…' : '') })
+      if (stray.size) importStep(repo, { text: plural(stray.size, 'link') + (stray.size === 1 ? ' has' : ' have') + ' no page in your code', value: [...stray].slice(0, 3).join(', ') + (stray.size > 3 ? ' and ' + (stray.size - 3) + ' more' : '') })
       if (over.size) importStep(repo, { text: 'Left out ' + plural(over.size, 'linked page'), value: [...over].slice(0, 3).join(', ') + (over.size > 3 ? '…' : '') })
     }
     run = importRun(repo)!

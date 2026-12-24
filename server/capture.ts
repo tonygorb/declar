@@ -227,7 +227,7 @@ export type Marks = { /** The page's own heading, when it has one short one */ h
   tokens: { key: string; count: number; boxes?: { crop: Crop; el: string; prop: string }[] }[]
   /** crop: the first instance's rectangle in pixels of the 1440x900 screen, and bg the surface it sits on (the nearest opaque
    *  background behind it), so the component pages show it as it really appears (sc-components, sc-component) */
-  components: { name: string; count: number; /** On the page with nothing of its own to show, like a dialog nobody opened */ closed?: number; at?: Box; crop?: Crop; bg?: string
+  components: { name: string; count: number; /** On the page with nothing of its own to show, like a dialog nobody opened */ closed?: number; /** Not seen, where Declar couldn't have known it: never called missing */ unsure?: boolean; at?: Box; crop?: Crop; bg?: string
     /** Each variant found on the screen: how many, and its first instance (sc-component "Variants in your app") */ variants?: { word: string; count: number; crop?: Crop; bg?: string }[]
     /** The tokens the rules that style it read, aliases resolved (sc-component "Tokens") */ tokens?: string[]
     /** Every instance on the screen (up to 50) and its variant, so a screen opened from Used on rings each one (sc-component-used-on) */ boxes?: { crop: Crop; word?: string }[]
@@ -238,7 +238,7 @@ export type Marks = { /** The page's own heading, when it has one short one */ h
    *  app, but it isn't the page's design, so Screens says so instead of "No findings" (journey sims round 2) */ http?: number
 }
 export type Probe = { vars: Record<string, string>
-  /** A token that points at others (color.action → color.brand): an element reading it uses those too (usability recheck-3378320) */ through?: Record<string, string[]>; components: { name: string; selector: string; /** The function the app's code draws it with (Button), found exactly in React's development build */ drawn?: string; /** Its source is React's (.jsx, .tsx), so what React recorded decides */ react?: true; /** It draws an icon itself */ icon?: true; /** The variant prop's words, the default last-resort (sc-component) */ variants?: { prop?: string; words: string[]; fallback?: string }; /** Its look props with the words each takes (variant, size), for its pictures */ choices?: { prop: string; words: string[]; fallback?: string }[] }[]; findings: { id: string; label: string; why: string; selectors: string[] }[] }
+  /** A token that points at others (color.action → color.brand): an element reading it uses those too (usability recheck-3378320) */ through?: Record<string, string[]>; components: { name: string; selector: string; /** The function the app's code draws it with (Button), found exactly in React's development build */ drawn?: string; /** Its source is React's (.jsx, .tsx), so what React recorded decides */ react?: true; /** It draws an icon itself */ icon?: true; /** React won't record it under its own name */ unnamed?: true; /** The variant prop's words, the default last-resort (sc-component) */ variants?: { prop?: string; words: string[]; fallback?: string }; /** Its look props with the words each takes (variant, size), for its pictures */ choices?: { prop: string; words: string[]; fallback?: string }[] }[]; findings: { id: string; label: string; why: string; selectors: string[] }[] }
 
 export const viewport = { width: 1440, height: 900 }
 
@@ -350,7 +350,7 @@ function mark(probe: Probe): Marks {
   const at = (el: Element) => { const r = el.getBoundingClientRect(); return { x: Math.round(Math.min(W - 10, Math.max(10, r.left + Math.min(r.width / 2, 24))) / W * 1000) / 10, y: Math.round(Math.min(H - 10, Math.max(10, r.top + r.height / 2)) / H * 1000) / 10 } }
   const all = (selector: string) => { try { return [...document.querySelectorAll(selector)].filter(visible) } catch { return [] } }
   // Each component's elements (server/pictures.ts find), so the rules that style them name its tokens
-  type Found = { els: Element[]; choices: Record<string, string> }[] & { closed?: number }
+  type Found = { els: Element[]; choices: Record<string, string> }[] & { closed?: number; unsure?: boolean }
   const found = (window as unknown as { __declarFound: Found[] }).__declarFound
   const compEls = found.map(list => new Set(list.flatMap(group => group.els)))
   const compTokens = probe.components.map(() => new Set<string>())
@@ -452,7 +452,7 @@ function mark(probe: Probe): Marks {
   // is the word React was given, or the one its class or a data-* attribute holds
   const components = probe.components.map((c, i) => {
     const list = found[i], all = list.map(group => ({ el: group.els[0], word: c.variants?.prop ? group.choices[c.variants.prop] : undefined }))
-    if (!all.length) return { name: c.name, count: 0, closed: list.closed } as { name: string; count: number; closed?: number }
+    if (!all.length) return { name: c.name, count: 0, closed: list.closed, unsure: list.unsure } as { name: string; count: number; closed?: number; unsure?: boolean }
     const inView = all.filter(item => visible(item.el))
     const variants: { word: string; count: number; crop?: ReturnType<typeof box>; bg?: string }[] = []
     for (const { el, word } of [...inView, ...all.filter(item => !inView.includes(item))]) {
@@ -463,7 +463,7 @@ function mark(probe: Probe): Marks {
     const boxes = inView.slice(0, 50).map(({ el, word }) => ({ crop: box(el), ...(word ? { word } : {}) }))
     const at1 = inView[0]?.el
     return { name: c.name, count: all.length, boxes, ...(at1 ? { at: at(at1), crop: box(at1), bg: surface(at1) } : {}), ...(c.variants ? { words: c.variants.words, prop: c.variants.prop } : {}), ...(variants.length ? { variants } : {}), ...(compTokens[i].size ? { tokens: [...compTokens[i]] } : {}) }
-  }).filter(c => c.count || (c as { closed?: number }).closed)
+  }).filter(c => c.count || (c as { closed?: number }).closed || (c as { unsure?: boolean }).unsure)
   // A token's places, for the spotlight viewer: the ones on the capture (an element with no box or outside the 1440 x 900 view
   // has nowhere to ring), in reading order, the first 50
   const named = (el: Element) => { const i = compEls.findIndex(set => set.has(el)); return i < 0 ? el.tagName.toLowerCase() : probe.components[i].name }

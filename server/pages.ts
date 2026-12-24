@@ -183,6 +183,15 @@ export function appPages(repo: Repo): { pages: AppPage[]; hash?: boolean } {
   return { pages, ...(hash ? { hash } : {}) }
 }
 
+/** Addresses the app's server answers itself, with no page: opening one can do something (/invites/accept). Never opened */
+export function serverRoutes(repo: Repo): AppPage[] {
+  return repoFiles(repo, ['*.ts', '*.js', '*.mts', '*.mjs']).flatMap(file => {
+    const route = /^(?:src\/)?app\/(?:(.*)\/)?route\.\w+$/.exec(file) ?? /^src\/routes\/(?:(.*)\/)?\+server\.\w+$/.exec(file) ?? /^(?:src\/)?pages\/(api\/.*)\.\w+$/.exec(file) ?? /^server\/routes\/(.*?)(?:\.(?:get|post|put|patch|delete))?\.\w+$/.exec(file)
+    const path = route && fromFolders((route[1] ?? '').split('/'))
+    return path ? [{ path, file }] : []
+  })
+}
+
 /** The language an address starts with, when the app keeps one there ("/en") */
 export const languageOf = (path: string) => /^\/[a-z]{2}(?:-[A-Za-z]{2,4})?(?=\/|$)/.exec(path)?.[0] ?? ''
 /** The page of the app an address opens: the code's own route for it, a fixed one before one that holds a value */
@@ -207,6 +216,8 @@ export function filled(pattern: string, known: Iterable<readonly [string, string
 
 // An address that does something when it is opened is never followed: signing out, deleting, a file, the server's own addresses
 export const never = /(^|\/)(api|trpc|graphql|_next|auth\/callback)(\/|$)|(log|sign)[-_]?(out|off)|unsubscribe|(^|[/_-])(delete|remove|destroy|cancel)([/_-]|$)|\.(png|jpe?g|gif|webp|svg|ico|pdf|zip|css|js|json|xml|txt|csv|mp4|mp3|dmg|exe)$/i
+/** Words of an address that acts, for an app whose code doesn't say which of its addresses are pages */
+export const acts = /(^|[/_-])(accept|approve|archive|confirm|deactivate|decline|disable|downgrade|leave|refund|reject|revoke|upgrade)([/_-]|$)/i
 /** A page that is the sign-in itself, by its address */
 export const signInPath = /(^|\/)(log|sign)[-_]?in(?=[-_/\d]|$)|(^|\/)(auth|sso|oauth|authenticate|session\/new)(\/|$)/i
 /** A page with a password field of its own: joining, a new password, account settings */

@@ -34,10 +34,13 @@ export function find(probe: Probe): Candidate[][] {
   }
   const shown = (el: Element) => {
     const r = el.getBoundingClientRect()
-    if (r.width <= 1 || r.height <= 1 || !(el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true } as never) ?? getComputedStyle(el).visibility !== 'hidden')) return false
+    // A line (a separator) is 1px one way
+    if (Math.max(r.width, r.height) <= 1 || Math.min(r.width, r.height) < .5 || !(el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true } as never) ?? getComputedStyle(el).visibility !== 'hidden')) return false
     const inside = room(el.parentElement)
-    return !inside || (Math.min(r.right, inside.right) - Math.max(r.left, inside.left) > 1 && Math.min(r.bottom, inside.bottom) - Math.max(r.top, inside.top) > 1)
+    return !inside || (Math.min(r.right, inside.right) - Math.max(r.left, inside.left) > Math.min(1, r.width / 2) && Math.min(r.bottom, inside.bottom) - Math.max(r.top, inside.top) > Math.min(1, r.height / 2))
   }
+  /** Every name React has on this page, shown or not (a Toaster with no message yet draws nothing to see) */
+  const anywhere = new Set<string>(), roots = new Set<Fiber>()
   type Group = { els: Element[]; fiber?: Fiber; own: boolean; props?: Record<string, unknown> }
   const groups = new Map<unknown, Group>(), byName = new Map<string, Group[]>()
   // Only a development build keeps names; one with server components keeps theirs beside the elements, in newer versions
@@ -47,6 +50,7 @@ export function find(probe: Probe): Candidate[][] {
     if (!key) continue
     const host = (el as unknown as Record<string, Fiber>)[key]
     named ||= '_debugOwner' in host
+    if (!roots.size || el.parentElement === document.body) { let top = host; while (top.return) top = top.return; roots.add((top as { stateNode?: { current?: Fiber } }).stateNode?.current ?? top) }
     let up: Fiber | undefined = host
     if (!server) for (let i = 0; up && i < 6; i++, up = up.return) if (up._debugInfo?.length) server = true
     if (!shown(el)) continue
@@ -67,6 +71,14 @@ export function find(probe: Probe): Candidate[][] {
       if (fiber && typeof fiber.type !== 'string') add(nameOf(fiber.type), fiber, fiber.alternate, fiber, fiber.memoizedProps)
     } while (fiber && typeof fiber.type !== 'string')
   }
+  const walk = [...roots]
+  while (walk.length) {
+    const fiber = walk.pop()! as Fiber & { child?: Fiber; sibling?: Fiber }, name = typeof fiber.type === 'string' ? undefined : nameOf(fiber.type)
+    if (name) anywhere.add(name)
+    for (const info of fiber._debugInfo ?? []) if (info.name) anywhere.add(info.name)
+    if (fiber.child) walk.push(fiber.child)
+    if (fiber.sibling) walk.push(fiber.sibling)
+  }
   const kept: Group[] = [], page = window as unknown as { __declarShown: Group[]; __declarFound: { els: Element[]; choices: Record<string, string>; closed?: boolean }[][]; __next_f?: unknown }
   page.__declarShown = kept; page.__declarFound = []
   const sure = named && (server || !page.__next_f)
@@ -84,6 +96,8 @@ export function find(probe: Probe): Candidate[][] {
     page.__declarFound.push(found)
     // There, with nothing of its own to show: a dialog or a menu nobody opened
     if (!list.length && drawn?.length) (found as unknown as { closed?: number }).closed = drawn.length
+    // "Not found" is said only where React would have named it
+    else if (!list.length && !(sure && c.react && !c.unnamed && !(c.drawn && anywhere.has(c.drawn)))) (found as unknown as { unsure?: boolean }).unsure = true
     return list.map(group => {
       const rects = group.els.map(el => el.getBoundingClientRect())
       const w = Math.max(...rects.map(r => r.right)) - Math.min(...rects.map(r => r.left)), h = Math.max(...rects.map(r => r.bottom)) - Math.min(...rects.map(r => r.top))
@@ -98,11 +112,13 @@ export function find(probe: Probe): Candidate[][] {
           if (word) choices[choice.prop] = word
         }
       }
+      // A picture that didn't load shows its words in its place
+      const broken = group.els.some(el => [el, ...el.querySelectorAll('img')].some(i => i.tagName === 'IMG' && (i as HTMLImageElement).complete && !(i as HTMLImageElement).naturalWidth && !!i.getAttribute('src')))
       kept.push(group); found.push({ els: group.els, choices })
       const x = Math.min(...rects.map(r => r.left)), y = Math.min(...rects.map(r => r.top)), left = Math.max(0, Math.floor(x)), top = Math.max(0, Math.floor(y))
       const crop = x < innerWidth - 4 && y < innerHeight - 4 && x + w > 4 && y + h > 4 ? { x: left, y: top, w: Math.max(1, Math.min(innerWidth, Math.ceil(x + w)) - left), h: Math.max(1, Math.min(innerHeight, Math.ceil(y + h)) - top) } : undefined
-      return { at: kept.length - 1, w: Math.round(w), h: Math.round(h), ...(crop ? { crop } : {}), text: group.els.some(el => !!(el as HTMLElement).innerText?.trim() || !!el.querySelector('img, svg, canvas, video') || /^(IMG|SVG|CANVAS|INPUT|TEXTAREA|SELECT)$/i.test(el.tagName)),
-        words: group.els.some(el => /\p{L}{2}/u.test((el as HTMLElement).innerText ?? '') || !!(el as HTMLInputElement).placeholder),
+      return { at: kept.length - 1, w: Math.round(w), h: Math.round(h), ...(crop ? { crop } : {}), text: !broken && group.els.some(el => !!(el as HTMLElement).innerText?.trim() || !!el.querySelector('img, svg, canvas, video') || /^(IMG|SVG|CANVAS|INPUT|TEXTAREA|SELECT)$/i.test(el.tagName)),
+        words: !broken && group.els.some(el => /\p{L}{2}/u.test((el as HTMLElement).innerText ?? '') || !!(el as HTMLInputElement).placeholder),
         usable: !group.els.some(el => !group.els.some(o => o !== el && o.contains(el)) && el.matches(':disabled, [aria-disabled="true"], [data-disabled]:not([data-disabled="false"])')),
         plain: !group.props?.className && !group.props?.style,
         boxed: group.els.some(el => { const s = getComputedStyle(el); return (s.backgroundColor !== 'transparent' && !/, 0\)$/.test(s.backgroundColor)) || parseFloat(s.borderTopWidth) > 0 }), choices }
@@ -171,7 +187,7 @@ export async function picturesOf(page: any, probe: Probe, found: Candidate[][], 
       for (let i = 0; i < 6; i++) {
         await page.evaluate(clear)
         at = await page.evaluate(stage, c.at)
-        if (!at || at.w < 2 || at.h < 2 || at.w > most.w * 1.5 || at.h > most.h) return undefined
+        if (!at || Math.max(at.w, at.h) < 2 || at.w > most.w * 1.5 || at.h > most.h) return undefined
         // 2px around it for a ring or a shadow's edge, as its cut-out had
         const clip = { x: Math.max(0, at.x - 2), y: Math.max(0, at.y - 2), width: at.w + 4, height: at.h + 4, scale: 2 }
         const { data } = await session.send('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: true })

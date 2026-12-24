@@ -464,16 +464,18 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo, redoin
   const reviewed = state.review?.states[item.id]
   // sc-app-screen (Approved) lists every token the screen reads under "Tokens N", with no "N more" row (recheck-3378320 a)
   const top = marks.tokens
+  // The ones it shows: a dialog nobody opened is known here too, and isn't on the picture
+  const seen = marks.components.filter(c => c.count)
   return <>
     <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={reviewed ? <><span className={'d-status ' + stateLabel[reviewed][0]}>{stateLabel[reviewed][1]}</span><span className="dim">&nbsp;· {item.mode} · {findingsLine(marks.findings.length)}</span></> : item.mode + ' · ' + findingsLine(marks.findings.length)} acts={acts || undefined} />
     <div className="body">
       {item.status !== 'done' || !item.file ? <div className="tile wait"><div className="ph">{item.error || 'Capturing'}</div></div> : <div className="one">
         <div className="tile"><div className="frame"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name} />
-          {marks.components.map((c, i) => c.at && <span key={c.name} className={cx('pin', on === 'c' + i && 'on')} style={{ left: c.at.x + '%', top: c.at.y + '%' }}>{i + 1}</span>)}
+          {seen.map((c, i) => c.at && <span key={c.name} className={cx('pin', on === 'c' + i && 'on')} style={{ left: c.at.x + '%', top: c.at.y + '%' }}>{i + 1}</span>)}
           {marks.findings.map((f, i) => f.at && <span key={f.id} className={cx('pin warn', on === 'f' + i && 'on')} style={{ left: f.at.x + '%', top: f.at.y + '%' }}>{letter(i)}</span>)}
         </div></div>
         <div className="uses">
-          {marks.components.length > 0 && <section><h4>Components<small>{marks.components.length}</small></h4>{marks.components.map((c, i) =>
+          {seen.length > 0 && <section><h4>Components<small>{seen.length}</small></h4>{seen.map((c, i) =>
             <div className="u" key={c.name} onMouseEnter={() => setOn('c' + i)} onMouseLeave={() => setOn('')}><span className="pin">{i + 1}</span><span>{c.name}</span><span className="n">{c.count}</span></div>)}</section>}
           <section><h4>Tokens<small>{marks.tokens.length}</small></h4>{top.map(t =>
             <div className="u" key={t.key}>{system.tokens[t.key]?.type === 'color' ? <span className="hx2"><i style={{ background: css(system, t.key) }} /></span> : <span className="hx2"><i className="nc" /></span>}<span>{t.key}</span><span className="n">{t.count}</span></div>)}

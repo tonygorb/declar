@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { appPages, filled, languageOf, never, ownPassword, pageAt, signInPath } from '../server/pages.ts'
+import { acts, appPages, filled, languageOf, never, ownPassword, pageAt, serverRoutes, signInPath } from '../server/pages.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-pages-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -75,4 +75,16 @@ test('Addresses that do something are never opened, and a sign-in is told from j
   for (const path of ['/login', '/sign-in', '/auth/sign-in', '/signin']) assert.ok(signInPath.test(path), path)
   for (const path of ['/sign-up', '/blog/logins-explained', '/authors']) assert.ok(!signInPath.test(path), path)
   assert.ok(ownPassword.test('/sign-up') && ownPassword.test('/settings/security') && !ownPassword.test('/dashboard'))
+})
+test('Addresses the server answers itself are no pages, so a link to one is never opened', () => {
+  const path = join(root, 'routes')
+  for (const file of ['app/team/[id]/join/route.ts', 'src/routes/invites/+server.ts', 'pages/api/pay.ts', 'server/routes/leave.post.ts', 'app/team/page.tsx']) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), '') }
+  execFileSync('git', ['init', '-q', path])
+  const routes = serverRoutes({ id: 'x', path, name: 'x' } as never)
+  assert.deepEqual(routes.map(route => route.path).sort(), ['/api/pay', '/invites', '/leave', '/team/:id/join'])
+  assert.ok(pageAt('/team/7/join', routes)); assert.ok(!pageAt('/team', routes))
+})
+test('An address that acts is known by its words, whole words only', () => {
+  for (const path of ['/team/leave', '/plan/upgrade', '/invite/accept/abc', '/orders/7731/refund']) assert.ok(acts.test(path), path)
+  for (const path of ['/leaves', '/refunds-explained', '/upgrades', '/reports']) assert.ok(!acts.test(path), path)
 })

@@ -1,7 +1,7 @@
 import './fixtures/safe-env.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ownState, sameApp } from '../server/adopt.ts'
+import { ownState, sameApp, unnamed } from '../server/adopt.ts'
 
 test('a sign-in keeps only what the app itself stored', () => {
   const cookie = (domain: string) => ({ name: 'a', value: 'b', domain }), at = (origin: string) => ({ origin, localStorage: [] })
@@ -18,4 +18,14 @@ test('a sign-in is used for the app it was made in, and no other on this compute
   assert.equal(sameApp(given, 'http://localhost:3004/', true), false)
   assert.equal(sameApp(given, 'http://localhost:3000/app', false), true)
   assert.equal(sameApp(own, 'http://127.0.0.1:3000/', true), false)
+})
+
+test('a component React records under another name, or none, is known as such', () => {
+  assert.equal(unnamed('const Form = FormProvider\n\ntype A = {}', 'Form'), true)
+  assert.equal(unnamed('const Dialog = DialogPrimitive.Root\n', 'Dialog'), true)
+  assert.equal(unnamed('const Card = React.forwardRef<HTMLDivElement, Props>((props, ref) => <div />)\n', 'Card'), true)
+  assert.equal(unnamed('const Card = React.forwardRef<HTMLDivElement, Props>((props, ref) => <div />)\nCard.displayName = "Card"', 'Card'), false)
+  assert.equal(unnamed('const Card = memo(function Card() { return <div /> })', 'Card'), false)
+  assert.equal(unnamed('export const Card = (props: Props) => <div />', 'Card'), false)
+  assert.equal(unnamed('export function Card() { return <div /> }', 'Card'), false)
 })

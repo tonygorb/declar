@@ -56,3 +56,11 @@ function requestFor(pages: LeftOutCapture[]) {
     + '\nIf the cause is a setting this computer doesn’t have, like a key or a database address, don’t make one up. Tell me its name and where to add it.'
     + '\nWhen you’re done, open ' + (one ? 'the page' : 'each page') + ' again, check that it loads, and tell me what was wrong.'
 }
+
+/** Why a component has no picture, from what the capture and the code say; true: "Not found on your screens", said only where
+ *  Declar would have known it (24 Dec, Decided overnight) */
+export function noPicture(name: string, usage: { count: number; closed?: boolean; unsure?: boolean } | undefined, code?: { importedIn: number; uses?: number }) {
+  if (usage?.closed && !usage.count && /dialog|modal|sheet|drawer|menu|popover|tooltip|hover-?card|select|command|combobox|toast|popup|lightbox/i.test(name)) return 'Only shows when it’s opened'
+  if (!usage?.count && code && !code.importedIn && !code.uses) return 'No page uses this yet'
+  return usage?.count || usage?.closed || usage?.unsure ? 'No picture yet' : true
+}
