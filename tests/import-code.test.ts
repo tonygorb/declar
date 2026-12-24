@@ -78,6 +78,23 @@ test('components: shadcn under src, a ui folder, else what three files draw', ()
   assert.deepEqual(Object.entries(system.components).map(([id, c]) => [id, c.source]), [['dialog', 'src/shell.tsx']])
 })
 
+test('components: beside the ui folder, any other of the app’s own that three files draw', () => {
+  const list = (files: Record<string, string>) => { const repo = app(files); return componentsOf(repo, sources(repo)).map(c => c.name + ' ' + c.importedIn) }
+  const page = (line: string, tag: string) => line + '\nexport const Page = () => <' + tag + ' />'
+  const ui = { 'components.json': '{"aliases":{"ui":"@/components/ui"}}', 'src/components/ui/button.tsx': 'export function Button() { return <button /> }' }
+  const card = { 'src/parts/Card/Card.tsx': 'const Card = () => <div />\nexport default Card', 'src/parts/Card/index.ts': "export { default } from './Card'", 'src/parts/index.ts': "export { default as Tile } from './Card'" }
+  // By its own name, through index files, a default import called anything, and a name given on the way
+  const drawn = { 'src/a.tsx': page("import Box from './parts/Card'", 'Box'), 'src/b.tsx': page("import { Tile } from './parts'", 'Tile'), 'src/c.tsx': page("import { Tile as Panel } from '@/parts'", 'Panel') }
+  assert.deepEqual(list({ ...ui, ...card, ...drawn }), ['Button 0', 'Card 3'])
+  // Two files, and a third that only brings it in, only names it, is a test or a story: not three
+  const two = { 'src/a.tsx': drawn['src/a.tsx'], 'src/b.tsx': drawn['src/b.tsx'] }
+  for (const [file, text] of [['src/c.tsx', "import { Tile } from './parts'\nexport const x = Tile"], ['src/c.tsx', 'const Card = () => <i />\nexport const Page = () => <Card />'], ['src/c.test.tsx', drawn['src/c.tsx']], ['src/c.stories.tsx', drawn['src/c.tsx']]]) assert.deepEqual(list({ ...ui, ...card, ...two, [file]: text }), ['Button 0'], file + ': ' + text)
+  // A package's component isn't the app's own, and icons stay out
+  const three = (line: string, tag: string) => Object.fromEntries(['a', 'b', 'c'].map(f => ['src/' + f + '.tsx', page(line, tag)]))
+  assert.deepEqual(list({ ...ui, ...three("import { Link } from 'next/link'", 'Link') }), ['Button 0'])
+  assert.deepEqual(list({ ...ui, 'src/components/icons/star.tsx': 'export const Star = () => <svg />', ...three("import { Star } from './components/icons/star'", 'Star') }), ['Button 0'])
+})
+
 test('a style takes the letter spacing its rules set beside it, and none is a shadow where the variable is one', () => {
   const css = `:root { --type-h: 600 20px/24px Onest, sans-serif; --type-b: 400 14px/20px Onest, sans-serif; --track-h: -0.02em; --track-b: 0.01em; --tip: none; --float: 0 2px 8px rgb(0 0 0 / 0.2); --display: none; }
 [data-theme="dark"] { --tip: var(--float); }
