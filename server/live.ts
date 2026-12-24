@@ -588,6 +588,7 @@ async function unloaded(port: number, from: string, serves: (address: URL) => un
   }
 }
 async function warm(port: number, page: string, signal: AbortSignal, /** The examples the page must know of: Vite takes a moment to see that a file changed */ wanted: string[] = []) {
+  let used = new Set<string>()
   for (let round = 0, last = ''; round < 30; round++) {
     const seen = new Set<string>([page]), queue = [page], ready = new Set<string>()
     let old = false
@@ -600,10 +601,12 @@ async function warm(port: number, page: string, signal: AbortSignal, /** The exa
     await work()
     const now = [...ready].sort().join()
     const all = wanted.every(name => [...seen].some(path => path.includes(name)))
-    if (signal.aborted || all && !old && now === last) return
+    used = new Set([...seen].map(path => path.replace(/[?#].*/, '')))
+    if (signal.aborted || all && !old && now === last) break
     last = now
     await new Promise(done => setTimeout(done, 150))
   }
+  return used
 }
 
 // ---------- The copy
@@ -726,10 +729,20 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     }
     holds = versionsOf(given)
     const names = () => [...put.keys()].filter(f => /declar-live\/e\d+-/.test(f)).map(f => posix.basename(f))
-    if (kind.name === 'vite') await warm(port, set.page, signal, names())
+    /** What the page brought in last time, by its address without the words after it */
+    let used = kind.name === 'vite' ? await warm(port, set.page, signal, names()) : new Set<string>()
     // The person goes on working: what changed in the project since is brought over before a component is shown
     const stamps = () => new Map(repoFiles(repo, ['*'], 1_000_000).map(f => [f, stamp(join(repo.path, f))]))
     let had = stamps()
+    /** Vite answers with a file as it was until it hears that it changed, which takes longer on a busy computer. So each changed file the page
+     *  uses is asked for until its answer is another one. One that only reads the same is waited for a moment and then left */
+    const answers = async (files: string[]) => {
+      const at = files.flatMap(f => [set.base + '/' + posix.relative(root || '.', f), '/@fs' + posix.join('/', join(dir, f).split(sep).join('/'))]).filter(path => used.has(path))
+      return new Map(await Promise.all(at.map(async path => [path, (await askDev(port, path)).text] as const)))
+    }
+    const noticed = async (before: Map<string, string>) => {
+      for (const until = Date.now() + 5000; before.size && Date.now() < until && !over && !signal.aborted; await new Promise(done => setTimeout(done, 100))) for (const [path, was] of before) if ((await askDev(port, path)).text !== was) before.delete(path)
+    }
     const update = async () => {
       if (over) return
       sameAgain()
@@ -738,11 +751,12 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
       had = now
       const next = setNow(), same = !changed.length && !gone.length && next.files.size === put.size && [...next.files].every(([f, text]) => put.get(f) === text)
       if (same) { holds = versionsOf(given); return }
+      const before = await answers([...changed.filter(f => !next.files.has(f)), ...[...next.files].filter(([f, text]) => put.get(f) !== text).map(([f]) => f)])
       for (const f of changed) if (!next.files.has(f) && mayCopy(repo, f)) { const text = textAt(repo, f); if (text !== undefined && /\.(m?[jt]sx?|css|s[ac]ss|less|json|html|svg)$/.test(f)) placeIn(dir, f, text) }
       for (const f of gone) placeIn(dir, f, undefined)
       place(next.files)
       // A new example or an edit can bring in a package the copy hasn't made ready yet
-      if (kind.name === 'vite') { await new Promise(done => setTimeout(done, 400)); await warm(port, set.page, signal, names()) }
+      if (kind.name === 'vite') { await new Promise(done => setTimeout(done, 400)); await noticed(before); used = await warm(port, set.page, signal, names()) }
       else for (let i = 0; i < 20; i++) { if (await page() < 500) break; if (!leaveOut()) await new Promise(done => setTimeout(done, 400)) }
       holds = versionsOf(given)
     }

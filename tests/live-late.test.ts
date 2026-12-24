@@ -13,8 +13,10 @@ after(() => rmSync(root, { recursive: true, force: true }))
 const { openDoor, runCopy } = await import('../server/live.ts'), { versionsOf } = await import('../server/examples.ts'), { getRepo } = await import('../server/store.ts')
 
 test('an example that arrives after the page opened is built, and only then said to be there', { timeout: 180_000 }, async () => {
+  // A busy computer: the dev server hears of a changed file more than a second late
+  const slow = 'const late = { name: "late", configureServer(server) { const said = server.watcher.emit; server.watcher.emit = function (...what) { setTimeout(() => said.apply(this, what), 1200); return true } } }\nexport default { plugins: [late], esbuild: { jsx: "automatic" } }'
   const dir = join(root, 'app'), part = (name: string) => `export function ${name}() { return <b>${name}</b> }`
-  for (const [f, text] of Object.entries({ 'package.json': '{"type":"module","dependencies":{"react":"19","react-dom":"19"},"devDependencies":{"vite":"7"}}', 'vite.config.js': 'export default { esbuild: { jsx: "automatic" } }', 'index.html': '<div id="root"></div><script type="module" src="/src/main.jsx"></script>',
+  for (const [f, text] of Object.entries({ 'package.json': '{"type":"module","dependencies":{"react":"19","react-dom":"19"},"devDependencies":{"vite":"7"}}', 'vite.config.js': slow, 'index.html': '<div id="root"></div><script type="module" src="/src/main.jsx"></script>',
     'src/main.jsx': 'import { createRoot } from "react-dom/client"\ncreateRoot(document.getElementById("root")).render(<p>app</p>)', 'src/components/First.jsx': part('First'), 'src/components/Late.jsx': part('Late') })) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), text) }
   // Its packages lie in the app itself, as an install puts them: a link that leads out of an app isn't followed
   const left = ['vite', 'react', 'react-dom']
@@ -37,6 +39,14 @@ test('an example that arrives after the page opened is built, and only then said
     examples = { ...examples, late: of('Late', 'again ') }
     await copy.fresh()
     assert.notEqual(copy.holds().late, was); assert.equal(copy.holds().first, versionsOf(examples).first)
+    // The person edits a component: the first time it is opened again, it is the edited one
+    const served = async () => (await fetch(copy!.url + '/src/components/First.jsx')).text()
+    assert.match(await served(), /"First"/)
+    for (const word of ['Edited', 'Twice']) {
+      writeFileSync(join(dir, 'src/components/First.jsx'), part('First').replace('>First<', '>' + word + '<'))
+      await copy.fresh()
+      assert.match(await served(), new RegExp('"' + word + '"'))
+    }
     // A browser says only "Failed to fetch dynamically imported module": the copy says whether a file is broken, and which
     assert.equal(await copy.unloaded!('first'), undefined)
     examples = { ...examples, gone: { code: 'import { Gone } from "../components/Gone";\nexport default function Example() { return <Gone /> }', of: 'x' } }
