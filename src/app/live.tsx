@@ -22,9 +22,16 @@ export type Said = { drawn?: { width: number; height: number; empty: boolean; /*
 const askedNow = 'declar-live'
 /** A project whose components can run: its own code, with components in its system */
 export const liveOn = ({ repo, library, initialized, system }: Workspace) => repo.id !== 'example' && !library && initialized && Object.keys(system.components).length > 0
-export function useLive(workspace: Workspace): LiveState & { start: (yes?: boolean) => void } | undefined {
+/** What was heard last, for the way back to a list. One project's alone, since opening another's components closes this one's copy,
+ *  and not for long: a copy nobody looks at is closed too (server/live-run.ts) */
+let heardLast: { repo: string; live: LiveState | null; at: number } | undefined
+const lastFor = (repo: string) => heardLast?.repo === repo && heardLast.live && Date.now() - heardLast.at < 5 * 60_000 ? heardLast : undefined
+/** undefined until Declar has said whether they run, and a page waits for that: guessing showed one thing and then another (the maintainer,
+ *  24 Dec). null when it couldn't say */
+export function useLive(workspace: Workspace): LiveState & { start: (yes?: boolean) => void } | null | undefined {
   const { repo, revision } = workspace, on = liveOn(workspace)
-  const [state, setState] = useState<{ repo: string; live: LiveState }>(), [asked, ask] = useState(0)
+  const [state, keep] = useState<{ repo: string; live: LiveState | null } | undefined>(() => lastFor(repo.id)), [asked, ask] = useState(0)
+  const setState = useCallback((next: { repo: string; live: LiveState }) => { heardLast = { ...next, at: Date.now() }; keep(was => was?.repo === next.repo && JSON.stringify(was.live) === JSON.stringify(next.live) ? was : next) }, [])
   useEffect(() => {
     if (!on) return
     let current = true, timer = 0, started = false
@@ -40,7 +47,7 @@ export function useLive(workspace: Workspace): LiveState & { start: (yes?: boole
       } catch { /* asked again below */ }
       if (!current) return
       const next = live
-      if (next) setState(was => was?.repo === repo.id && JSON.stringify(was.live) === JSON.stringify(next) ? was : { repo: repo.id, live: next })
+      if (next) setState({ repo: repo.id, live: next }); else keep(was => was?.repo === repo.id ? was : { repo: repo.id, live: null })
       timer = window.setTimeout(() => void look(), next?.state === 'starting' || next?.writing ? 1000 : next?.state === 'ready' ? 30_000 : 5000)
     }
     void look()
@@ -50,12 +57,12 @@ export function useLive(workspace: Workspace): LiveState & { start: (yes?: boole
     return () => { current = false; clearTimeout(timer); window.removeEventListener(askedNow, now) }
   }, [repo.id, revision, on, asked])
   // The person's yes, said once per project; or another try after the app didn't start
-  const start = useCallback((yes = false) => { void request<LiveState>('/api/workspace/' + repo.id + '/live-start', yes ? { yes: true, ...(state?.live.shut ? {} : { open: true }) } : {}).then(live => setState({ repo: repo.id, live }), () => undefined).then(() => ask(n => n + 1)) }, [repo.id, state?.live.shut])
-  return useMemo(() => on && state?.repo === repo.id ? { ...state.live, start } : undefined, [on, state, repo.id, start])
+  const start = useCallback((yes = false) => { void request<LiveState>('/api/workspace/' + repo.id + '/live-start', yes ? { yes: true, ...(state?.live?.shut ? {} : { open: true }) } : {}).then(live => setState({ repo: repo.id, live }), () => undefined).then(() => ask(n => n + 1)) }, [repo.id, state?.live?.shut])
+  return useMemo(() => on && state?.repo === repo.id ? state.live && { ...state.live, start } : undefined, [on, state, repo.id, start])
 }
 /** "Ask Declar to fix", for one or for all that need it: the agent writes each example once more first. What still fails then is in the
  *  app's code, and the conversation is asked once, with each one's reason */
-export function useFix(repo: string, live: LiveState | undefined, ask?: (failed: { id: string; say: string }[]) => void) {
+export function useFix(repo: string, live: LiveState | null | undefined, ask?: (failed: { id: string; say: string }[]) => void) {
   const waiting = useRef(new Set<string>()), run = useRef(ask); run.current = ask
   const failed = live && !live.writing ? Object.entries(live.components).flatMap(([id, c]) => c.cant?.tried ? [id] : []).join('\n') : ''
   useEffect(() => {

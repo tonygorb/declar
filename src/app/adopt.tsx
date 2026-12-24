@@ -398,13 +398,13 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
 
 /** Pages behind a sign-in (sc-app-screens-some-signin, sc-app-screens-signin): the row that offers the window, then the banner
  *  while it is open. `also` is what Components says first (sc-components-behind-signin) */
-export function SignInRow({ state, also }: { state: ImportState; also?: string }) {
+function SignInRow({ state }: { state: ImportState }) {
   const { run } = state, pages = pagesIn(run?.captures ?? []).filter(c => c.why === 'signin').length
   if (!run || !pages) return null
   if (run.signin) return <Banner icon="lock-simple" text={(pages === 1 ? 'This page needs' : 'These pages need') + ' a sign-in. Sign in in the window Declar opened; it never sees your password.'} action="I’ve signed in" busy={run.signin !== 'open'} onAction={() => void state.signIn(true)} />
   if (busy(run) || run.status === 'asking' || run.status === 'wont-start') return null
   const need = plural(pages, 'page') + (pages === 1 ? ' needs' : ' need') + ' a sign-in.'
-  return <div className="behind"><Icon name="lock-simple" size={16} /><span>{also ? also + ' ' + need : need + ' Declar opens your app in its own window, and never sees your password.'}</span><span className="sp" />
+  return <div className="behind"><Icon name="lock-simple" size={16} /><span>{need} Declar opens your app in its own window, and never sees your password.</span><span className="sp" />
     <button className="d-btn primary" onClick={() => void state.signIn()}>Sign in</button></div>
 }
 

@@ -138,48 +138,48 @@ export function Components(p: AreaProps) {
   // D118 (sc-std-components): an app whose components.json names its components folder says so, and each tile counts its
   // variants or parts and the files that import it
   const std = useStandard(workspace)
-  // Drawn somewhere, but on no page Declar could open: a page behind a sign-in may show them
-  const behind = onScreens === undefined ? 0 : all.filter(([id, item]) => noPicture(item.name, usages.get(id), std?.components.find(c => c.file === item.source || c.name === item.name)) === true).length
   const found = std?.componentsFrom ? new Set(std.components.map(c => c.file)) : undefined
   const json = !!found && all.some(([, item]) => found.has(item.source))
   const allJson = json && !!allFrom(std, all.map(([, item]) => item.source))
   // With no picture and no drawing there is nothing to show in a mode: the count alone, no picker (sc-components-not-captured)
   const inMode = modes.length > 1 && (onScreens !== undefined ? all.length > 0 : all.some(([, item]) => drawn(item.specimen)))
   // The components in the code the Overview counts, while the system has none (journey sims round 5, F4)
-  const live = useLive(workspace), running = live?.state === 'ready' && !!live.tiles, read = !!live && !running, frame = running ? live.tiles : undefined
+  const live = useLive(workspace), on = liveOn(workspace), running = live?.state === 'ready' && !!live.tiles, frame = running ? live.tiles : undefined
+  // A project whose components can run shows its list once all that decides how it looks is known: until then only what is there either
+  // way, the title and the search. Only a system with no app to run keeps the tiles below
+  const waiting = on && (live === undefined || !std), read = on && !running
   const unread = std?.unread, none = !all.length && !std?.components.length && !!unread
-  // While the captures load, a tile waits: it showed for a moment as if the component had no picture
-  const loading = p.run === undefined && !!workspace.app
   const fixing = useFix(workspace.repo.id, live, p.onAsk && (failed => p.onAsk!(...fixAsk(system, failed))))
   // Some have no example yet: said the way the start is, and what needs a fix is counted when all are done
   const making = running && live.writing && all.some(([id]) => !live.components[id]?.frame && !live.components[id]?.cant)
   const fix = running && !making ? all.filter(([id]) => live.components[id]?.cant?.fix).length : 0
-  const line = read ? [plural(all.length, 'component'), 'read from your code', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : running ? [plural(all.length, 'component'), making ? 'starting a copy of your app' : fix ? fix + (fix === 1 ? ' needs a fix' : ' need a fix') : 'drawn from your code', allJson && !fix && !making && !p.compact ? 'found through components.json' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : [none ? '' : plural(all.length, 'component'), !all.length && std?.componentsFrom && std.components.length ? std.components.length + ' in ' + (allFrom(std, std.components.map(c => c.file)) ?? 'the code') : '', onScreens !== undefined ? onScreens + ' on your screens' : '', inMode && !p.compact ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const line = waiting ? plural(all.length, 'component') : read ? [plural(all.length, 'component'), 'read from your code', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : running ? [plural(all.length, 'component'), making ? 'starting a copy of your app' : fix ? fix + (fix === 1 ? ' needs a fix' : ' need a fix') : 'drawn from your code', allJson && !fix && !making && !p.compact ? 'found through components.json' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : [none ? '' : plural(all.length, 'component'), !all.length && std?.componentsFrom && std.components.length ? std.components.length + ' in ' + (allFrom(std, std.components.map(c => c.file)) ?? 'the code') : '', onScreens !== undefined ? onScreens + ' on your screens' : '', inMode && !p.compact ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const caption = (c: FoundComponent) => (c.variants || c.sizes ? [c.variants ? plural(c.variants, 'variant') : '', c.sizes ? plural(c.sizes, 'size') : ''].filter(Boolean).join(', ') : plural(c.parts, 'part')) + ' · imported in ' + plural(c.importedIn, 'file')
   // The ones with a picture come first (sc-components-some-pictures)
-  if (!live) shown.sort((a, b) => Number(!usages.get(a[0])?.first) - Number(!usages.get(b[0])?.first))
-  const about = (id: string, item: { name: string; source: string }) => <>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <><Icon name="warning" size={14} />Source file missing</> : found && foundOf(std, item) ? caption(foundOf(std, item)!) : usages.get(id)?.count ? usedLine(usages.get(id)!) : item.source}</>
+  if (!on) shown.sort((a, b) => Number(!usages.get(a[0])?.first) - Number(!usages.get(b[0])?.first))
+  // Its place on the screens, once those are read: its row waits with nothing there, not with something that then changes
+  const from = (id: string, item: { source: string }) => usages.get(id)?.count ? usedLine(usages.get(id)!) : on && workspace.app && p.run === undefined ? '\u00a0' : item.source
+  const about = (id: string, item: { name: string; source: string }) => <>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <><Icon name="warning" size={14} />Source file missing</> : found && foundOf(std, item) ? caption(foundOf(std, item)!) : from(id, item)}</>
   // A phone has no room for it in the tile: one row over the list says it and asks for all (cp-phone-one-cant, cp-phone-several-cant)
   const lone = p.compact && fix && p.onAsk && !p.readOnly ? all.filter(([id]) => live!.components[id]?.cant?.fix) : []
   const Cant = ({ id, name }: { id: string; name: string }) => lone.some(([its]) => its === id) ? <div className={cx(json ? 't' : 'stage', 'ltile none')}><span>Can’t be shown yet</span></div> : <Unshown className={cx(json ? 't' : 'stage', 'ltile')} name={name} cant={live!.components[id].cant!} onAsk={p.onAsk && !p.readOnly && !p.compact ? () => fixing(id) : undefined} />
   // With none, no mode to show them in: "0 components" and no picker (sc-components-empty, build questions 16 Dec 23:00)
   return <Frame p={p}>{p.bar}
-    <PageHeadShim title="Components" line={line} acts={running ? <LiveMode modes={modes} mode={mode} setMode={setMode} /> : inMode && !read ? <ModePick modes={modes} mode={mode} setMode={setMode} /> : undefined}
+    <PageHeadShim title="Components" line={line} acts={waiting ? undefined : running ? <LiveMode modes={modes} mode={mode} setMode={setMode} /> : inMode && !on ? <ModePick modes={modes} mode={mode} setMode={setMode} /> : undefined}
       tools={all.length ? <Toolbar placeholder="Search components" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('component:new')} add="Add component" /> : undefined} />
-    <div className="body">{read && all.length > 0 && <LiveRow live={live} />}{lone.length > 0 && <div className="behind lask"><Icon name="app-window" size={16} /><span>{lone.length === 1 ? lone[0][1].name + ' can’t be shown yet. ' + live!.components[lone[0][0]].cant!.say + '.' : lone.length + ' components can’t be shown yet. Declar tries again first. If that fails, it writes a request for ' + live!.agent + '.'}</span><div className="btns"><button className="d-btn primary" onClick={() => fixing(...lone.map(([id]) => id))}>Ask Declar to fix</button></div></div>}{!live && onScreens === undefined && p.onCapture && all.length > 0 && <div className="behind"><Icon name="app-window" size={16} /><span>No pictures until your app’s screens are captured.</span><span className="sp" />
-        <button className="d-btn primary" disabled={p.run?.status === 'starting' || p.run?.status === 'capturing'} onClick={p.onCapture}>Capture screens</button></div>}{!live && behind > 0 && p.signIn?.(plural(behind, 'component') + (behind === 1 ? ' isn’t' : ' aren’t') + ' on the pages Declar could open.')}{allJson && !read && !fix && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
+    <div className="body">{waiting ? null : <>{read && live && <LiveRow live={live} />}{lone.length > 0 && <div className="behind lask"><Icon name="app-window" size={16} /><span>{lone.length === 1 ? lone[0][1].name + ' can’t be shown yet. ' + live!.components[lone[0][0]].cant!.say + '.' : lone.length + ' components can’t be shown yet. Declar tries again first. If that fails, it writes a request for ' + live!.agent + '.'}</span><div className="btns"><button className="d-btn primary" onClick={() => fixing(...lone.map(([id]) => id))}>Ask Declar to fix</button></div></div>}{allJson && !read && !fix && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
       ? read ? <div className="crows">{shown.map(([id, item]) => <a key={id} href={href({ ...p.route, view: id, entry: undefined })}><b title={item.name}>{item.name}</b><small>{about(id, item)}</small><Icon name="caret-right" size={12} /></a>)}</div>
       : running ? <LiveBoard repo={workspace.repo.id} busy={live.writing} stamp={stampOf(live)} address={frame} dark={darkMode(mode)} max={p.compact ? .7 : 1}><div className={json ? 'clist' : 'ctiles'}>{shown.map(([id, item]) => json ? <a key={id} href={href({ ...p.route, view: id, entry: undefined })}>
         {live.components[id]?.cant ? <Cant id={id} name={item.name} /> : <LiveTile className="t" id={id} width={live.components[id]?.width} ask={live.components[id]?.frame ? { name: id, v: live.components[id].v } : undefined} />}
         <b title={item.name}>{item.name}</b><small>{about(id, item)}</small></a>
         : <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
         {live.components[id]?.cant ? <Cant id={id} name={item.name} /> : <LiveTile className="stage" id={id} width={live.components[id]?.width} ask={live.components[id]?.frame ? { name: id, v: live.components[id].v } : undefined} />}
-        <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(foundOf(std, item)!)}</small> : usages.get(id)?.count ? <small className="un">{usedLine(usages.get(id)!)}</small> : <small>{item.source}</small>}</div></a>)}</div></LiveBoard>
+        <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(foundOf(std, item)!)}</small> : <small className={cx(!!usages.get(id)?.count && 'un')}>{from(id, item)}</small>}</div></a>)}</div></LiveBoard>
       : <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
-        {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : loading ? <div className="stage none" /> : onScreens !== undefined || !drawn(item.specimen) ? <div className="stage none"><NoPicture lost={onScreens !== undefined && noPicture(item.name, usages.get(id), std?.components.find(c => c.name === item.name))} /></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}
+        {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : onScreens !== undefined || !drawn(item.specimen) ? <div className="stage none"><NoPicture lost={onScreens !== undefined && noPicture(item.name, usages.get(id), std?.components.find(c => c.name === item.name))} /></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}
         <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(foundOf(std, item)!)}</small> : usages.get(id)?.count ? <small className="un">{usedLine(usages.get(id)!)}</small> : <small>{item.source}</small>}</div></a>)}</div>
       : q ? <Empty icon="magnifying-glass" text={'No components match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="cube" text={none ? cantRead(unread!) : 'No components yet.'} action="Add component" onAction={() => p.ui.setEditing('component:new')} />}
-      {all.length > 0 && unread && <p className="cjson">{plural(unread.files, 'more component file')} {unread.files === 1 ? 'is' : 'are'} in {unread.kinds.length > 1 ? unread.kinds.slice(0, -1).join(', ') + ' and ' + unread.kinds.at(-1) : unread.kinds[0]}, which Declar can’t read yet.</p>}</div></Frame>
+      {all.length > 0 && unread && <p className="cjson">{plural(unread.files, 'more component file')} {unread.files === 1 ? 'is' : 'are'} in {unread.kinds.length > 1 ? unread.kinds.slice(0, -1).join(', ') + ' and ' + unread.kinds.at(-1) : unread.kinds[0]}, which Declar can’t read yet.</p>}</>}</div></Frame>
 }
 
 export function ComponentPage(p: AreaProps & { id: string }) {
@@ -203,9 +203,6 @@ export function ComponentPage(p: AreaProps & { id: string }) {
     return () => { current = false }
   }, [workspace.repo.id, id, version, workspace.revision])
   const detail = doc?.id === id ? doc.detail : undefined
-  // Until Declar has said whether it runs, for a moment at most
-  const [late, setLate] = useState(false), soon = !late && liveOn(workspace)
-  useEffect(() => { const timer = setTimeout(() => setLate(true), 3000); return () => clearTimeout(timer) }, [])
   const [mode, setMode] = useState(() => shownIn(modes))
   const pending = pendingOf(workspace)
   // D118 (sc-std-component): a component components.json names is read from its file and the app's tags: each variant's and
@@ -228,8 +225,8 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   if (!item) return <Frame p={p}>{p.bar}<PageHeadShim title="Not found" line="This component is not in the system." up={up} /><div className="body" /></Frame>
   const edit = () => p.ui.setEditing('component:' + id)
   const usage = usageOf(p, item.name, mode)
-  // What is read from its code is on its way: what the copy is doing, never a page that looks like there is nothing
-  if (live ? doc?.id !== id : soon) return <Frame p={p}>{p.bar}<PageHeadShim title={item.name} up={up} line={p.compact ? undefined : item.source} /><div className="body lpage"><section className="sec">{live && live.state !== 'ready' ? <LiveRow live={live} one /> : <div className="live lg" />}</section></div></Frame>
+  // Its name alone until all that decides how the page looks is known, as on the list: nothing is drawn that then goes or moves
+  if (liveOn(workspace) && (!live || !std || doc?.id !== id)) return <Frame p={p}>{p.bar}<PageHeadShim title={item.name} up={up} line={p.compact ? undefined : item.source} /><div className="body lpage" /></Frame>
   // The component itself, running (sc-std-component). On a phone what is only read is folded, and the head is short (sc-phone-std-component)
   if (live && detail) {
     const own = detail, info = live.state === 'ready' ? live.components[id] : undefined, runs = !!info?.frame && !info.cant, line = [p.compact ? '' : own.source.file, found?.variants || found?.sizes ? [found.variants ? plural(found.variants, 'variant') : '', found.sizes ? plural(found.sizes, 'size') : ''].filter(Boolean).join(', ') : own.parts > 1 ? plural(own.parts, 'part') : '', pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ')
