@@ -86,6 +86,11 @@ function done(capture: Captured): asserts capture is Captured & { pixels: string
   if (capture.status !== 'done' || !capture.file || !capture.pixels) throw new Error('That screen has no capture to review. Capture it first.')
 }
 
+/** The approved capture shows a page behind the person's sign-in */
+export function baselineMember(repo: Pick<Repo, 'id'>, capture: Pick<Captured, 'path' | 'mode'>) {
+  try { return JSON.parse(readFileSync(baselineFile(repo, capture).replace(/\.png$/, '.json'), 'utf8')).member === true } catch { return false }
+}
+
 /** A person approves a capture: it becomes the baseline, and a rejection of it, if any, is cleared */
 export function approveScreen(repo: Pick<Repo, 'id' | 'path'>, capture: Captured, by?: string) {
   done(capture)
@@ -93,7 +98,7 @@ export function approveScreen(repo: Pick<Repo, 'id' | 'path'>, capture: Captured
   mkdirSync(join(file, '..'), { recursive: true })
   copyFileSync(join(captureDir(dataPath, repo as Repo), capture.file), file)
   // Check's findings on the approved capture, so a later capture can say which went away and which are new (sc-review-compare)
-  writeFileSync(file.replace(/\.png$/, '.json'), JSON.stringify({ findings: (capture.marks?.findings ?? []).map(f => f.label) }) + '\n')
+  writeFileSync(file.replace(/\.png$/, '.json'), JSON.stringify({ findings: (capture.marks?.findings ?? []).map(f => f.label), ...((capture as { member?: boolean }).member ? { member: true } : {}) }) + '\n')
   const review = readReview(repo)
   const approved = { ...(capture.commit ? { commit: capture.commit } : {}), pixels: capture.pixels, at: new Date().toISOString(), ...(by ? { by } : {}) }
   const others = review.screens.filter(item => !same(item, capture))

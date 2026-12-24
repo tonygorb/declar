@@ -34,7 +34,7 @@ import { addressName, leftOut, withoutSecrets } from '../shared/left-out.ts'
 import { Album, picturesOf } from './pictures.ts'
 import { appPages, filled, isPattern, languageOf, never, ownPassword, pageAt, signInPath } from './pages.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Browser, type Marks, type Probe, type Running } from './capture.ts'
-import { baselineFile, baselineFindings, headCommit, nameOf, readReview, reviewOf, sinceCapture } from './review.ts'
+import { baselineFile, baselineFindings, baselineMember, headCommit, nameOf, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
 import { textTurn } from './composer.ts'
 import type { Redo } from './redo.ts'
@@ -842,7 +842,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
     instance = await browser(repo)
     const context = await instance.newContext({ viewport, deviceScaleFactor: 1 })
     // The pages that need it, and only those, open with the person's sign-in
-    const session = sessions.get(repo.id), member = session?.host === new URL(run.url!).hostname ? await instance.newContext({ viewport, deviceScaleFactor: 1,
+    const session = sessions.get(repo.id), member = session && sameApp(session, run.url!, !!active.get(repo.id)?.app) ? await instance.newContext({ viewport, deviceScaleFactor: 1,
       // The app may be on another port this time, and its storage goes by the whole address
       storageState: { cookies: session.state.cookies, origins: session.state.origins.map(o => ({ ...o, origin: new URL(run.url!).origin })) } }) : undefined
     // Every page the app's code names, and the ones its links lead to; a page linked from another page counts too
@@ -870,7 +870,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
       if (dark && page.status === 'waiting') now.captures.push(besideOf(page, dark))
       save(repo, now)
     }
-    const follow = (links: { path: string; title: string }[]) => {
+    const follow = (links: { path: string; title: string }[], /** Found on a page behind the person's sign-in */ inside = false) => {
       if (only) return
       for (const link of links) {
         const at = inApp(link.path), page = pageAt(at, known.pages)
@@ -879,6 +879,8 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
         if (page && isPattern(page.path)) { if (!given.has(page.path)) { given.set(page.path, at); join1(link.path, link.title || nameOf(link.path), { from: page.file }) } continue }
         if (page) { join1(link.path, link.title || nameOf(link.path), { from: page.file }); continue }
         if (importRun(repo)!.captures.some(c => c.path === link.path)) continue
+        // Opened as the person, a link the code has no page for could do something for real: said, never opened
+        if (inside) { if (!risky.includes(link.path)) risky.push(link.path); continue }
         if (linked < mostLinked) { linked++; join1(link.path, link.title || nameOf(link.path)) } else over.add(link.path)
       }
     }
@@ -941,7 +943,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
         const marks = await shoot(context, address.href, join(dir, file), item.mode !== first, probe, undefined, {
           opened: async (page, http, errors) => { const not = await whatElse(page, item, http, errors, run.url!, known.pages.length > 0); if (not) throw Object.assign(new Error(not.error), { not }) },
           taken: async (page, marks, found) => {
-            if (item.mode === first) follow(await routes(page, run.url!, 500).then(list => list.slice(1)))
+            if (item.mode === first) follow(await routes(page, run.url!, 500).then(list => list.slice(1)), context === member)
             for (const taken of await picturesOf(page, probe, found, album, dir, n => item.id + '-c' + n + '.png', surfaceOf)) {
               const mark = marks.components.find(c => c.name === taken.name) ?? marks.components[marks.components.push({ name: taken.name, count: 0 }) - 1]
               if (taken.pic) mark.pic = taken.pic
@@ -1083,11 +1085,11 @@ async function compareScreens(repo: Repo, changed: Capture[], provider: Provider
     const box = before && after ? diffBox(before, after) : undefined
     let git: ReturnType<typeof changesSince> = { commits: [], files: [] }
     try { if (entry?.approved?.commit) git = changesSince(repo, entry.approved.commit) } catch { /* not a commit this repo has: no git facts */ }
-    const was = baselineFindings(repo, capture), now = (capture.marks?.findings ?? []).map(f => f.label)
+    const was = baselineFindings(repo, capture), theirs = capture.member || baselineMember(repo, capture), now = (capture.marks?.findings ?? []).map(f => f.label)
     const facts = { mode: capture.mode, ...git, gone: was ? was.filter(label => !now.includes(label)) : [], added: was ? now.filter(label => !was.includes(label)) : [] }
     let said: Said | undefined
-    // A page behind the person's sign-in isn't sent anywhere to be described: the facts alone
-    if (box && before && after && !capture.member && seesImages(provider)) {
+    // A page behind the person's sign-in, now or when it was approved, isn't sent anywhere to be described: the facts alone
+    if (box && before && after && !theirs && seesImages(provider)) {
       try {
         const answer = await textTurn(repo, provider, changePrompt(facts), 'You describe what looks different on one screen of an app, for the person who approves it. Only what the pictures show.',
           [{ name: capture.id + '-before', png: crop(before, box) }, { name: capture.id + '-after', png: crop(after, box) }], describeLimit)
@@ -1130,7 +1132,9 @@ const besideOf = (page: Capture, dark: string): Capture => ({ id: page.id.replac
 // The person signs in themselves, in a window of its own. Declar reads nothing in that window: when they say they're in, it takes
 // the session the app gave the browser (its cookies and storage, as Playwright's storageState) for the pages that waited. That
 // session is held in memory, for this app's address only, and is gone when Declar closes: never in a file, a log or the run.
-const sessions = new Map<string, { host: string; state: State }>()
+const sessions = new Map<string, { origin: string; /** Declar started the app itself */ own: boolean; state: State }>()
+/** The session is for the app the person signed in to: the same address, or the port Declar's own start of it got this time */
+export const sameApp = (session: { origin: string; own: boolean }, url: string, own: boolean) => new URL(url).origin === session.origin || (session.own && own && new URL(url).hostname === new URL(session.origin).hostname)
 const windows = new Map<string, { window: Browser; context: any }>()
 
 export function openSignIn(repo: Repo) {
@@ -1165,15 +1169,15 @@ export function openSignIn(repo: Repo) {
 
 type State = { cookies: { domain: string }[]; origins: { origin: string }[] }
 /** Only what the app itself keeps: a sign-in through Google or GitHub leaves their cookies in the window, and those are dropped */
-export const ownState = (state: State, host: string): State => ({ cookies: state.cookies.filter(c => { const domain = c.domain.replace(/^\./, ''); return host === domain || host.endsWith('.' + domain) }), origins: state.origins.filter(o => new URL(o.origin).hostname === host) })
+export const ownState = (state: State, origin: string, host = new URL(origin).hostname): State => ({ cookies: state.cookies.filter(c => { const domain = c.domain.replace(/^\./, ''); return host === domain || host.endsWith('.' + domain) }), origins: state.origins.filter(o => o.origin === origin) })
 
 /** "I've signed in": the window closes and the pages that waited are captured */
 export async function signedIn(repo: Repo) {
   const shown = windows.get(repo.id), job = active.get(repo.id), run = importRun(repo)
   if (!shown || !job || run?.signin !== 'open') throw new Error('The window to sign in is closed. Open it again.')
   windows.delete(repo.id)
-  const host = new URL(run.url!).hostname
-  try { sessions.set(repo.id, { host, state: ownState(await shown.context.storageState({ indexedDB: true }), host) }) } catch { endSignIn(repo); throw new Error('The window to sign in is closed. Open it again.') }
+  const { origin } = new URL(run.url!)
+  try { sessions.set(repo.id, { origin, own: !!job.app, state: ownState(await shown.context.storageState({ indexedDB: true }), origin) }) } catch { endSignIn(repo); throw new Error('The window to sign in is closed. Open it again.') }
   await shown.window.close().catch(() => undefined)
   const now = importRun(repo)!
   delete now.signin

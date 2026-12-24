@@ -31,7 +31,8 @@ createServer((req, res) => {
   if (['/account', '/billing'].includes(url.pathname) && !signed) { res.writeHead(302, { location: '/sign-in' }); return res.end() }
   res.setHeader('content-type', 'text/html')
   if (url.pathname === '/sign-in') return res.end(html('Sign in', '<form method="post" action="/enter"><input name="email" type="email"><input name="password" type="password"><button>Sign in</button></form>' + (person() === 'in' ? '<script>localStorage.setItem("kept", "${stored}"); document.querySelector("form").submit()</script>' : '')))
-  if (url.pathname === '/account') return res.end(html('Account', nav + '<p>Your plan: Studio</p>'))
+  if (url.pathname === '/account') return res.end(html('Account', nav + '<p>Your plan: Studio</p><a href="/team/accept">Join the team</a>'))
+  if (url.pathname === '/team/accept') appendFileSync(${JSON.stringify(log)}, 'joined\\n')
   if (url.pathname === '/billing') return res.end(html('Billing', nav + '<p>Paid in May</p>'))
   if (url.pathname === '/') return res.end(html('Home', nav + '<p>Welcome</p>'))
   res.writeHead(404); res.end(html('Not found', ''))
@@ -98,6 +99,8 @@ try {
   check('The steps say one count', now.steps.filter(s => /^Captured /.test(s.text)).length === 1, JSON.stringify(now.steps))
   await row.waitFor({ state: 'detached', timeout: 15000 }).then(() => check('The row is gone', true), () => check('The row is gone', false))
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'signin-done.png') })
+
+  check('A link found while signed in is said, never opened', !readFileSync(log, 'utf8').includes('joined') && now.steps.some(st => /^Didn’t open 1 page that may/.test(st.text) && st.value === '/team/accept'), JSON.stringify(now.steps))
 
   // Capture again keeps the sign-in while Declar is open
   await post('/api/workspace/' + id + '/import-again', {})
