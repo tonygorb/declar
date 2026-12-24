@@ -491,7 +491,8 @@ export function servedBy(kind: Kind['name'], dir: string, cwd: string, base: str
     const words = address.search.slice(1).split('&').filter(Boolean)
     if (words.some(w => !viteWords.test(w))) return undefined
     if (start && closedOff(path, words)) return undefined
-    const file = path.startsWith('/@fs/') ? within(path.slice(4)) : within(join(cwd, path))
+    // /@fs/C:/app/a.ts on Windows, /@fs/Users/me/app/a.ts elsewhere
+    const file = path.startsWith('/@fs/') ? within(path.slice(process.platform === 'win32' ? 5 : 4)) : within(join(cwd, path))
     // Judged by the file it leads to as well, and only by that file's own address: page.ts/ and, on many disks, Page.TS open page.ts too,
     // and the dev server would hand those out as they were written
     const flat = (at: string) => at.split(sep).join('/')
