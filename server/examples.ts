@@ -152,7 +152,8 @@ export function examplePrompt(wanted: Wanted[], app: { typed: boolean; packages:
   return `Write one small example for each component below.
 Rules:
 - Each example is one ${app.typed ? 'TSX' : 'JSX'} file with one default export: a function named Example that takes one argument, props.
-- Spread props last on the component itself: <Button variant="outline" {...props}>. When the component holds plain text, write that text as {props.children ?? "Save"}.
+- Spread props last on the component itself: <Button {...props}>. When the component holds plain text, write that text as {props.children ?? "Save"}.
+- Show it as it comes: leave out what chooses its look, like variant, size or color, so its own defaults show, even where the app sets them. Set one only when it has no default. Give it ordinary content: words in a button, not only an icon or a sign.
 - Take the content from the places the app uses it. Where there is none, write it from the component's own code.
 - Import the app's files by their path from the app's folder, starting with a slash and without an ending, as each component below says for its own file. Import only files named below or imported in the code below. Packages: only react and ones the code below imports.
 - Never import the app's data, stores, pages or server code. When the component needs an object of the app's own, write a small made-up one that fits. When it needs a provider that its own file or package exports, put it around it.
