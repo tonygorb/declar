@@ -150,7 +150,7 @@ export function noteDecision(repo: Repo, id: string, decision: 'apply' | 'reject
   else {
     const captures = listed(imported!.captures).filter(c => c.status === 'done')
     const findings = new Set(captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size
-    text = 'Applied, as version ' + version + '.' + (captures.length ? ' Screens shows where each token is used, with ' + plural(findings, 'finding') + ' across ' + plural(captures.length, 'capture') + '.' : '') + ' Publishing opens a pull request.'
+    text = 'Applied, as version ' + version + '.' + (captures.length ? ' Screens shows where each token is used, with ' + plural(findings, 'finding') + ' across ' + plural(new Set(captures.map(c => c.path)).size, 'screen') + '.' : '') + ' Publishing opens a pull request.'
   }
   thread.messages.push({ role: 'assistant', text })
   saveThread(repo, thread)

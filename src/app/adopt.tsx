@@ -1,14 +1,15 @@
 // Import from code (build step 6), from the design: the import thread in the conversation (steps, the ask
 // before Declar runs anything, a labeled Stop, questions only where Declar can't decide), the project's Screens (every
 // captured page with its findings, one capture marked with what it uses) and the import's own proposal page.
-import { DiffCode } from './code-block.tsx'
+import { Copy, DiffCode } from './code-block.tsx'
 import { ago } from './pages.tsx'
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
 import type { reviewOf, ScreenState } from '../../server/review.ts'
 import { applyChanges, type Proposal, type System } from '../../shared/system.ts'
 import { changeTail, importCounts, list, modeValue, statusOf } from '../../shared/changes.ts'
-import { listed, type Thread, type Workspace } from '../../shared/workspace.ts'
+import { listed, providerNames, type Provider, type Thread, type Workspace } from '../../shared/workspace.ts'
+import { leftOut, pagesIn } from '../../shared/left-out.ts'
 import { api, request } from '../api.ts'
 import './adopt.css'
 import './review.css'
@@ -119,7 +120,7 @@ const Steps = ({ steps }: { steps: ImportRun['steps'] }) => <ul className="d-ste
   <li key={i} className={step.bad ? 'bad' : undefined}><Icon name={step.bad ? 'x' : 'check'} size={12} /><span title={step.text}>{breakable(step.text)}</span><span className="v" title={step.value}>{step.value}</span></li>)}</ul>
 
 // ---------- The import thread, in the conversation
-export function ImportThread({ state, workspace, shown, onReview, onReject, again, tail }: { state: ImportState; workspace: Workspace; shown?: string; onReview: (id: string) => void; onReject: (id: string) => void; again?: boolean
+export function ImportThread({ state, workspace, shown, onReview, onReject, again, agent, tail }: { /** Who a request to copy is for */ agent?: Provider; state: ImportState; workspace: Workspace; shown?: string; onReview: (id: string) => void; onReject: (id: string) => void; again?: boolean
   /** What was said after the import's own turns (D100: "Applied, as version 1." and "Checked it: …"), drawn as the conversation draws it */
   tail?: ReactNode }) {
   // The import's own conversation shows the run as it was before any Capture again; Capture again's shows only its cards
@@ -137,9 +138,9 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
   const waiting = run.status === 'asking' || run.status === 'wont-start'
   const ended = run.status === 'done' || run.status === 'stopped'
   const capturing = run.captures.find(c => c.status === 'capturing')
-  const failed = run.captures.filter(c => c.status === 'failed' && c.error !== 'Stopped')
+  const left = ended ? leftOut(run.captures, providerNames[agent ?? 'claude']) : undefined
   // Not one page loaded: the step says why
-  const nothing = !run.captures.some(c => c.status === 'done') && !failed.length ? run.steps.find(step => step.bad && step.text.startsWith('Couldn’t capture')) : undefined
+  const nothing = !run.captures.some(c => c.status === 'done') && !left ? run.steps.find(step => step.bad && step.text.startsWith('Couldn’t capture')) : undefined
   const port = run.error && (/^EADDRINUSE :(\d{2,5})$/.exec(run.error)?.[1] ?? /^Port (\d{2,5}) is in use$/.exec(run.error)?.[1])
   // The command that failed: the install, or the dev script (its run line)
   const failedCommand = [...run.steps].reverse().find(step => step.bad)?.text ?? run.command
@@ -241,12 +242,14 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
       <div className="d-meta"><Mark /><b>Declar</b></div>
       <div className="d-ans"><p>{total === 1 ? 'Answered.' : total === 2 ? 'Both answered.' : 'All ' + total + ' answered.'} Applying makes this version {version}: {plural(totalsAfter(workspace.system, proposal!, workspace.proposals).colors, 'color')}{state.detail!.modes.length > 1 ? ', with ' + state.detail!.modes.join(' and ') : ''}.{run.questions.find(q => q.kind === 'fontsize' && q.answer === 'keep') ? (run.questions.find(q => q.kind === 'fontsize')!.values === 1 ? ' The font size stays as it is, and Check lists it.' : ' The ' + run.questions.find(q => q.kind === 'fontsize')!.values + ' font sizes stay as they are, and Check lists them.') : ''}{run.questions.find(q => q.kind === 'fontsize' && q.answer === 'scale') ? (run.questions.find(q => q.kind === 'fontsize')!.values === 1 ? ' Once it is applied, the font size becomes a type scale in a second change.' : ' Once it is applied, the ' + run.questions.find(q => q.kind === 'fontsize')!.values + ' font sizes become a type scale in a second change.') : ''}</p></div>
     </div>}
-    {ended && !skipped && failed.length > 0 && <div className="d-turn">
+    {ended && !skipped && left && (run.source.file || left.then) && <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b></div>
-      <div className="d-ans"><p>{failed.length === 1 ? failed[0].name + (failed[0].error === 'Still loading after 30s' ? ' was still loading after 30 seconds' : ' couldn’t be captured: ' + failed[0].error) + ', so I left it out.' : plural(failed.length, 'page') + ' couldn’t be captured, so I left them out.'} Try {failed.length === 1 ? 'it' : 'them'} again, or carry on with the other {run.captures.length - failed.length}.</p></div>
-      <div className="d-sources">{failed.length === 1 ? <button className="d-btn" onClick={() => void state.retry(failed[0].id)}><Icon name="arrow-counter-clockwise" size={14} />Try {failed[0].name} again</button>
-        : <button className="d-btn" onClick={() => void state.again(run.thread)}><Icon name="arrow-counter-clockwise" size={14} />Try them again</button>}
-        <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
+      <div className="d-ans">{!!run.source.file && <p>{left.first}</p>}{left.then && <p>{left.then}</p>}</div>
+      {/* sc-app-screens-some-signin: a request for the person's own agent, as sc-clean-fix; else the approved Try again */}
+      {left.request ? <div className="d-next"><Copy text={left.request} className="d-btn primary">Copy request</Copy>
+        <button className="d-btn on-window" onClick={() => void (left.retry.length === 1 ? state.retry(left.retry[0]) : state.again(run.thread))}><Icon name="arrows-clockwise" size={14} />Check again</button></div>
+        : left.retry.length > 0 && <div className="d-sources"><button className="d-btn" onClick={() => void (left.retry.length === 1 ? state.retry(left.retry[0]) : state.again(run.thread))}><Icon name="arrow-counter-clockwise" size={14} />{left.retry.length === 1 ? 'Try ' + run.captures.find(c => c.id === left.retry[0])!.name + ' again' : 'Try them again'}</button>
+          <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>}
     </div>}
     {ended && !skipped && nothing && <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b></div>
@@ -263,17 +266,17 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
 const captureLine = (run?: ImportRun | null) => {
   if (!run) return 'No captures yet'
   // Each page once, whatever its modes: Home in Dark was counted as a page of its own (24 Dec)
-  const pages = { length: new Set(run.captures.map(c => c.path)).size }, done = new Set(run.captures.filter(c => c.status === 'done').map(c => c.path)).size
+  const every = pagesIn(run.captures), pages = every.length, done = every.filter(c => c.status === 'done').length
   const modes = [...new Set(run.captures.filter(c => c.status === 'done').map(c => c.mode))]
   const where = run.url ? ' · ' + new URL(run.url).host : ''
   if (run.status === 'asking') return 'Waiting for your answer'
   if (run.status === 'wont-start') return 'Couldn’t start the app · see the conversation'
   if (run.status === 'starting') return 'Starting the app'
-  if (run.status === 'capturing') return run.captures.length ? done + ' of ' + pages.length + ' captured' + where : 'Finding your pages' + where
+  if (run.status === 'capturing') return run.captures.length ? done + ' of ' + pages + ' captured' + where : 'Finding your pages' + where
   if (!run.captures.length) return 'No captures yet'
   // Captured again because Declar's pull request merged (sc-std-preview-merged)
   if (run.afterMerge && run.status === 'done') return 'Your app’s own screens · captured again after PR #' + run.afterMerge.number + ' merged · ' + (run.afterMerge.moved ? plural(run.afterMerge.moved, 'screen') + ' moved' : 'nothing moved')
-  return (done < pages.length ? done + ' of ' + pages.length + ' captured' : plural(done, 'capture')) + (modes.length ? ' · ' + modes.join(' and ') : '')
+  return (done < pages ? done + ' of ' + pages + ' captured' : plural(done, 'page')) + (modes.length ? ' · ' + modes.join(' and ') : '')
 }
 const findingsLine = (n: number) => n ? plural(n, 'finding') : 'No findings'
 
@@ -285,7 +288,9 @@ function reviewLine(run: ImportRun | null, states: Record<string, ScreenState>, 
   const done = listed(run?.captures ?? []).filter(c => c.status === 'done')
   const count = (state: ScreenState | 'gone') => state === 'gone' ? gone : done.filter(c => states[c.id] === state).length
   const open = (['in-review', 'rejected', 'new', 'gone'] as const).filter(state => count(state))
-  return <>{plural(done.length + gone, 'screen')} · {open.length ? open.map((state, i) => <Fragment key={state}>{i > 0 && ' · '}<span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span> {count(state)}</Fragment>)
+  // Pages it couldn't open are counted here too: a gap is never silent (24 Dec)
+  const pages = pagesIn(run?.captures ?? []), taken = pages.filter(c => c.status === 'done').length
+  return <>{taken < pages.length ? taken + ' of ' + pages.length + ' captured' : plural(taken + gone, 'screen')} · {open.length ? open.map((state, i) => <Fragment key={state}>{i > 0 && ' · '}<span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span> {count(state)}</Fragment>)
     : count('approved') === done.length ? 'all approved' : plural(count('approved'), 'approved')}</>
 }
 
@@ -300,7 +305,7 @@ export function screensCard(repo: string, state: ImportState) {
   return { src: captureSrc(repo, first, run), line: reviewed && !busy(run) ? reviewLine(run, states, state.review?.gone.length ?? 0) : captureLine(run) }
 }
 
-function Tile({ repo, run, item, to, state, onRetry }: { repo: string; run: ImportRun; item: Capture; to?: string; state?: ScreenState; onRetry?: () => void }) {
+function Tile({ repo, run, item, to, state, onRetry, onAdd }: { onAdd?: () => void; repo: string; run: ImportRun; item: Capture; to?: string; state?: ScreenState; onRetry?: () => void }) {
   const n = item.marks?.findings.length ?? 0
   // With a review state (D103) a tile shows its badge, and its findings only when there are some (sc-review-behind)
   if (item.status === 'done' && item.file) return <a className="sitem" href={to}>
@@ -310,9 +315,10 @@ function Tile({ repo, run, item, to, state, onRetry }: { repo: string; run: Impo
         : (!state || n > 0) && <span className={cx('f', n > 0 && 'has')}><Icon name={n ? 'warning' : 'check-circle'} size={14} />{findingsLine(n)}</span>}</div></a>
   // The page being captured: the skeleton sheen, its label the status line's shimmer (rejections 23:55, sc-adopt)
   return <div className="sitem"><div className={cx('tile wait', item.status === 'capturing' && 'now')}><div className="ph">
-    {item.status === 'failed' ? <span className="phx"><Icon name="x-circle" size={16} /><span>{item.error}</span>
+    {item.status === 'failed' ? <span className="phx"><Icon name={item.why === 'signin' ? 'lock-simple' : 'x-circle'} size={16} /><span>{item.error}</span>
       {/* sc-adopt-capture-failed: the one page again, the rest stay as they are */}
-      {onRetry && <button className="d-btn" disabled={busy(run)} onClick={onRetry}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>}</span> : item.status === 'capturing' ? 'Capturing' : ''}
+      {item.why === 'address' ? <button className="d-btn" disabled={busy(run)} onClick={onAdd}><Icon name="plus" size={14} />Add screen</button>
+        : onRetry && !['signin', 'opens'].includes(item.why ?? '') && <button className="d-btn" disabled={busy(run)} onClick={onRetry}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>}</span> : item.status === 'capturing' ? 'Capturing' : ''}
   </div></div><div className="meta"><b>{item.name}</b>{item.status === 'failed' && <span className="f has">Not captured</span>}</div></div>
 }
 
@@ -375,10 +381,10 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
         // Nothing to show under a search or a filter: the app's Empty, as Tokens and Components (design answer 14 Dec 08:50)
         : !items.length && query ? <Empty icon="magnifying-glass" text={'No screens match “' + query + '”.'} action="Clear" onAction={() => setQuery('')} />
         : !items.length && stateOf[filter] ? <Empty icon="app-window" text={{ 'In review': 'No screens in review.', Approved: 'No approved screens.', Rejected: 'No rejected screens.' }[filter]!} action="Show all" onAction={() => setFilter('All')} />
-        : <div className="sgrid">{items.filter(item => order(item) < 3).map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}
+        : <div className="sgrid">{items.filter(item => order(item) < 3).map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} onAdd={() => setAdding(true)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}
           {gone.map(g => <div className="sitem gone" key={g.path + '|' + g.mode}><div className="tile"><img className="shot" src={scope(repo) + '/baseline?path=' + encodeURIComponent(g.path) + '&mode=' + encodeURIComponent(g.mode)} alt={g.name} /></div>
             <div className="meta"><b>{g.name}</b><span className="d-status nf">Not found</span></div></div>)}
-          {items.filter(item => order(item) === 3).map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
+          {items.filter(item => order(item) === 3).map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} onAdd={() => setAdding(true)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
       {state.error && !waiting && <p className="d-err" style={{ marginTop: 16 }}>{state.error}</p>}
     </div>
     {adding && run && <AddScreen repo={repo} run={run} close={() => setAdding(false)} onAdded={state.load} />}
@@ -560,7 +566,7 @@ function AddScreen({ repo, run, close, onAdded }: { repo: string; run: ImportRun
   const example = run.url ? new URL('/settings', run.url).href : 'http://localhost:3000/settings'
   const add = async () => { setBusy(true); setError(''); try { await importApi.add(repo, url, name); await onAdded(); close() } catch (e) { setError((e as Error).message) } finally { setBusy(false) } }
   const { leave, confirm } = useDiscard(!!url.trim() || !!name.trim(), close, name.trim() || 'this screen')
-  return <><Dialog title="Add a screen" icon="app-window" width={460} close={leave} lede="Declar finds pages by following links from your first page. Add the ones it can’t reach, like a page behind a menu.">
+  return <><Dialog title="Add a screen" icon="app-window" width={460} close={leave} lede="Declar reads your app’s pages from its code and follows its links. Add one it can’t reach, like a page that needs a real address.">
     <label className="fl2"><small>Address</small><div className="in"><input value={url} placeholder={example} aria-label="Address" onChange={e => { setUrl(e.target.value); setError('') }} onKeyDown={e => { if (e.key === 'Enter' && url.trim()) void add() }} /></div></label>
     <label className="fl2"><small>Name</small><div className="in"><input value={name} placeholder="Settings" aria-label="Name" maxLength={120} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && url.trim()) void add() }} /></div></label>
     {error && <p className="d-err">{error}</p>}

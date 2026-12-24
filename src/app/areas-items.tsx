@@ -12,15 +12,15 @@ import { go, href } from './route.ts'
 import { Frame, ModePick, More, Table, Toolbar, copy, matches, pendingLine, pendingOf, type AreaProps } from './areas-parts.tsx'
 import { PageHead as PageHeadShim, cx } from './shell.tsx'
 import { useStandard } from './standard.tsx'
-import type { FoundComponent } from '../../server/standard.ts'
+import type { FoundComponent, StandardRead } from '../../server/standard.ts'
 
 // ---------- Components as they really appear (D103, sc-components, sc-component): cropped from the app's captures in the mode
 // shown, where Declar's probe found them; the drawn specimen only for one no screen uses yet
 type Crop = { x: number; y: number; w: number; h: number }
 /** pic: its own picture (24 Dec), whole and sharp; a capture from before has only its cut-out */
-type Spot = { id: string; crop?: Crop; bg: string; pic?: { file: string; w: number; h: number; v: string } }
+type Spot = { id: string; crop?: Crop; bg: string; pic?: { file: string; w: number; h: number; v: string; score: number } }
 type Usage = { count: number; total: number; screens: { id: string; name: string; count: number; src: string; boxes: SpotOn[] }[]; first?: Spot & { screen: string }
-  variants: Map<string, { count: number; first?: Spot & { screen: string } }>; words?: string[]; /** "size lg" → its picture */ looks: Map<string, Spot & { screen: string }>; prop?: string; tokens: string[]; /** The mode its picture is in, when the one asked for has none */ from?: string }
+  variants: Map<string, { count: number; first?: Spot & { screen: string } }>; words?: string[]; /** "size lg" → its picture */ looks: Map<string, Spot & { screen: string }>; prop?: string; tokens: string[]; /** On a screen, but closed there, like a dialog nobody opened */ closed?: boolean; /** The mode its picture is in, when the one asked for has none */ from?: string }
 const cropSrc = (repo: string, spot: Spot) => spot.pic ? '/api/workspace/' + repo + '/capture?file=' + spot.pic.file + '&v=' + encodeURIComponent(spot.pic.v) : !spot.crop ? undefined : '/api/workspace/' + repo + '/crop?id=' + spot.id + '&x=' + spot.crop.x + '&y=' + spot.crop.y + '&w=' + spot.crop.w + '&h=' + spot.crop.h
 function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
   const modes = modesOf(p.workspace.system).length
@@ -35,9 +35,10 @@ function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
   for (const capture of shown) {
     const mark = capture.marks!.components.find(c => c.name === name)
     if (!mark) continue
-    const pictured = (pic: NonNullable<typeof mark.pic>): Spot & { screen: string } => ({ id: capture.id, crop: pic.crop, bg: pic.bg, pic: { file: pic.file, w: pic.w, h: pic.h, v: p.run!.finished || p.run!.started }, screen: capture.name.replace(new RegExp(', ' + capture.mode + '$'), '') })
-    if (mark.pic && !usage.first?.pic) usage.first = pictured(mark.pic)
-    for (const look of mark.choices ?? []) if (!usage.looks.has(look.prop + ' ' + look.word)) usage.looks.set(look.prop + ' ' + look.word, pictured(look.pic))
+    const pictured = (pic: NonNullable<typeof mark.pic>): Spot & { screen: string } => ({ id: capture.id, crop: pic.crop, bg: pic.bg, pic: { file: pic.file, w: pic.w, h: pic.h, v: p.run!.finished || p.run!.started, score: pic.score ?? 0 }, screen: capture.name.replace(new RegExp(', ' + capture.mode + '$'), '') })
+    if (mark.closed) usage.closed = true
+    if (mark.pic && (mark.pic.score ?? 0) > (usage.first?.pic?.score ?? -1)) usage.first = pictured(mark.pic)
+    for (const look of mark.choices ?? []) if ((look.pic.score ?? 0) > (usage.looks.get(look.prop + ' ' + look.word)?.pic?.score ?? -1)) usage.looks.set(look.prop + ' ' + look.word, pictured(look.pic))
     if (!mark.count) continue
     usage.count += mark.count
     // "Home, Dark" is Home here: the page names the mode already
@@ -84,10 +85,16 @@ export function palette(system: System, mode?: string) {
 const drawn = (kind?: string) => !!kind && ['button', 'input', 'badge', 'card', 'select', 'toggle'].includes(kind)
 /** No picture and no drawing (sc-components-not-captured, sc-components-some-pictures). Never its example: that is code (22 Dec).
  *  lost: the app's screens are captured and it isn't found on them, which is true whether it isn't there or Declar missed it */
-const NoPicture = ({ lost }: { lost?: boolean }) => lost ? <small className="none">Not found on your screens</small> : <Icon name="cube" />
+const NoPicture = ({ lost }: { lost?: boolean | string }) => typeof lost === 'string' ? <small className="none">{lost}</small> : lost ? <small className="none">Not found on your screens</small> : <Icon name="cube" />
+/** Why it has none, from what the capture and the code say (24 Dec, Decided overnight) */
+const noPicture = (usage: Usage | undefined, code?: FoundComponent) => usage?.count ? 'No picture yet' : usage?.closed ? 'Only shows when it’s opened' : code && !code.importedIn && !code.uses ? 'No page uses this yet' : true
 const captured = (p: AreaProps) => !!p.run?.captures.some(c => c.status === 'done')
+/** Components in a language Declar can't read yet, in place of "No components yet" (design words, 24 Dec) */
+const cantRead = (unread: NonNullable<StandardRead['unread']>) => unread.kinds.length === 1 ? 'Declar can’t read ' + unread.kinds[0] + ' components yet. This app has ' + plural(unread.all, 'component file') + '.' : 'Declar can’t read this app’s components yet. It has ' + plural(unread.all, 'component file') + '.'
 /** variant: one variant no screen uses, drawn plain with its name, since Declar can't know how it looks (sc-component) */
-export function Specimen({ system, kind, mode, name, variant, lost }: { system: System; kind?: string; mode?: string; name: string; variant?: string; lost?: boolean }) {
+export function Specimen({ system, kind, mode, name, variant, lost }: { system: System; kind?: string; mode?: string; name: string; variant?: string; lost?: boolean | string }) {
+  // Once the app's screens are captured, Declar's own drawing would read as the app's component (24 Dec)
+  if (lost) return <NoPicture lost={lost} />
   const c = palette(system, mode)
   const style = { '--sp-primary': c.primary, '--sp-on': c.on, '--sp-ink': c.ink, '--sp-muted': c.muted, '--sp-panel': c.panel, '--sp-line': c.line, '--sp-font': fontOf(system) } as CSSProperties
   const body: Record<string, ReactNode> = {
@@ -123,7 +130,10 @@ export function Components(p: AreaProps) {
   // With no picture and no drawing there is nothing to show in a mode: the count alone, no picker (sc-components-not-captured)
   const inMode = modes.length > 1 && (onScreens !== undefined ? all.length > 0 : all.some(([, item]) => drawn(item.specimen)))
   // The components in the code the Overview counts, while the system has none (journey sims round 5, F4)
-  const line = [plural(all.length, 'component'), !all.length && std?.componentsFrom && std.components.length ? std.components.length + ' in ' + std.componentsFrom : '', onScreens !== undefined ? onScreens + ' on your screens' : '', inMode && !p.compact ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const unread = std?.unread, none = !all.length && !std?.components.length && !!unread
+  // While the captures load, a tile waits: it showed for a moment as if the component had no picture
+  const loading = p.run === undefined && !!workspace.app
+  const line = [none ? '' : plural(all.length, 'component'), !all.length && std?.componentsFrom && std.components.length ? std.components.length + ' in ' + std.componentsFrom : '', onScreens !== undefined ? onScreens + ' on your screens' : '', inMode && !p.compact ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const caption = (c: FoundComponent) => (c.variants || c.sizes ? [c.variants ? plural(c.variants, 'variant') : '', c.sizes ? plural(c.sizes, 'size') : ''].filter(Boolean).join(', ') : plural(c.parts, 'part')) + ' · imported in ' + plural(c.importedIn, 'file')
   // The ones with a picture come first (sc-components-some-pictures)
   shown.sort((a, b) => Number(!usages.get(a[0])?.first) - Number(!usages.get(b[0])?.first))
@@ -134,9 +144,10 @@ export function Components(p: AreaProps) {
     <div className="body">{onScreens === undefined && p.onCapture && all.length > 0 && <div className="behind"><Icon name="app-window" size={16} /><span>No pictures until your app’s screens are captured.</span><span className="sp" />
         <button className="d-btn primary" disabled={p.run?.status === 'starting' || p.run?.status === 'capturing'} onClick={p.onCapture}>Capture screens</button></div>}{json && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
       ? <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
-        {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : !drawn(item.specimen) ? <div className="stage none"><NoPicture lost={onScreens !== undefined && !usages.get(id)?.count} /></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}
+        {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : loading ? <div className="stage none" /> : onScreens !== undefined || !drawn(item.specimen) ? <div className="stage none"><NoPicture lost={onScreens !== undefined && noPicture(usages.get(id), std?.components.find(c => c.name === item.name))} /></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}
         <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(found!.get(item.source)!)}</small> : usages.get(id)?.count ? <small className="un">{usedLine(usages.get(id)!)}</small> : <small>{item.source}</small>}</div></a>)}</div>
-      : q ? <Empty icon="magnifying-glass" text={'No components match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="cube" text="No components yet." action="Add component" onAction={() => p.ui.setEditing('component:new')} />}</div></Frame>
+      : q ? <Empty icon="magnifying-glass" text={'No components match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="cube" text={none ? cantRead(unread!) : 'No components yet.'} action="Add component" onAction={() => p.ui.setEditing('component:new')} />}
+      {all.length > 0 && unread && <p className="cjson">{plural(unread.files, 'more component file')} {unread.files === 1 ? 'is' : 'are'} in {unread.kinds.length > 1 ? unread.kinds.slice(0, -1).join(', ') + ' and ' + unread.kinds.at(-1) : unread.kinds[0]}, which Declar can’t read yet.</p>}</div></Frame>
 }
 
 export function ComponentPage(p: AreaProps & { id: string }) {
@@ -198,18 +209,18 @@ export function ComponentPage(p: AreaProps & { id: string }) {
       <div className="canvas"><div className="bar"><span className="t">{usage?.first ? (firstWord ? word(firstWord) : item.name) + ' · ' + usage.first.screen : item.name}</span><span className="sp" style={{ flex: 1 }} />
         {modes.length > 1 && <span className="minitab">{modes.map(m => <button key={m} className={cx(m === mode && 'on')} onClick={() => setMode(m)}>{m}</button>)}</span>}
 </div>
-        {usage?.first ? realStage(workspace.repo.id, usage.first, true, crop(usage.first, firstWord)) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} lost={captured(p) && !usage?.count} /></div>}
+        {usage?.first ? realStage(workspace.repo.id, usage.first, true, crop(usage.first, firstWord)) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} lost={captured(p) && noPicture(usage, std?.components.find(c => c.name === item.name))} /></div>}
         {item.example && <CodeBlock className="code" text={item.example} />}</div></section>
     {found?.variantList && <section className="sec"><div className="sh"><h2>Variants</h2><small>{found.variantList.length}</small></div>
       <div className="inst3">{[...found.variantList].sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || b.places - a.places).map(v => { const shot = usage?.looks.get('variant ' + v.name) ?? usage?.variants.get(v.name)?.first; return <div className="canvas" key={v.name}><div className="bar"><span className="t">{word(v.name)}</span><span className="sp" style={{ flex: 1 }} />
         <small>{!v.places ? 'not used' : v.isDefault ? 'the rest, ' + plural(v.places, 'place') : plural(v.places, 'place') + (v.byCondition ? ', picked by a condition' : '')}</small></div>
-        {shot ? realStage(workspace.repo.id, shot, false, crop(shot, v.name)) : <div className="stage none" style={usage?.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(v.name)} /></div>}</div> })}</div></section>}
+        {shot ? realStage(workspace.repo.id, shot, false, crop(shot, v.name)) : <div className="stage none" style={usage?.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(v.name)} lost={captured(p)} /></div>}</div> })}</div></section>}
     {found?.sizeList && <section className="sec"><div className="sh"><h2>Sizes</h2><small>{found.sizeList.length}</small></div>
       <div className="inst3">{found.sizeList.map(z => { const shot = usage?.looks.get('size ' + z.name); return <div className="canvas" key={z.name}><div className="bar"><span className="t">{z.isDefault ? word(z.name) : z.name}</span><span className="sp" style={{ flex: 1 }} /><small>{z.cls}{!z.isDefault && z.places ? ' · ' + plural(z.places, 'place') : ''}</small></div>
-        {shot ? realStage(workspace.repo.id, shot, false, crop(shot, z.name)) : <div className="stage none" style={usage?.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={z.isDefault ? word(z.name) : z.name} /></div>}</div> })}</div></section>}
+        {shot ? realStage(workspace.repo.id, shot, false, crop(shot, z.name)) : <div className="stage none" style={usage?.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={z.isDefault ? word(z.name) : z.name} lost={captured(p)} /></div>}</div> })}</div></section>}
     {!found?.variantList && usage?.words && usage.words.length > 0 && <section className="sec"><div className="sh"><h2>Variants in your app</h2><small>{usage.words.length}</small></div>
       <div className="inst3">{usage.words.map(w => { const v = usage.variants.get(w); return <div className="canvas" key={w}><div className="bar"><span className="t">{word(w)}</span><span className="sp" style={{ flex: 1 }} /><small>{v ? plural(v.count, 'time') : 'not found on your screens'}</small></div>
-        {v?.first ? realStage(workspace.repo.id, v.first, false, crop(v.first, w)) : <div className="stage none" style={usage.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} /></div>}</div> })}</div></section>}
+        {v?.first ? realStage(workspace.repo.id, v.first, false, crop(v.first, w)) : <div className="stage none" style={usage.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} lost={captured(p)} /></div>}</div> })}</div></section>}
     {usage && usage.screens.length > 0 && <section className="sec"><div className="sh"><h2>Used on</h2><small>{usage.screens.length}</small></div>
       <div className="used">{usage.screens.map(s => <div key={s.id}><button className="zoom" aria-label={'Open ' + s.name} onClick={() => setOpened({ src: s.src, screen: s.name, what: item.name + ', ' + plural(s.count, 'time'), spots: s.boxes })}><img className="shot" src={s.src} alt="" /></button>{s.name}<small>{plural(s.count, 'time')}</small></div>)}</div></section>}
     {opened && <Spotlight shown={opened} close={() => setOpened(undefined)}

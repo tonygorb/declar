@@ -323,7 +323,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   // testers thought the import had failed)
   const checking = !to && !std && !empty && !workspace.library && workspace.initialized && repo.id !== 'example'
   const coming = new Set(!to && !workspace.initialized ? pending.flatMap(item => item.changes.flatMap(change => change.kind === 'token' && change.value ? [areaOf(change.id, change.value as Token) ?? 'other'] : change.kind === 'component' && change.value ? ['components'] : [])) : [])
-  const none = (area: string) => checking ? 'Checking…' : coming.has(area) ? 'Waiting for your review' : area === 'components' ? 'No components yet' : 'No tokens yet'
+  const none = (area: string) => checking ? 'Checking…' : coming.has(area) ? 'Waiting for your review' : area === 'components' ? (std?.unread && !std.components.length ? 'Can’t be read yet' : 'No components yet') : 'No tokens yet'
   const shadows = tokensIn(system, 'elevation').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
   const durations = tokensIn(system, 'motion').filter(([, token]) => token.type === 'duration').map(([key]) => css(system, key)).filter(Boolean)
   const font = fontOf(system)

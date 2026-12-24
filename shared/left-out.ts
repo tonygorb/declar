@@ -1,0 +1,48 @@
+// The pages a capture left out, each with its reason and one next step (24 Dec, Decided overnight; the design's page-count words).
+// Pages, never pictures: Home in Dark is Home.
+
+const plural = (n: number, one: string) => n.toLocaleString('en-US') + ' ' + one + (n === 1 ? '' : 's')
+
+export type LeftOutCapture = { id: string; name: string; path: string; status: string; error?: string; why?: 'signin' | 'address' | 'opens' | 'error' | 'blank' | 'link'; detail?: string; from?: string }
+export type LeftOut = { total: number; done: number; signin: number; /** "I captured 3 of your 8 pages. 4 of the others need a sign-in." */ first: string; /** One paragraph for the pages with something wrong */ then?: string
+  /** What the person's own agent needs to fix them */ request?: string; /** The captures to try again */ retry: string[] }
+
+/** The pages of a capture, each once: done when it was captured in any mode */
+export function pagesIn<C extends LeftOutCapture>(captures: C[]) {
+  const pages = new Map<string, C>()
+  for (const c of captures) { const was = pages.get(c.path); if (!was || (was.status !== 'done' && c.status === 'done')) pages.set(c.path, c) }
+  return [...pages.values()]
+}
+/** "/blog/:slug" as its file is named: "/blog/[slug]" */
+export const addressName = (path: string) => path.replace(/:([\w-]+)/g, '[$1]').replace(/\*/g, '[...]')
+
+export function leftOut(captures: LeftOutCapture[], agent: string): LeftOut | undefined {
+  const pages = pagesIn(captures), done = pages.filter(c => c.status === 'done').length, out = pages.filter(c => c.status === 'failed' && c.error !== 'Stopped')
+  if (!out.length) return undefined
+  const of = (...why: (string | undefined)[]) => out.filter(c => why.includes(c.why))
+  const signin = of('signin'), errors = of('error', 'link'), blank = of('blank'), opens = of('opens'), address = of('address'), other = of(undefined)
+  const slow = other.filter(c => c.error === 'Still loading after 30s'), rest = other.filter(c => !slow.includes(c))
+  const first = ['I captured ' + done + ' of your ' + plural(pages.length, 'page') + '.']
+  if (signin.length) first.push(signin.length + (signin.length < out.length ? ' of the others' : '') + (signin.length === 1 ? ' needs' : ' need') + ' a sign-in.')
+  const then: string[] = [], them = (n: number) => ', so I left ' + (n === 1 ? 'it' : 'them') + ' out.'
+  if (errors.length) then.push((errors.length === 1 ? errors[0].name + ' shows an error' : errors.length + ' show an error') + them(errors.length))
+  if (blank.length) then.push((blank.length === 1 ? blank[0].name + ' is blank' : blank.length + ' are blank') + them(blank.length))
+  if (slow.length) then.push((slow.length === 1 ? slow[0].name + ' was' : slow.length + ' were') + ' still loading after 30 seconds' + them(slow.length))
+  if (rest.length) then.push(rest.length === 1 ? rest[0].name + ' couldn’t be captured: ' + rest[0].error + '.' : rest.length + ' couldn’t be captured.')
+  if (opens.length) then.push(opens.length === 1 ? opens[0].name + ' opens another page instead' + them(1) : opens.length + ' open another page instead' + them(opens.length))
+  if (address.length) then.push(address.length === 1 ? addressName(address[0].path) + ' needs a real address. Use Add screen to add one.' : address.length + ' need a real address, like ' + addressName(address[0].path) + '. Use Add screen to add one.')
+  const broken = [...errors, ...blank]
+  if (broken.length) then.push(agent + ' may be able to fix this in your code. Copy the request, paste it there, then check again.')
+  return { total: pages.length, done, signin: signin.length, first: first.join(' '), ...(then.length ? { then: then.join(' ') } : {}), ...(broken.length ? { request: requestFor(broken) } : {}), retry: (broken.length ? broken : [...slow, ...rest]).map(c => c.id) }
+}
+
+/** The request for the person's own agent. It names each page, what the app said and its file, and never asks for a check to be
+ *  switched off: a page that needs a sign-in is not in it */
+function requestFor(pages: LeftOutCapture[]) {
+  const shown = pages.slice(0, 8), one = pages.length === 1
+  const lines = shown.map(c => '- ' + addressName(c.path) + (c.from ? ' (' + c.from + ')' : '') + ': ' + (c.why === 'blank' ? 'it opens, but nothing shows' : c.detail ?? c.error))
+  return (one ? 'A page in this app doesn’t open properly on the dev server:' : 'These pages in this app don’t open properly on the dev server:') + '\n' + lines.join('\n') + (pages.length > shown.length ? '\n- and ' + (pages.length - shown.length) + ' more' : '')
+    + '\n\nFind the cause and fix it in the code. Keep what ' + (one ? 'the page shows and does' : 'each page shows and does') + '. Don’t hide the error, and don’t turn off or weaken the sign-in or any other check.'
+    + '\nIf the cause is a setting this computer doesn’t have, like a key or a database address, don’t make one up. Tell me its name and where to add it.'
+    + '\nWhen you’re done, open ' + (one ? 'the page' : 'each page') + ' again, check that it loads, and tell me what was wrong.'
+}

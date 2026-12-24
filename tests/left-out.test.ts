@@ -1,0 +1,64 @@
+// The pages a capture left out: counted once, each reason in one sentence, and a request that is safe to hand to an agent (24 Dec)
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { pageName } from '../server/adopt.ts'
+import { pagePath } from '../server/capture.ts'
+import { unreadOf } from '../server/standard.ts'
+import { addressName, leftOut, type LeftOutCapture } from '../shared/left-out.ts'
+
+let n = 0
+const page = (name: string, status: 'done' | 'failed', more: Partial<LeftOutCapture> = {}): LeftOutCapture => ({ id: 'p' + n++, name, path: '/' + name.toLowerCase(), status, ...more })
+
+test('nothing left out says nothing, and a page is counted once whatever its modes', () => {
+  const home = page('Home', 'done')
+  assert.equal(leftOut([home, { ...home, id: 'dark' }], 'Claude Code'), undefined)
+  // Captured in Light, not in Dark: the page is captured
+  assert.equal(leftOut([home, { ...home, id: 'dark', status: 'failed', error: 'x' }], 'Claude Code'), undefined)
+})
+
+test('the approved words: sign-ins first, then the page with an error and its request', () => {
+  const signin = ['Dashboard', 'Security', 'Activity', 'Team'].map(name => page(name, 'failed', { why: 'signin', error: 'Needs a sign-in' }))
+  const left = leftOut([page('Home', 'done'), page('Sign in', 'done'), page('Sign up', 'done'), ...signin,
+    page('Pricing', 'failed', { why: 'error', error: 'This page shows an error', detail: 'Error: Invalid API Key', from: 'app/pricing/page.tsx' })], 'Claude Code')!
+  assert.equal(left.first, 'I captured 3 of your 8 pages. 4 of the others need a sign-in.')
+  assert.equal(left.then, 'Pricing shows an error, so I left it out. Claude Code may be able to fix this in your code. Copy the request, paste it there, then check again.')
+  assert.match(left.request!, /\/pricing \(app\/pricing\/page\.tsx\): Error: Invalid API Key/)
+  assert.match(left.request!, /don’t turn off or weaken the sign-in/)
+  // A page that waits for a sign-in is never in a request
+  assert.doesNotMatch(left.request!, /dashboard|security|team/)
+  assert.equal(left.retry.length, 1)
+})
+
+test('a page that needs a real address or a sign-in has no request and nothing to try again', () => {
+  const left = leftOut([page('Home', 'done'), page('Blog', 'failed', { path: '/blog/:slug', why: 'address', error: 'Needs a real address' })], 'Codex')!
+  assert.equal(left.then, '/blog/[slug] needs a real address. Use Add screen to add one.')
+  assert.equal(left.request, undefined)
+  assert.deepEqual(left.retry, [])
+  assert.equal(addressName('/docs/*'), '/docs/[...]')
+})
+
+test('a slow page can be tried again, without a request', () => {
+  const left = leftOut([page('Home', 'done'), page('Library', 'failed', { error: 'Still loading after 30s' })], 'Codex')!
+  assert.equal(left.then, 'Library was still loading after 30 seconds, so I left it out.')
+  assert.equal(left.request, undefined)
+  assert.equal(left.retry.length, 1)
+})
+
+test('a path never names another site', () => {
+  for (const address of ['http://localhost:3000//other.site/x', 'http://localhost:3000/\\\\other.site/x']) assert.equal(new URL(pagePath(new URL(address)), 'http://localhost:3000').origin, 'http://localhost:3000')
+})
+
+test('component files Declar cannot read yet are counted, pages and layouts are not', () => {
+  assert.deepEqual(unreadOf([{ path: 'src/components/ui/button.tsx' }]), {})
+  assert.deepEqual(unreadOf(['src/components/Hero.astro', 'src/components/Nav.astro', 'src/pages/index.astro', 'src/layouts/Base.astro', 'src/components/Menu.tsx'].map(path => ({ path }))), { unread: { files: 2, kinds: ['Astro'], all: 3 } })
+})
+
+test('a page is named by what it is, not by the words of a link that happens to lead there', () => {
+  assert.equal(pageName('Login', '/app', { title: 'Studio — Acme', heading: 'Good morning, Anaya.' }, ['Home', 'Login']), 'Studio')
+  assert.equal(pageName('Only in this browser', '/settings/data', { title: 'App', heading: 'Data and backups' }, []), 'Data and backups')
+  assert.equal(pageName('Book Demo', '/signup', { title: 'Start your studio — Acme', heading: 'Your studio, fully operational.' }, []), 'Signup')
+  // A menu's own words stay when the page or its address says them too
+  assert.equal(pageName('AI Analytics', '/app/analytics', { title: 'Studio — Acme', heading: 'Analytics & Insights' }, []), 'AI Analytics')
+  assert.equal(pageName('Dashboard', '/app', { title: 'Dashboard', heading: 'Good morning, Anaya.' }, []), 'Dashboard')
+  assert.equal(pageName('A/B Testing', '/#/ab-testing', { title: 'x', heading: undefined }, []), 'A/B Testing')
+})

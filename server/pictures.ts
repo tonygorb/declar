@@ -8,9 +8,9 @@ import { writeFileSync } from 'node:fs'
 import type { Probe } from './capture.ts'
 
 /** w and h: its size on the page, in CSS pixels (the file is twice that); bg: the surface it sat on */
-export type Pic = { file: string; w: number; h: number; bg: string; /** Where it is on the page's own capture, when it is on it */ crop?: { x: number; y: number; w: number; h: number } }
+export type Pic = { file: string; w: number; h: number; bg: string; /** How well it shows the component: of all its pages' pictures, the highest is shown */ score?: number; /** Where it is on the page's own capture, when it is on it */ crop?: { x: number; y: number; w: number; h: number } }
 export type ChoicePics = { prop: string; word: string; pic: Pic; /** Drawn by the app's own component with this choice, on a page: no page picks it */ asked?: true }[]
-export type Candidate = { at: number; w: number; h: number; crop?: Pic['crop']; /** Something shows in it, and how much it shows of the component: words over an icon alone, its own look over one a page restyled, a box over none */ text: boolean; words: boolean; plain: boolean; boxed: boolean; choices: Record<string, string> }
+export type Candidate = { at: number; w: number; h: number; crop?: Pic['crop']; /** Something shows in it, and how much it shows of the component: words over an icon alone, its own look over one a page restyled, a box over none */ text: boolean; words: boolean; /** Not a disabled one, which a person hardly sees as its usual look */ usable: boolean; plain: boolean; boxed: boolean; choices: Record<string, string> }
 
 /** Which elements on the page each component drew: what React itself recorded, for a component written for React, and only for the
  *  others a guess by what its code puts there. A guess named a sidebar link Checkbox on a page where React had drawn none (24 Dec).
@@ -103,6 +103,7 @@ export function find(probe: Probe): Candidate[][] {
       const crop = x < innerWidth - 4 && y < innerHeight - 4 && x + w > 4 && y + h > 4 ? { x: left, y: top, w: Math.max(1, Math.min(innerWidth, Math.ceil(x + w)) - left), h: Math.max(1, Math.min(innerHeight, Math.ceil(y + h)) - top) } : undefined
       return { at: kept.length - 1, w: Math.round(w), h: Math.round(h), ...(crop ? { crop } : {}), text: group.els.some(el => !!(el as HTMLElement).innerText?.trim() || !!el.querySelector('img, svg, canvas, video') || /^(IMG|SVG|CANVAS|INPUT|TEXTAREA|SELECT)$/i.test(el.tagName)),
         words: group.els.some(el => /\p{L}{2}/u.test((el as HTMLElement).innerText ?? '') || !!(el as HTMLInputElement).placeholder),
+        usable: !group.els.some(el => !group.els.some(o => o !== el && o.contains(el)) && el.matches(':disabled, [aria-disabled="true"], [data-disabled]:not([data-disabled="false"])')),
         plain: !group.props?.className && !group.props?.style,
         boxed: group.els.some(el => { const s = getComputedStyle(el); return (s.backgroundColor !== 'transparent' && !/, 0\)$/.test(s.backgroundColor)) || parseFloat(s.borderTopWidth) > 0 }), choices }
     })
@@ -127,6 +128,17 @@ function stage(at: number): { x: number; y: number; w: number; h: number } | und
     if (style.boxShadow !== 'none') set(node as HTMLElement, 'box-shadow', 'none')
     if (node !== document.body && node !== document.documentElement && /auto|scroll|hidden|clip/.test(style.overflowX + style.overflowY)) set(node as HTMLElement, 'overflow', 'visible')
   }
+  // One that fills a wide page would be too small to read on a card. It is laid out again in 480px, as on a narrower page, when that
+  // makes it larger there and nothing in it spills (24 Dec, Decided overnight). Undone with the rest
+  const card = (r: DOMRect) => Math.min(1, 330 / r.width, 132 / r.height), only = els.length === 1 ? els[0] : undefined
+  const was = only?.getBoundingClientRect()
+  if (only && was && was.width > 640 && !/^(TABLE|TR|THEAD|TBODY|IMG|VIDEO|CANVAS|svg)$/i.test(only.tagName)) {
+    const from = undo.length
+    for (const [name, value] of [['width', '480px'], ['min-width', '0'], ['max-width', '480px'], ['flex', 'none'], ['justify-self', 'center']]) set(only, name, value)
+    const now = only.getBoundingClientRect()
+    const spills = only.scrollWidth > only.clientWidth + 1 || [...only.querySelectorAll('*')].some(el => { const r = el.getBoundingClientRect(); return r.width > 1 && r.right > now.right + 2 })
+    if (spills || Math.abs(now.width - 480) > 2 || card(now) < card(was) * 1.2) for (const back of undo.splice(from).reverse()) back()
+  }
   const rects = els.map(el => el.getBoundingClientRect())
   const left = Math.min(...rects.map(r => r.left)), top = Math.min(...rects.map(r => r.top)), right = Math.max(...rects.map(r => r.right)), bottom = Math.max(...rects.map(r => r.bottom))
   return { x: left + scrollX, y: top + scrollY, w: right - left, h: bottom - top }
@@ -136,7 +148,7 @@ function clear() { const w = window as unknown as { __declarUndo?: (() => void)[
 // A layout taller than this isn't shown whole on a card anyway
 const most = { w: 1440, h: 2400 }
 const fits = (c: Candidate) => c.w <= most.w && c.h <= most.h
-const better = (c: Candidate) => (c.text ? 32 : 0) + (c.w >= 24 && c.h >= 16 ? 16 : 0) + (c.words ? 8 : 0) + (c.plain ? 4 : 0) + (c.boxed ? 2 : 0) + (c.h <= 900 ? 1 : 0)
+const better = (c: Candidate) => (c.text ? 64 : 0) + (c.w >= 24 && c.h >= 16 ? 32 : 0) + (c.words ? 16 : 0) + (c.usable ? 8 : 0) + (c.plain ? 4 : 0) + (c.boxed ? 2 : 0) + (c.h <= 900 ? 1 : 0)
 
 /** The pictures one mode of the app has so far, over all its pages: the best one of each stays */
 export class Album {
@@ -187,7 +199,7 @@ export async function picturesOf(page: any, probe: Probe, found: Candidate[][], 
         for (const x of from.slice(0, 3)) {
           if (score(x) <= (album.score.get(key) ?? -1)) return undefined
           const pic = await take(x)
-          if (pic) { album.score.set(key, score(x)); return pic }
+          if (pic) { album.score.set(key, score(x)); return { ...pic, score: score(x) } }
         }
       }
       const pic = await best(c.name, ranked)

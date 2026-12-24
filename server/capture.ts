@@ -219,7 +219,7 @@ export async function browser(repo: Repo, args: string[] = []): Promise<Browser>
 // ---------- One capture
 export type Box = { x: number; y: number }
 export type Crop = { x: number; y: number; w: number; h: number }
-export type Marks = {
+export type Marks = { /** The page's own heading, when it has one short one */ heading?: string;
   title: string
   /** boxes: the elements that read the token (the winning declaration only), up to 50 in reading order, each named by its
    *  component or its tag and the property that reads it, so a token's Used on row opens the spotlight viewer (design 14 Dec 11:19) */
@@ -245,7 +245,8 @@ export const viewport = { width: 1440, height: 900 }
 /** A page's path as capture keys it: a hash route is part of it ("/#/settings"), but "#/" alone is the page itself, so "/"
  *  and "/#/" are one page (design questions, 14 Dec 09:00, D104) */
 export function pagePath(target: URL) {
-  return target.pathname + (target.hash.startsWith('#/') && target.hash !== '#/' ? target.hash : '')
+  // "//other.site/x" read again beside the app's address would be another site: the path never names one
+  return target.pathname.replace(/^[/\\]+/, '/') + (target.hash.startsWith('#/') && target.hash !== '#/' ? target.hash : '')
 }
 
 /** The app's own custom properties that read a token's variable (`--blue: var(--action-primary)`) use that token too: they join
@@ -470,7 +471,8 @@ function mark(probe: Probe): Marks {
     boxes: [...set].filter(([el]) => seen(el)).map(([el, prop]) => ({ crop: box(el), el: named(el), prop })).sort((a, b) => a.crop.y - b.crop.y || a.crop.x - b.crop.x).slice(0, 50) }))
     .filter(t => t.count).sort((a, b) => b.count - a.count)
   const findings = probe.findings.map(f => { const el = f.selectors.flatMap(all)[0]; return el ? { id: f.id, label: f.label, why: f.why, at: at(el) } : undefined }).filter((f): f is NonNullable<typeof f> => !!f)
-  return { title: document.title, tokens, components, findings }
+  const heads = all('h1').map(el => (el as HTMLElement).innerText.trim().replace(/\s+/g, ' ')).filter(text => text && text.length <= 40)
+  return { title: document.title, ...(heads.length === 1 ? { heading: heads[0] } : {}), tokens, components, findings }
 }
 
 export function captureDir(dataPath: string, repo: Repo) {

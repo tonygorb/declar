@@ -30,7 +30,8 @@ export type FoundComponent = { name: string; file: string; parts: number; varian
   /** Each cva variant with the places that pick it; a variant only an expression picks says so */ variantList?: { name: string; places: number; byCondition?: boolean; isDefault?: boolean }[]
   /** Each cva size, its height class and the places that pick it */ sizeList?: { name: string; cls: string; places: number; isDefault?: boolean }[]
   /** The tokens its classes read, and the values its classes write that no token holds */ tokens?: string[]; codeOnly?: string[] }
-export type StandardRead = Standard & { components: FoundComponent[]; componentsFrom?: string }
+export type StandardRead = Standard & { components: FoundComponent[]; componentsFrom?: string
+  /** Component files in a language Declar can't read yet: how many, in which, and every component file there is */ unread?: { files: number; kinds: string[]; all: number } }
 
 /** The installed Tailwind's own theme. An app that was only cloned has none: then the colors Declar carries, for the releases they were
  *  checked in, by the versions the app's lockfiles name (shared/tailwind4-palette.ts); nothing for any other, or on Tailwind 3 */
@@ -183,6 +184,15 @@ function tokensOf(text: string, declared: Set<string>, codeOnly: Set<string>) {
   return { tokens, codeOnly: loose }
 }
 
+/** Astro, Vue and Svelte components: counted, so an app full of them isn't said to have none. Pages and layouts are screens */
+export function unreadOf(files: { path: string }[]): Pick<StandardRead, 'unread'> {
+  const kinds = { astro: 'Astro', vue: 'Vue', svelte: 'Svelte' } as Record<string, string>
+  const other = files.filter(f => /\.(astro|vue|svelte)$/.test(f.path) && !/(^|\/)(pages|routes|layouts?|views)\//.test(f.path) && !/(^|\/)(App|app|error)\.vue$/.test(f.path))
+  if (!other.length) return {}
+  const react = files.filter(f => /(^|\/)components\/.*\.[jt]sx$/.test(f.path) && !/\.stories\./.test(f.path))
+  return { unread: { files: other.length, kinds: [...new Set(other.map(f => kinds[f.path.split('.').pop()!]))], all: other.length + react.length } }
+}
+
 export function standardOf(repo: Repo): StandardRead {
   const files = sources(repo)
   const css = files.filter(f => f.path.endsWith('.css')).map(f => f.text).join('\n')
@@ -191,7 +201,7 @@ export function standardOf(repo: Repo): StandardRead {
   const declared = declaredOf(css)
   const loose = new Set(read.parts.flatMap(p => p.groups.flatMap(g => g.values.map(v => v.key))))
   const components = componentsOf(repo, files).map(c => ({ ...c, ...tokensOf(readFileSync(join(repo.path, c.file), 'utf8'), declared, loose) }))
-  return { ...read, components, ...(folder ? { componentsFrom: folder } : {}) }
+  return { ...read, components, ...unreadOf(files), ...(folder ? { componentsFrom: folder } : {}) }
 }
 
 /** How the classes read that each color could be named in */
