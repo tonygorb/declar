@@ -33,7 +33,7 @@ import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { githubSetup, installThenSignIn, reopenSignIn, signInGh } from './gh.ts'
 import { allRuns, limitsOf } from './usage.ts'
-import { closeLive, liveOrigin, liveState, openLive, startLive, stopLive, failedLive, liveDetail } from './live-run.ts'
+import { closeLive, liveOrigin, liveState, openLive, startLive, stopLive, failedLive, againLive, liveDetail, asksLive } from './live-run.ts'
 import { crop, readPng } from './compare.ts'
 import { revealDownload, saveDownload } from './downloads.ts'
 import { approveAll, approveScreen, approveWaiting, baselineFile, clearRejected, headCommit, readReview, rejectScreen, reviewFile, reviewOf } from './review.ts'
@@ -107,6 +107,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream', 'Cache-Control': cache })
         return createReadStream(path).pipe(res)
       }
+      // Only Declar's own page reads from it. Any other page the browser has open, a component's closed frame too, can ask for an
+      // address without an Origin, and some of what is read here is written down as it's read
+      const from = req.headers['sec-fetch-site']
+      if (from && from !== 'same-origin' && from !== 'none') return json(res, { error: 'Open Declar from its local workspace.' }, 403)
       // Tests only (the safe env): a stand-in site's favicon, so no test page asks a real site for one (Playwright can't route them)
       const testFavicon = /^\/api\/test-favicon\/([\w.-]+)\/favicon\.ico$/.exec(url.pathname)
       if (req.method === 'GET' && testFavicon && testSites()) {
@@ -228,7 +232,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           // 14 Dec 08:50, option A): the captures already there are approved, and review.json is written then
           if (run?.status === 'done' && workspace(repo).proposals.some(item => item.id === run.proposal && item.status === 'applied') && !existsSync(join(repo.path, reviewFile)))
             try { approveAll(repo, run.captures, getSettings().profile.name || undefined) } catch { /* a capture that can't be read stays without a state */ }
-          return json(res, { run, detail: importDetail(repo), review: run ? reviewOf(repo, run.captures, pendingIds(repo)) : undefined })
+          return json(res, { run, ...(run?.status === 'asking' && run.ask === 'run' ? { writer: asksLive(repo) } : {}), detail: importDetail(repo), review: run ? reviewOf(repo, run.captures, pendingIds(repo)) : undefined })
         }
         if (action === 'check') return json(res, lastCheck(repo))
         if (action === 'usage') {
@@ -339,7 +343,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'import-signin') return json(res, z.object({ done: z.boolean().optional() }).parse(payload ?? {}).done ? await signedIn(repo) : openSignIn(repo))
         if (action === 'live-start') return json(res, (({ yes, open }) => startLive(repo, yes, open))(z.object({ yes: z.literal(true).optional(), open: z.literal(true).optional() }).parse(payload ?? {})))
         if (action === 'live-stop') { stopLive(repo); return json(res, liveState(repo)) }
-        if (action === 'live-failed') { const { component, why } = z.object({ component: z.string().min(1).max(200), why: z.string().max(400) }).parse(payload); return json(res, failedLive(repo, component, why)) }
+        if (action === 'live-failed') { const { component, why, v } = z.object({ component: z.string().min(1).max(200), why: z.string().max(400), v: z.string().max(20).optional() }).parse(payload); return json(res, failedLive(repo, component, why, v)) }
+        if (action === 'live-again') return json(res, againLive(repo, z.object({ components: z.array(z.string().min(1).max(200)).min(1).max(1000) }).parse(payload).components))
         if (action === 'import-again') { const input = z.object({ thread: z.uuid().optional(), behind: z.boolean().optional() }).parse(payload ?? {}); return json(res, captureAgain(repo, input.thread, input.behind)) }
         if (action === 'screen-apply') {
           // Approve and apply on a redo (sc-review-redo): the draft is applied, its preview capture becomes the baseline, and the

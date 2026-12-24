@@ -4,15 +4,16 @@
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, renameSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, renameSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, extname, join, posix, sep, dirname } from 'node:path'
 import { parse } from '@babel/parser'
 import type { Repo } from '../shared/workspace.ts'
 import { repoFiles } from './adopt.ts'
 import { box, canBox, fontDoor } from './box.ts'
 import { devScript, freePort, reason } from './capture.ts'
-import { folderIn, packagesOf, type Example } from './examples.ts'
+import { folderIn, packagesOf, type Example, versionsOf } from './examples.ts'
 import { resolveIn } from './loaded.ts'
 import { endsWithDeclar, stopTree, ownFolder, withKeeper } from './platform.ts'
 import { bareEnv, clearLeft, copyApp, mayCopy, placeIn, copyPackages, copySources, packageFolders } from './screen-proof.ts'
@@ -150,6 +151,7 @@ const opener = "[aria-haspopup]:not([aria-haspopup=false])", popped = "[role=men
 const ground = at => getComputedStyle(at.closest("[data-declar-tile]") || document.body).backgroundColor;
 const seen = (el, under) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el), clear = c => c === under || /^transparent$|, 0\\)$|\\/ 0\\)$/.test(c); if (r.width < .5 || r.height < .5 || (r.width <= 1 || r.height <= 1) && !(r.width > 8 || r.height > 8)) return false; if (s.visibility === "hidden" || (el.checkVisibility && !el.checkVisibility({ opacityProperty: true }))) return false;
   return /^(img|svg|canvas|video|picture|input|textarea|select|progress|meter)$/i.test(el.tagName) || [...el.childNodes].some(n => n.nodeType === 3 && n.data.trim()) || !clear(s.backgroundColor) || s.backgroundImage !== "none" || s.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some(side => parseFloat(s["border" + side + "Width"]) > 0 && s["border" + side + "Style"] !== "none" && !clear(s["border" + side + "Color"])) };
+const spills = el => el.clientHeight > 0 && [...el.childNodes].some(n => n.nodeType === 3 && n.data.trim()) && el.scrollHeight - el.clientHeight > parseFloat(getComputedStyle(el).fontSize) * .8 && getComputedStyle(el).overflow === "visible";
 const blank = at => { const under = ground(at); return !document.querySelector(popped) && ![...at.querySelectorAll("*")].some(el => seen(el, under)) };
 /** Some fade in: what has an end is taken to it */
 const settled = at => { for (const a of at.getAnimations({ subtree: true })) try { if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish() } catch { /* it has no end */ } };
@@ -186,9 +188,9 @@ function One({ ask, tile, say, done }) {
   const at = React.useRef(null), w = tile && tile.w, tall = tile && tile.h;
   React.useEffect(() => {
     let on = true;
-    if (closed && Object.hasOwn(made, ask.name)) made[ask.name]().then(m => { if (on) load(() => m.default) }, error => say({ failed: why(error) })); else say({ failed: "There is no example for it." });
+    if (closed && Object.hasOwn(made, ask.name)) { if (ask.v && ask.v !== options.versions[ask.name.replace(/~\\d+$/, "")]) say({ missing: true }); else made[ask.name]().then(m => { if (on) load(() => m.default) }, error => say({ failed: why(error) })) } else say({ missing: true });
     return () => { on = false };
-  }, [ask.name]);
+  }, [ask.name, ask.v]);
   React.useEffect(() => {
     if (!Example) return;
     const size = () => {
@@ -196,6 +198,8 @@ function One({ ask, tile, say, done }) {
       const width = el.offsetWidth, height = el.offsetHeight, box = el.getBoundingClientRect();
       // Something that only stretches (a line, a progress bar) gets a width to stretch over
       if (width < 8) setFit(had => had.wide ? had : { ...had, wide: true });
+      // Words that run out of the box they're in were squeezed by the narrow tile: they get the room of a page's column
+      if (tile && [...el.querySelectorAll("*")].some(spills)) setFit(had => had.roomy ? had : { ...had, roomy: true });
       // A tile shows what is drawn, all of it and in its middle; one too tall for that shows its start
       if (tile) {
         const outer = el.parentElement.getBoundingClientRect(), now = outer.width / el.parentElement.offsetWidth || 1, r = spot(null, el, true), wide = r.w / now, high = r.h / now;
@@ -229,10 +233,15 @@ function One({ ask, tile, say, done }) {
     return () => { on = false; later.forEach(clearTimeout); watch.disconnect(); near.disconnect() };
   }, [Example, w, tall]);
   React.useEffect(() => {
-    const el = ask.force && Example && (ask.part ? document.querySelector('[data-declar-part="' + String(ask.part).replace(/\\W/g, "") + '"]') : main(at.current)); if (!el) return;
-    hold(); el.classList.add("declar-" + ask.force);
-    if (ask.part) el.setAttribute("data-highlighted", "");
-    return () => el.classList.remove("declar-" + ask.force);
+    if (!ask.force || !Example) return;
+    let el; const put = () => {
+      el = ask.part ? document.querySelector('[data-declar-part="' + String(ask.part).replace(/\\W/g, "") + '"]') : main(at.current); if (!el) return;
+      hold(); el.classList.add("declar-" + ask.force);
+      if (ask.part) el.setAttribute("data-highlighted", "")
+    };
+    // What a menu holds is there a moment after the menu opens
+    put(); const later = ask.part ? [50, 250, 700, 1500].map(ms => setTimeout(put, ms)) : [];
+    return () => { later.forEach(clearTimeout); el?.classList.remove("declar-" + ask.force) };
   });
   // One part on its own: what lies beside it steps aside
   React.useEffect(() => {
@@ -240,7 +249,7 @@ function One({ ask, tile, say, done }) {
     const alone = () => { for (let el = document.querySelector('[data-declar-part="' + String(ask.part).replace(/\\W/g, "") + '"]'), top = el && el.closest(popped); el && top && el !== top; el = el.parentElement) for (const beside of el.parentElement.children) if (beside !== el) beside.style.display = "none" };
     const soon = [0, 100, 250].map(ms => setTimeout(alone, ms)); return () => soon.forEach(clearTimeout);
   }, [Example]);
-  const room = tile ? Math.max(w - 32, 352) + "px" : "calc(100vw - 48px)";
+  const room = tile ? Math.max(w - 32, fit.roomy ? 640 : 352) + "px" : "calc(100vw - 48px)";
   return h("div", { style: { width: room, display: "grid", justifyItems: "center", flex: "none", transform: tile ? "scale(" + fit.scale + ") translate(" + fit.x + "px," + fit.y + "px)" : undefined } },
     h("div", { ref: at, "data-declar-live": "", style: { width: ask.full ? "100%" : fit.wide ? "min(320px, 100%)" : "fit-content", ...(ask.full ? { display: "grid", justifyItems: "center" } : {}), maxWidth: "100%", boxSizing: "border-box" } }, Example && h(Edge, { say }, h(Example, taken(ask)))));
 }
@@ -263,7 +272,7 @@ function Board({ tiles, color }) {
     next(step + 1);
   };
   return tiles.filter(t => !own.includes(t.id) && order.current.indexOf(t.id) <= step).map(t => h("div", { key: t.id, "data-declar-tile": "", style: { position: "absolute", left: t.x, top: t.y, width: t.w, height: t.h, borderRadius: t.r, overflow: "hidden", contain: "strict", contentVisibility: "auto", background: color, display: "flex", alignItems: "center", justifyContent: "center" } },
-    h(One, { ask: t, tile: t, say: said => { tell({ ...said, id: t.id }); if (said.failed) finish(t.id) }, done: () => finish(t.id) })));
+    h(One, { ask: t, tile: t, say: said => { tell({ ...said, id: t.id }); if (said.failed || said.missing) finish(t.id) }, done: () => finish(t.id) })));
 }
 export default function Stage() {
   const [now, set] = React.useState(asked), [color, paint] = React.useState(undefined), at = React.useRef(null);
@@ -324,7 +333,7 @@ export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<st
   const imports = Object.keys(examples).map((id, i) => JSON.stringify(id) + ': () => import("./' + slug(id, i) + '")').join(', ')
   Object.entries(examples).forEach(([id, e], i) => files.set(folder + '/' + slug(id, i) + end, e.code))
   const sheets = repoFiles(repo, ['*.css', '*.scss', '*.less'], 1_000_000).map(f => textAt(repo, f) ?? ''), wrap = wrapperOf(sheets), names = namesFor(sheets, system)
-  const put = (options: object) => files.set(folder + '/stage' + end, (typed ? '// @ts-nocheck\n' : '') + stage(imports, { ...options, ...(wrap ? { wrap } : {}), ...(names ? { names } : {}) }))
+  const put = (options: object) => files.set(folder + '/stage' + end, (typed ? '// @ts-nocheck\n' : '') + stage(imports, { versions: versionsOf(examples), ...options, ...(wrap ? { wrap } : {}), ...(names ? { names } : {}) }))
   const from = (file: string, to: string) => { const path = posix.relative(posix.dirname(file), to); return path.startsWith('.') ? path : './' + path }
   const own = (file: string) => posix.join(root || '.', file), there = (names: string[]) => names.map(own).find(f => existsSync(join(repo.path, f)))
   const config = there(['ts', 'mts', 'js', 'mjs', 'cjs'].map(e => (kind.name === 'next' ? 'next' : 'vite') + '.config.' + e)), settings = config ? textAt(repo, config)! : ''
@@ -377,15 +386,30 @@ export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<st
 
 // ---------- The door
 /** Runs first in the frame. A closed frame has no storage, cookies or connections: a component that asks for them gets empty ones, so
- *  it still draws. WebRTC would get past the page's rules, so it isn't there. A link goes nowhere */
+ *  it still draws. WebRTC would get past the page's rules, so it isn't there. A link goes nowhere. A picture from another address can't come, and a
+ *  plain gray one of its size stands in its place, once the component's own answer to that has had its turn. A page can also be asked for ahead of
+ *  time (rel="prerender"), which no rule of the page covers, so that word is taken out wherever it is set. This stops a component that
+ *  does it the usual ways, not code written to get around it */
 const guard = `(()=>{const make=()=>{const m=new Map();return{getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem:(k,v)=>{m.set(String(k),String(v))},removeItem:k=>{m.delete(String(k))},clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}};
 for(const n of['localStorage','sessionStorage'])Object.defineProperty(window,n,{value:make()});
 Object.defineProperty(document,'cookie',{get:()=>'',set(){}});
 for(const n of['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','WebTransport'])Object.defineProperty(window,n,{value:undefined});
 window.WebSocket=class extends EventTarget{static CONNECTING=0;static OPEN=1;static CLOSING=2;static CLOSED=3;readyState=0;bufferedAmount=0;binaryType='blob';constructor(url){super();this.url=String(url);setTimeout(()=>{this.readyState=1;const e=new Event('open');this.onopen?.(e);this.dispatchEvent(e)},0)}send(){}close(){this.readyState=3}};
+const early=/\\bprerender\\b/gi,ahead=v=>early.test(String(v))?(early.lastIndex=0,String(v).replace(early,'')):v,E=Element.prototype,own=(o,n)=>{for(;o;o=Object.getPrototypeOf(o)){const d=Object.getOwnPropertyDescriptor(o,n);if(d)return[o,d]}return[]};
+const swap=(o,n,f)=>{const was=o&&o[n];if(typeof was==='function')Object.defineProperty(o,n,{configurable:true,writable:true,value:f(was)})},give=(o,n,f)=>{const[at,d]=own(o,n);if(d&&d.set)Object.defineProperty(at,n,{...d,set(v){d.set.call(this,f(v,this))}})};
+const html=t=>{if(!/<link/i.test(t))return t;const box=new DOMParser().parseFromString('<template>'+t+'</template>','text/html').querySelector('template'),bad=[];const go=at=>{for(const l of at.querySelectorAll('link[rel],template')){if(l.localName==='template')go(l.content);else if(ahead(l.rel)!==l.rel)bad.push(l)}};if(box)go(box.content);if(!bad.length)return t;for(const l of bad)l.remove();return box.innerHTML},
+rel=(name,v)=>/(^|:)rel$/i.test(name)?ahead(v):v;
+swap(E,'setAttribute',was=>function(n,v){return was.call(this,n,rel(n,v))});swap(E,'setAttributeNS',was=>function(s,n,v){return was.call(this,s,n,rel(n,v))});
+for(const n of['value','nodeValue','textContent']){const[at,d]=own(Attr.prototype,n);if(d&&d.set)Object.defineProperty(Attr.prototype,n,{...d,set(v){d.set.call(this,rel(this.name,v))}})}
+for(const n of['setAttributeNode','setAttributeNodeNS'])swap(E,n,was=>function(a){if(a&&a.name)a.value=a.value;return was.call(this,a)});for(const n of['setNamedItem','setNamedItemNS'])swap(NamedNodeMap.prototype,n,was=>function(a){if(a&&a.name)a.value=a.value;return was.call(this,a)});
+give(HTMLLinkElement.prototype,'rel',ahead);
+{const[at,d]=own(HTMLLinkElement.prototype,'relList'),lists=new WeakSet();if(d){Object.defineProperty(at,'relList',{...d,get(){const l=d.get.call(this);lists.add(l);return l}});const T=DOMTokenList.prototype,ok=(l,w)=>!lists.has(l)||ahead(w)===w;swap(T,'add',was=>function(...w){return was.apply(this,w.filter(x=>ok(this,x)))});swap(T,'toggle',was=>function(w,...r){return ok(this,w)&&was.call(this,w,...r)});swap(T,'replace',was=>function(a,b){return ok(this,b)&&was.call(this,a,b)});give(T,'value',(v,l)=>lists.has(l)?ahead(v):v)}}
+for(const P of[E,ShadowRoot.prototype]){for(const n of['innerHTML','outerHTML'])if(Object.getOwnPropertyDescriptor(P,n))give(P,n,v=>v==null?v:html(String(v)));swap(P,'setHTMLUnsafe',was=>function(t,...r){return was.call(this,html(String(t)),...r)})}
+swap(E,'insertAdjacentHTML',was=>function(p,t){return was.call(this,p,html(String(t)))});swap(Range.prototype,'createContextualFragment',was=>function(t){return was.call(this,html(String(t)))});for(const n of['write','writeln'])swap(Document.prototype,n,was=>function(...t){return was.call(this,html(t.join('')))});
 const make2=document.createElement;document.createElement=function(name,...rest){const el=make2.call(this,name,...rest);if(String(name).toLowerCase()==='link')el.crossOrigin='anonymous';return el};
 addEventListener('click',e=>{if(e.target?.closest?.('a[href]'))e.preventDefault()},true);
 addEventListener('submit',e=>e.preventDefault());
+addEventListener('error',e=>{const i=e.target;if(i?.tagName==='IMG'&&!i.src.startsWith('data:'))setTimeout(()=>{if(i.complete&&!i.naturalWidth&&!i.src.startsWith('data:')){for(const s of i.parentElement?.localName==='picture'?i.parentElement.querySelectorAll('source'):[])s.removeAttribute('srcset');i.removeAttribute('srcset');i.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="'+(i.getAttribute('width')|0||320)+'" height="'+(i.getAttribute('height')|0||200)+'"><rect width="100%" height="100%" fill="#8883"/></svg>')}})},true);
 addEventListener('error',e=>{if(e.target?.tagName==='SCRIPT'&&e.target.type==='module'&&e.target.src.startsWith(location.origin+'/'))parent.postMessage({declar:{failed:'Its code didn’t load.'}},'*')},true)})()`
 const rules = (own: string, parent: string) => `default-src 'none'; script-src ${own} 'unsafe-inline' 'unsafe-eval'; style-src ${own} 'unsafe-inline'; font-src ${own} data:; img-src ${own} data: blob:; media-src ${own} data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors ${parent}; sandbox allow-scripts`
 const parts = new Set(['script', 'style', 'font', 'image', 'video', 'audio'])
@@ -467,7 +491,7 @@ export function openDoor(parent: () => string): Promise<Door> {
         from.on('end', () => {
           res.writeHead(from.statusCode ?? 502, { ...head, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': rules(own, parent()), 'referrer-policy': 'no-referrer' })
           const start = '<script>' + guard + '</script><style>nextjs-portal,vite-error-overlay{display:none!important}</style>'
-          res.end((/<head[^>]*>/.test(text) ? text.replace(/<head[^>]*>/, m => m + start) : start + text).replace(/<link\b(?=[^>]*rel="stylesheet")(?![^>]*crossorigin)/gi, '<link crossorigin="anonymous"'))
+          res.end((/<head[^>]*>/.test(text) ? text.replace(/<head[^>]*>/, m => m + start) : start + text).replace(/<link\b[^>]*\brel=["']?[^"'>]*\bprerender\b[^>]*>/gi, '').replace(/<link\b(?=[^>]*rel="stylesheet")(?![^>]*crossorigin)/gi, '<link crossorigin="anonymous"'))
         })
       })
       ask.on('error', () => res.headersSent ? res.destroy() : res.writeHead(502).end()); ask.end()
@@ -504,7 +528,7 @@ async function warm(port: number, page: string, signal: AbortSignal, /** The exa
 }
 
 // ---------- The copy
-export type Copy = { url: string; kind: Kind['name']; /** Only a Mac shuts the copy itself in */ shut: boolean; output: () => string; stop: () => void }
+export type Copy = { url: string; kind: Kind['name']; /** Only a Mac shuts the copy itself in */ shut: boolean; /** Which examples the page it serves was built with */ holds: () => Record<string, string>; /** Brings it up to date with the project and its examples */ fresh: () => Promise<void>; output: () => string; stop: () => void }
 /** Runs a copy of the app that opens on its components. It has none of the app's secrets and nothing of the person's account; on a
  *  Mac it is also shut in (server/box.ts). Only what the app's kind is started with runs, never a script of the app's own */
 /** Says when the app's packages last changed: an install touches one of these */
@@ -545,30 +569,37 @@ function refusedFolder(tmp: string, output: string) {
 export async function runCopy(repo: Repo, root: string, examples: () => Record<string, Example>, door: Door, signal: AbortSignal, /** The person was told that this computer can't close the copy off, and said yes */ unlocked = false, /** An example that kept the whole page from being built, left out from then on */ dropped: (id: string, why: string) => void = () => undefined, system: () => string = () => ''): Promise<Copy> {
   if (!canBox() && !unlocked) throw new NotLive('this computer can’t close the copy off')
   const kind = kindOf(repo, root), id = 'parts-' + process.pid + '-' + randomUUID(), dir = join(dataPath, 'runtime', id), home = dir + '-home', walls = dir + '-box'
-  let child: ChildProcess | undefined, fonts: Awaited<ReturnType<typeof fontDoor>> | undefined, output = '', over = false
+  let tmp = '', child: ChildProcess | undefined, fonts: Awaited<ReturnType<typeof fontDoor>> | undefined, output = '', over = false
   const stop = () => {
     if (over) return
     over = true
     if (door.to?.port === port) { door.to = undefined; door.before = undefined }
     if (child) stopTree(child)
     fonts?.close()
-    for (const at of [dir, home, walls]) try { rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch { /* taken away the next time a copy is made */ }
+    for (const at of [dir, home, walls, ...(tmp ? [tmp] : [])]) try { rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch { /* taken away the next time a copy is made */ }
   }
   const port = await freePort()
   try {
     const google = googleFonts(door.origin)
     /** What the copy opens on, with the app's own stylesheets asking the door for Google's fonts */
-    const without = new Map<string, string>(), kept = () => Object.fromEntries(Object.entries(examples()).filter(([id, e]) => without.get(id) !== e.code))
+    const without = new Map<string, { code: string; why: string }>(), kept = () => Object.fromEntries(Object.entries(examples()).filter(([id, e]) => without.get(id)?.code !== e.code))
+    let given: Record<string, Example> = {}, holds: Record<string, string> = {}
+    /** The agent wrote one again that couldn't be built: it isn't tried, and the reason is the same */
+    const sameAgain = () => { for (const [id, e] of Object.entries(examples())) { const had = without.get(id); if (had?.code === e.code) dropped(id, had.why) } }
     const setNow = () => {
-      const set = setFor(repo, root, kind, kept(), system())
+      given = kept()
+      const set = setFor(repo, root, kind, given, system())
       for (const file of repoFiles(repo, ['*.css', '*.scss', '*.less', '*.html'], 1_000_000)) { const text = set.files.get(file) ?? (mayCopy(repo, file) ? textAt(repo, file) : undefined), swapped = text && google.swap(text); if (swapped && swapped !== text) set.files.set(file, swapped) }
       return set
     }
     const set = setNow()
     const runtime = join(dataPath, 'runtime')
     clearLeft(runtime)
-    const tmp = join(home, 'tmp')
-    for (const at of [dataPath, runtime, dir, home, tmp, walls]) ownFolder(at)
+    for (const at of [dataPath, runtime, dir, home, walls]) ownFolder(at)
+    // The app's tools refuse a temporary folder below one that others can change, and a home folder can be such a one on Linux (umask
+    // 002). The system's own is made for this. On a Mac the copy is closed off, and may write only in its own folders
+    tmp = process.platform === 'darwin' ? join(home, 'tmp') : mkdtempSync(join(realpathSync(tmpdir()), 'declar-parts-' + process.pid + '-'))
+    ownFolder(tmp)
     const pack = join(runtime, 'packages-' + repo.id), stampNow = packagesStamp(repo)
     if (takePackages(pack, repo, dir, stampNow)) await copySources(repo, dir); else await copyApp(repo, dir)
     if (signal.aborted) throw new Error('Stopped')
@@ -600,7 +631,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     const leaveOut = () => {
       const all = Object.entries(kept()), named = new Set([...(said + output).matchAll(/declar-live[\\/](e\d+-[\w-]+)/g)].map(m => m[1]))
       const out = all.filter(([id], i) => named.has(slug(id, i)))
-      for (const [id, e] of out) { without.set(id, e.code); dropped(id, reason(output) ?? 'It can’t be built.') }
+      for (const [id, e] of out) { const why = reason(output) ?? 'It can’t be built.'; without.set(id, { code: e.code, why }); dropped(id, why) }
       if (out.length) place(setNow().files)
       return out.length > 0
     }
@@ -614,6 +645,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
       status = await page()
       if (!status) await new Promise(done => setTimeout(done, 200))
     }
+    holds = versionsOf(given)
     const names = () => [...put.keys()].filter(f => /declar-live\/e\d+-/.test(f)).map(f => posix.basename(f))
     if (kind.name === 'vite') await warm(port, set.page, signal, names())
     // The person goes on working: what changed in the project since is brought over before a component is shown
@@ -621,23 +653,25 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     let had = stamps()
     const update = async () => {
       if (over) return
+      sameAgain()
       const now = stamps()
       const changed = [...now].filter(([f, at]) => had.get(f) !== at).map(([f]) => f), gone = [...had.keys()].filter(f => !now.has(f))
       had = now
       const next = setNow(), same = !changed.length && !gone.length && next.files.size === put.size && [...next.files].every(([f, text]) => put.get(f) === text)
-      if (same) return
+      if (same) { holds = versionsOf(given); return }
       for (const f of changed) if (!next.files.has(f) && mayCopy(repo, f)) { const text = textAt(repo, f); if (text !== undefined && /\.(m?[jt]sx?|css|s[ac]ss|less|json|html|svg)$/.test(f)) placeIn(dir, f, text) }
       for (const f of gone) placeIn(dir, f, undefined)
       place(next.files)
       // A new example or an edit can bring in a package the copy hasn't made ready yet
       if (kind.name === 'vite') { await new Promise(done => setTimeout(done, 400)); await warm(port, set.page, signal, names()) }
       else for (let i = 0; i < 20; i++) { if (await page() < 500) break; if (!leaveOut()) await new Promise(done => setTimeout(done, 400)) }
+      holds = versionsOf(given)
     }
     // Many components open at once: they wait for the same update
     let last = Promise.resolve()
-    door.before = () => last = last.then(update, update)
+    const fresh = door.before = () => last = last.then(update, update)
     door.to = { port, page: set.page, serves: servedBy(kind.name, dir, cwd, set.base, set.dist), fonts: google }
     keepPackages(pack, repo)
-    return { url: 'http://127.0.0.1:' + port, kind: kind.name, shut: canBox(), output: () => output, stop }
+    return { url: 'http://127.0.0.1:' + port, kind: kind.name, shut: canBox(), holds: () => holds, fresh: () => fresh().catch(() => undefined), output: () => output, stop }
   } catch (error) { stop(); throw error }
 }

@@ -32,9 +32,9 @@ const scope = (id: string) => '/api/workspace/' + id
 /** Each capture's review state and the commits since the last capture (D103, server/review.ts) */
 export type ReviewInfo = ReturnType<typeof reviewOf>
 export const importApi = {
-  get: (id: string) => request<{ run: ImportRun | null; detail?: ImportDetail; review?: ReviewInfo }>(scope(id) + '/import'),
+  get: (id: string) => request<{ run: ImportRun | null; /** Who writes the components’ examples, when the card can ask for them too */ writer?: string; detail?: ImportDetail; review?: ReviewInfo }>(scope(id) + '/import'),
   start: (id: string) => request<ImportRun>(scope(id) + '/import-start', {}),
-  answer: (id: string, input: { choice: 'run' | 'url' | 'skip' | 'install'; url?: string; remember?: boolean; script?: string }) => request<ImportRun>(scope(id) + '/import-answer', input),
+  answer: (id: string, input: { choice: 'run' | 'url' | 'skip' | 'install'; url?: string; remember?: boolean; script?: string; /** The card said that a copy runs for the components too */ components?: true }) => request<ImportRun>(scope(id) + '/import-answer', input),
   stop: (id: string) => request<ImportRun>(scope(id) + '/import-stop', {}),
   add: (id: string, url: string, name: string) => request<ImportRun>(scope(id) + '/screen-add', { url, ...(name.trim() ? { name } : {}) }),
   retry: (id: string, capture: string) => request<ImportRun>(scope(id) + '/import-retry', { id: capture }),
@@ -53,14 +53,15 @@ export function useImport(workspace: Workspace | undefined, show: (thread: Threa
   const repo = workspace?.repo.id
   const [run, setRun] = useState<ImportRun | null>()
   const [detail, setDetail] = useState<ImportDetail>()
+  const [writer, setWriter] = useState<string>()
   const [review, setReview] = useState<ReviewInfo>()
   const [error, setError] = useState('')
   const shown = useRef('')
   const load = useCallback(async () => {
     if (!repo || repo === 'example') return
-    try { const next = await importApi.get(repo); setRun(next.run); setDetail(next.detail); setReview(next.review) } catch (e) { setError((e as Error).message) }
+    try { const next = await importApi.get(repo); setRun(next.run); setWriter(next.writer); setDetail(next.detail); setReview(next.review) } catch (e) { setError((e as Error).message) }
   }, [repo])
-  useEffect(() => { setRun(undefined); setDetail(undefined); setReview(undefined); void load() }, [load])
+  useEffect(() => { setRun(undefined); setWriter(undefined); setDetail(undefined); setReview(undefined); void load() }, [load])
   // Commits made outside Declar are noticed when the project opens or the page regains focus (D103), not by a file watcher
   useEffect(() => {
     const again = () => { if (document.visibilityState === 'visible') void load() }
@@ -98,7 +99,7 @@ export function useImport(workspace: Workspace | undefined, show: (thread: Threa
   }, [line]) // eslint-disable-line react-hooks/exhaustive-deps
   const act = (promise: Promise<unknown>) => promise.then(() => { setError(''); return load() }, e => setError((e as Error).message))
   return {
-    run, detail, review, error, load,
+    run, writer, detail, review, error, load,
     start: async () => { if (!repo) return; setError(''); try { const next = await importApi.start(repo); setRun(next); shown.current = ''; await open(next.thread); refresh(); await load() } catch (e) { setError((e as Error).message) } },
     answer: (input: Parameters<typeof importApi.answer>[1]) => repo && act(importApi.answer(repo, input)),
     stop: () => repo && act(importApi.stop(repo)),
@@ -191,11 +192,11 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
       {run.status === 'asking' && run.ask === 'run' && !run.scripts && !(run.pending && !run.command) && <div className="qcard">
         <span className="cnt">Before I start the app</span>
         {/* Packages missing: the same card names the install first (build questions, 13 Dec 17:32) */}
-        <span className="q">{run.install ? <>The app’s packages aren’t installed. To capture your screens I’ll run {run.install}, then {run.command}, in {run.folder}.</> : <>To capture your screens I’ll run {run.command} in {run.folder}.</>} It stays on this computer and stops when the capture ends.</span>
+        <span className="q">{run.install ? <>The app’s packages aren’t installed. To capture your screens I’ll run {run.install}, then {run.command}, in {run.folder}.</> : state.writer ? <>To capture your screens and show your components live, I’ll run {run.command} in {run.folder}, then a copy for the components.</> : <>To capture your screens I’ll run {run.command} in {run.folder}.</>} {state.writer && !run.install ? <>Both stay on this computer and stop when they’re not needed. {state.writer} writes an example of each component, using your plan.</> : 'It stays on this computer and stops when the capture ends.'}</span>
         <div className="opts">
-          <button className="opt on" onClick={() => void state.answer({ choice: 'run', remember })}>{run.install ? 'Install and run' : 'Run ' + run.command}<small>Recommended</small></button>
+          <button className={cx('opt', url === undefined && 'on')} onClick={() => void state.answer({ choice: 'run', remember, ...(state.writer && !run.install ? { components: true as const } : {}) })}>{run.install ? 'Install and run' : 'Run ' + run.command}<small>Recommended</small></button>
           {url === undefined ? <button className="opt" onClick={() => setUrl('')}>Use a running URL instead</button> : urlField}
-          <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Skip screens</button>
+          <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Not now</button>
         </div>
         <label className={cx('chk', remember && 'on')}><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /><i />Don’t ask again for this project</label>
       </div>}

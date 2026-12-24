@@ -1,6 +1,7 @@
 // A part is only offered once the app itself showed that nothing moved (component cleanup, 23 Dec). In a temporary copy, with none
 // of the app's secrets and nothing of the person's account in reach, the app is checked and built with the change, then opened
 // before and after it: the same pages, the same markup, the same picture. The person's own folder is only read.
+import { tmpdir } from 'node:os'
 import { constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync, copyFileSync, symlinkSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { spawn, execFile, spawnSync } from 'node:child_process'
@@ -113,6 +114,13 @@ export function clearLeft(runtime: string) {
     try { process.kill(pid, 0); continue } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') continue }
     endLeft(name)
     try { rmSync(join(runtime, name), { recursive: true, force: true }) } catch { /* the next check tries again */ }
+  }
+  // Off a Mac a copy's temporary folder lies in the system's (server/live.ts). Only this person's own are taken away
+  for (const name of process.platform === 'darwin' ? [] : readdirSync(tmpdir())) {
+    const pid = Number(/^declar-parts-(\d+)-\w{6}$/.exec(name)?.[1]), at = join(tmpdir(), name)
+    if (!pid) continue
+    try { process.kill(pid, 0); continue } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') continue }
+    try { const it = lstatSync(at); if (it.isDirectory() && (!process.getuid || it.uid === process.getuid())) rmSync(at, { recursive: true, force: true }) } catch { /* the next one tries again */ }
   }
 }
 // ---------- The kinds of apps a component is made in

@@ -620,3 +620,5 @@ main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
 .center.couldnt { height: auto; flex: 1; padding: 0 32px 52px; }
 .phone { --bars: calc(108px + env(safe-area-inset-top, 0px)); } .phone .center.couldnt { padding-bottom: var(--bars); }
 .phone .body:has(.ws) { padding-top: 0; padding-bottom: 0; } .phone .ws { min-height: calc(100dvh - var(--bars)); padding-bottom: var(--bars); }
+/* A message keeps its own lines, as it was written */
+.d-you { white-space: pre-wrap; }

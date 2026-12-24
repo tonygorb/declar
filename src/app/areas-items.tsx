@@ -1,7 +1,7 @@
 // Components (Storybook's docs pattern, D024) and Guidelines (a reading page), read from system.components and system.guidelines.
 import { CodeBlock, Copy, Highlighted } from './code-block.tsx'
 import { langOf } from './syntax.ts'
-import { ControlField, LiveBoard, LiveMain, LiveMode, LiveRow, LiveTile, codeOf, darkMode, keyOf, useLive, type Ask, type LiveState, type Props, type Said } from './live.tsx'
+import { ControlField, LiveBoard, LiveMain, LiveMode, LiveRow, LiveTile, codeOf, darkMode, liveOn, keyOf, useFix, useLive, stampOf, type Ask, type LiveState, type Props, type Said } from './live.tsx'
 import type { LiveDoc, Value } from '../../server/live-doc.ts'
 import { request } from '../api.ts'
 import { FindIt } from './check.tsx'
@@ -118,7 +118,11 @@ export const shownIn = (modes: string[]) => modes.find(m => m.toLowerCase() === 
 /** Both tries failed: why, and a fix to ask for where one could help (design cp-one-cant) */
 const Unshown = ({ className, name, cant, onAsk }: { className: string; name: string; cant: { say: string; fix: boolean }; onAsk?: () => void }) => <div className={cx(className, 'none')}><b>Can’t be shown yet</b><span>{cant.say}</span>
   {cant.fix && onAsk && <button className="d-btn primary" aria-label={'Ask Declar to fix ' + name} onClick={event => { event.preventDefault(); event.stopPropagation(); onAsk() }}>Ask Declar to fix</button>}</div>
-export const fixAsk = (name: string, say: string) => 'Fix ' + name + ' so it can be shown live. ' + say + '.'
+/** What the conversation is asked, and the components it is about: a message takes 15 */
+export function fixAsk(system: Pick<System, 'components'>, failed: { id: string; say: string }[]): [string, string[]] {
+  const name = (id: string) => system.components[id]?.name ?? id
+  return [failed.length === 1 ? 'Fix ' + name(failed[0].id) + ' so it can be shown live. ' + failed[0].say + '.' : 'Fix these so they can be shown live:\n' + failed.map(f => name(f.id) + ': ' + f.say + '.').join('\n'), failed.slice(0, 15).map(f => 'component:' + f.id)]
+}
 export function Components(p: AreaProps) {
   const { workspace } = p
   const { system } = workspace
@@ -144,26 +148,30 @@ export function Components(p: AreaProps) {
   const unread = std?.unread, none = !all.length && !std?.components.length && !!unread
   // While the captures load, a tile waits: it showed for a moment as if the component had no picture
   const loading = p.run === undefined && !!workspace.app
-  const fix = running ? all.filter(([id]) => live.components[id]?.cant?.fix).length : 0
-  const line = read ? [plural(all.length, 'component'), 'read from your code', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : running ? [plural(all.length, 'component'), fix ? fix + (fix === 1 ? ' needs a fix' : ' need a fix') : 'drawn from your code', json && !fix && !p.compact ? 'found through components.json' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : [none ? '' : plural(all.length, 'component'), !all.length && std?.componentsFrom && std.components.length ? std.components.length + ' in ' + std.componentsFrom : '', onScreens !== undefined ? onScreens + ' on your screens' : '', inMode && !p.compact ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const fixing = useFix(workspace.repo.id, live, p.onAsk && (failed => p.onAsk!(...fixAsk(system, failed))))
+  // Some have no example yet: said the way the start is, and what needs a fix is counted when all are done
+  const making = running && live.writing && all.some(([id]) => !live.components[id]?.frame && !live.components[id]?.cant)
+  const fix = running && !making ? all.filter(([id]) => live.components[id]?.cant?.fix).length : 0
+  const line = read ? [plural(all.length, 'component'), 'read from your code', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : running ? [plural(all.length, 'component'), making ? 'starting a copy of your app' : fix ? fix + (fix === 1 ? ' needs a fix' : ' need a fix') : 'drawn from your code', json && !fix && !making && !p.compact ? 'found through components.json' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : [none ? '' : plural(all.length, 'component'), !all.length && std?.componentsFrom && std.components.length ? std.components.length + ' in ' + std.componentsFrom : '', onScreens !== undefined ? onScreens + ' on your screens' : '', inMode && !p.compact ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const caption = (c: FoundComponent) => (c.variants || c.sizes ? [c.variants ? plural(c.variants, 'variant') : '', c.sizes ? plural(c.sizes, 'size') : ''].filter(Boolean).join(', ') : plural(c.parts, 'part')) + ' · imported in ' + plural(c.importedIn, 'file')
   // The ones with a picture come first (sc-components-some-pictures)
   if (!live) shown.sort((a, b) => Number(!usages.get(a[0])?.first) - Number(!usages.get(b[0])?.first))
   const about = (id: string, item: { name: string; source: string }) => <>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <><Icon name="warning" size={14} />Source file missing</> : found?.has(item.source) ? caption(found.get(item.source)!) : usages.get(id)?.count ? usedLine(usages.get(id)!) : item.source}</>
-  // A phone shows the reason alone until its frame is approved
-  const Cant = ({ id, name }: { id: string; name: string }) => <Unshown className={cx(json ? 't' : 'stage', 'ltile')} name={name} cant={live!.components[id].cant!} onAsk={p.onAsk && !p.readOnly && !p.compact ? () => p.onAsk!(fixAsk(name, live!.components[id].cant!.say), ['component:' + id]) : undefined} />
+  // A phone has no room for it in the tile: one row over the list says it and asks for all (cp-phone-one-cant, cp-phone-several-cant)
+  const lone = p.compact && fix && p.onAsk && !p.readOnly ? all.filter(([id]) => live!.components[id]?.cant?.fix) : []
+  const Cant = ({ id, name }: { id: string; name: string }) => lone.some(([its]) => its === id) ? <div className={cx(json ? 't' : 'stage', 'ltile none')}><span>Can’t be shown yet</span></div> : <Unshown className={cx(json ? 't' : 'stage', 'ltile')} name={name} cant={live!.components[id].cant!} onAsk={p.onAsk && !p.readOnly && !p.compact ? () => fixing(id) : undefined} />
   // With none, no mode to show them in: "0 components" and no picker (sc-components-empty, build questions 16 Dec 23:00)
   return <Frame p={p}>{p.bar}
     <PageHeadShim title="Components" line={line} acts={running ? <LiveMode modes={modes} mode={mode} setMode={setMode} /> : inMode && !read ? <ModePick modes={modes} mode={mode} setMode={setMode} /> : undefined}
       tools={all.length ? <Toolbar placeholder="Search components" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('component:new')} add="Add component" /> : undefined} />
-    <div className="body">{read && all.length > 0 && <LiveRow live={live} />}{!live && onScreens === undefined && p.onCapture && all.length > 0 && <div className="behind"><Icon name="app-window" size={16} /><span>No pictures until your app’s screens are captured.</span><span className="sp" />
-        <button className="d-btn primary" disabled={p.run?.status === 'starting' || p.run?.status === 'capturing'} onClick={p.onCapture}>Capture screens</button></div>}{!live && behind > 0 && p.signIn?.(plural(behind, 'component') + (behind === 1 ? ' isn’t' : ' aren’t') + ' on the pages Declar could open.')}{json && !read && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
+    <div className="body">{read && all.length > 0 && <LiveRow live={live} />}{lone.length > 0 && <div className="behind lask"><Icon name="app-window" size={16} /><span>{lone.length === 1 ? lone[0][1].name + ' can’t be shown yet. ' + live!.components[lone[0][0]].cant!.say + '.' : lone.length + ' components can’t be shown yet. Declar tries again first. If that fails, it writes a request for ' + live!.agent + '.'}</span><div className="btns"><button className="d-btn primary" onClick={() => fixing(...lone.map(([id]) => id))}>Ask Declar to fix</button></div></div>}{!live && onScreens === undefined && p.onCapture && all.length > 0 && <div className="behind"><Icon name="app-window" size={16} /><span>No pictures until your app’s screens are captured.</span><span className="sp" />
+        <button className="d-btn primary" disabled={p.run?.status === 'starting' || p.run?.status === 'capturing'} onClick={p.onCapture}>Capture screens</button></div>}{!live && behind > 0 && p.signIn?.(plural(behind, 'component') + (behind === 1 ? ' isn’t' : ' aren’t') + ' on the pages Declar could open.')}{json && !read && !fix && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
       ? read ? <div className="crows">{shown.map(([id, item]) => <a key={id} href={href({ ...p.route, view: id, entry: undefined })}><b title={item.name}>{item.name}</b><small>{about(id, item)}</small><Icon name="caret-right" size={12} /></a>)}</div>
-      : running ? <LiveBoard repo={workspace.repo.id} address={frame} dark={darkMode(mode)} max={p.compact ? .7 : 1}><div className={json ? 'clist' : 'ctiles'}>{shown.map(([id, item]) => json ? <a key={id} href={href({ ...p.route, view: id, entry: undefined })}>
-        {live.components[id]?.cant ? <Cant id={id} name={item.name} /> : <LiveTile className="t" id={id} width={live.components[id]?.width} ask={live.components[id]?.frame ? { name: id } : undefined} />}
+      : running ? <LiveBoard repo={workspace.repo.id} busy={live.writing} stamp={stampOf(live)} address={frame} dark={darkMode(mode)} max={p.compact ? .7 : 1}><div className={json ? 'clist' : 'ctiles'}>{shown.map(([id, item]) => json ? <a key={id} href={href({ ...p.route, view: id, entry: undefined })}>
+        {live.components[id]?.cant ? <Cant id={id} name={item.name} /> : <LiveTile className="t" id={id} width={live.components[id]?.width} ask={live.components[id]?.frame ? { name: id, v: live.components[id].v } : undefined} />}
         <b title={item.name}>{item.name}</b><small>{about(id, item)}</small></a>
         : <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
-        {live.components[id]?.cant ? <Cant id={id} name={item.name} /> : <LiveTile className="stage" id={id} width={live.components[id]?.width} ask={live.components[id]?.frame ? { name: id } : undefined} />}
+        {live.components[id]?.cant ? <Cant id={id} name={item.name} /> : <LiveTile className="stage" id={id} width={live.components[id]?.width} ask={live.components[id]?.frame ? { name: id, v: live.components[id].v } : undefined} />}
         <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(found!.get(item.source)!)}</small> : usages.get(id)?.count ? <small className="un">{usedLine(usages.get(id)!)}</small> : <small>{item.source}</small>}</div></a>)}</div></LiveBoard>
       : <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
         {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : loading ? <div className="stage none" /> : onScreens !== undefined || !drawn(item.specimen) ? <div className="stage none"><NoPicture lost={onScreens !== undefined && noPicture(item.name, usages.get(id), std?.components.find(c => c.name === item.name))} /></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}
@@ -185,7 +193,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
     return () => { live = false }
   }, [workspace.repo.id, id, item?.source, workspace.revision])
   // Its choices, code and source, read from the app's code; asked again when its example changes
-  const live = useLive(workspace), [doc, setDoc] = useState<{ id: string; detail: LiveDoc | null }>(), version = live && (live.components[id]?.v ?? 'none')
+  const live = useLive(workspace), fixing = useFix(workspace.repo.id, live, p.onAsk && (failed => p.onAsk!(...fixAsk(workspace.system, failed)))), [doc, setDoc] = useState<{ id: string; detail: LiveDoc | null }>(), version = live && (live.components[id]?.v ?? 'none')
   useEffect(() => {
     if (!version) return
     let current = true
@@ -193,6 +201,9 @@ export function ComponentPage(p: AreaProps & { id: string }) {
     return () => { current = false }
   }, [workspace.repo.id, id, version, workspace.revision])
   const detail = doc?.id === id ? doc.detail : undefined
+  // Until Declar has said whether it runs, for a moment at most
+  const [late, setLate] = useState(false), soon = !late && liveOn(workspace)
+  useEffect(() => { const timer = setTimeout(() => setLate(true), 3000); return () => clearTimeout(timer) }, [])
   const [mode, setMode] = useState(() => shownIn(modes))
   const pending = pendingOf(workspace)
   // D118 (sc-std-component): a component components.json names is read from its file and the app's tags: each variant's and
@@ -215,22 +226,24 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   if (!item) return <Frame p={p}>{p.bar}<PageHeadShim title="Not found" line="This component is not in the system." up={up} /><div className="body" /></Frame>
   const edit = () => p.ui.setEditing('component:' + id)
   const usage = usageOf(p, item.name, mode)
-  // The component itself, running (sc-std-component). A phone keeps today's page until its own is approved
-  if (live && detail && !p.compact) {
-    const own = detail, info = live.state === 'ready' ? live.components[id] : undefined, runs = !!info?.frame && !info.cant, line = [own.source.file, found?.variants || found?.sizes ? [found.variants ? plural(found.variants, 'variant') : '', found.sizes ? plural(found.sizes, 'size') : ''].filter(Boolean).join(', ') : own.parts > 1 ? plural(own.parts, 'part') : '', pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ')
+  // What is read from its code is on its way: what the copy is doing, never a page that looks like there is nothing
+  if (live ? doc?.id !== id : soon) return <Frame p={p}>{p.bar}<PageHeadShim title={item.name} up={up} line={p.compact ? undefined : item.source} /><div className="body lpage"><section className="sec">{live && live.state !== 'ready' ? <LiveRow live={live} one /> : <div className="live lg" />}</section></div></Frame>
+  // The component itself, running (sc-std-component). On a phone what is only read is folded, and the head is short (sc-phone-std-component)
+  if (live && detail) {
+    const own = detail, info = live.state === 'ready' ? live.components[id] : undefined, runs = !!info?.frame && !info.cant, line = [p.compact ? '' : own.source.file, found?.variants || found?.sizes ? [found.variants ? plural(found.variants, 'variant') : '', found.sizes ? plural(found.sizes, 'size') : ''].filter(Boolean).join(', ') : own.parts > 1 ? plural(own.parts, 'part') : '', pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ')
     const chips = found?.tokens ? { names: [...found.tokens].sort((a, b) => order(a) - order(b)), code: found.codeOnly ?? [] } : { names: usage?.tokens ?? [], code: [] }
     const times = own.uses.reduce((n, u) => n + u.count, 0)
+    const Part = ({ title, note, children }: { title: string; note: ReactNode; children: ReactNode }) => p.compact ? <Fold title={title} note={note}>{children}</Fold> : <section className="sec"><div className="sh"><h2>{title}</h2><small>{note}</small></div>{children}</section>
     return <Frame p={p}>{p.bar}
       <PageHeadShim title={item.name} up={up} line={<>{line}{item.story && <> · <a href={item.story} target="_blank" rel="noreferrer" style={{ textDecoration: 'underline' }}>Storybook</a></>}</>}
-        acts={<>{runs && <LiveMode modes={modes} mode={mode} setMode={setMode} />}<button className="d-btn" onClick={edit}><Icon name="pencil-simple" size={14} />Edit</button><More onExport={p.onExport} /></>} />
+        keep acts={<>{runs && <LiveMode modes={modes} mode={mode} setMode={setMode} />}{!p.compact && <><button className="d-btn" onClick={edit}><Icon name="pencil-simple" size={14} />Edit</button><More onExport={p.onExport} /></>}</>} />
       <div className="body lpage">
-        {item.description && <div className="prose"><p>{item.description}</p></div>}
-        {runs ? <LiveBody key={id} repo={workspace.repo.id} id={id} name={item.name} live={live} doc={own} dark={darkMode(mode)} found={found} usage={usage} />
-          : <section className="sec">{live.state !== 'ready' ? <LiveRow live={live} /> : info?.cant ? <Unshown className="live lg ltile" name={item.name} cant={info.cant} onAsk={p.onAsk && !p.readOnly ? () => p.onAsk!(fixAsk(item.name, info.cant!.say), ['component:' + id]) : undefined} /> : <div className="live lg" />}</section>}
-        <section className="sec"><div className="sh"><h2>Source</h2><small>{own.source.file}</small></div><div className="code src"><pre tabIndex={0} aria-label={'Source of ' + item.name}><Highlighted text={own.source.text} lang={langOf(own.source.file)} /></pre><Copy text={own.source.text} /></div></section>
-        {chips.names.length + chips.code.length > 0 && <section className="sec"><div className="sh"><h2>Tokens</h2><small>{chips.names.length + chips.code.length}</small></div>
-          <div className="tchips">{chips.names.map(name => { const key = system.tokens[name] ? name : name.replace(/-/g, '.'); return <span className="d-alias" key={name}>{system.tokens[key]?.type === 'color' ? <span className="d-sw" style={{ background: css(system, key, mode || undefined) }} /> : <Icon name="link-simple" size={12} />}{name}</span> })}
-            {chips.code.map(name => <span className="d-alias" key={name}><Icon name="code" size={12} />{name} · in the code only</span>)}</div></section>}
+        {item.description && <div className="prose"><p>{item.description.split(/`([^`\n]+)`/).map((text, i) => i % 2 ? <code key={i}>{text}</code> : text)}</p></div>}
+        {runs ? <LiveBody key={id} repo={workspace.repo.id} id={id} name={item.name} live={live} doc={own} dark={darkMode(mode)} found={found} usage={usage} compact={p.compact} />
+          : <section className="sec">{live.state !== 'ready' ? <LiveRow live={live} one /> : info?.cant ? <Unshown className="live lg ltile" name={item.name} cant={info.cant} onAsk={p.onAsk && !p.readOnly ? () => fixing(id) : undefined} /> : <div className="live lg" />}</section>}
+        {Part({ title: 'Source', note: own.source.file, children: <div className="code src"><pre tabIndex={0} aria-label={'Source of ' + item.name}><Highlighted text={own.source.text} lang={langOf(own.source.file)} /></pre><Copy text={own.source.text} /></div> })}
+        {chips.names.length + chips.code.length > 0 && Part({ title: 'Tokens', note: chips.names.length + chips.code.length, children: <div className="tchips">{chips.names.map(name => { const key = system.tokens[name] ? name : name.replace(/-/g, '.'); return <span className="d-alias" key={name}>{system.tokens[key]?.type === 'color' ? <span className="d-sw" style={{ background: css(system, key, mode || undefined) }} /> : <Icon name="link-simple" size={12} />}{name}</span> })}
+            {chips.code.map(name => <span className="d-alias" key={name}><Icon name="code" size={12} />{name} · in the code only</span>)}</div> })}
         {(times > 0 || !!usage?.screens.length) && <details className="more"><summary><h2>Used on</h2><small>{times ? plural(times, 'time') + ' in ' + plural(own.uses.length, 'file') : usage!.count + ' on ' + plural(usage!.screens.length, 'screen')}</small><Icon name="caret-right" size={14} /></summary>
           <div className="used">{usage?.screens.length ? usage.screens.map(s => <div key={s.id}><button className="zoom" aria-label={'Open ' + s.name} onClick={() => setOpened({ src: s.src, screen: s.name, what: item.name + ', ' + plural(s.count, 'time'), spots: s.boxes })}><img className="shot" src={s.src} alt="" /></button>{s.name}<small>{plural(s.count, 'time')}</small></div>)
             : own.uses.map(u => <div key={u.file}>{u.file}<small>{plural(u.count, 'time')}</small></div>)}</div></details>}
@@ -262,7 +275,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
       <div className="canvas"><div className="bar"><span className="t">{usage?.first ? (firstWord ? word(firstWord) : item.name) + ' · ' + usage.first.screen : item.name}</span><span className="sp" style={{ flex: 1 }} />
         {modes.length > 1 && <span className="minitab">{modes.map(m => <button key={m} className={cx(m === mode && 'on')} onClick={() => setMode(m)}>{m}</button>)}</span>}
 </div>
-        {usage?.first ? realStage(workspace.repo.id, usage.first, true, crop(usage.first, firstWord)) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} lost={captured(p) && noPicture(item.name, usage, std?.components.find(c => c.name === item.name))} /></div>}
+        {usage?.first ? realStage(workspace.repo.id, usage.first, true, crop(usage.first, firstWord)) : live && live.state !== 'ready' ? <LiveRow live={live} one /> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} lost={captured(p) && noPicture(item.name, usage, std?.components.find(c => c.name === item.name))} /></div>}
         {item.example && <CodeBlock className="code" text={item.example} />}</div></section>
     {found?.variantList && <section className="sec"><div className="sh"><h2>Variants</h2><small>{found.variantList.length}</small></div>
       <div className="inst3">{[...found.variantList].sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || b.places - a.places).map(v => { const shot = usage?.looks.get('variant ' + v.name) ?? usage?.variants.get(v.name)?.first; return <div className="canvas" key={v.name}><div className="bar"><span className="t">{word(v.name)}</span><span className="sp" style={{ flex: 1 }} />
@@ -294,8 +307,10 @@ export function ComponentPage(p: AreaProps & { id: string }) {
     <div className="body">{body}</div></Frame>
 }
 
+/** A part of the page only read, closed until it's asked for */
+const Fold = ({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) => <details className="more"><summary><h2>{title}</h2><small>{note}</small><Icon name="caret-right" size={14} /></summary><div className="in">{children}</div></details>
 /** What runs on a component's page: the component to try with its choices and the code that follows, then its looks and states */
-function LiveBody({ repo, id, name, live, doc, dark, found, usage }: { repo: string; id: string; name: string; live: LiveState; doc: LiveDoc; dark: boolean; found?: FoundComponent; usage?: Usage }) {
+function LiveBody({ repo, id, name, live, doc, dark, found, usage, compact = false }: { compact?: boolean; repo: string; id: string; name: string; live: LiveState; doc: LiveDoc; dark: boolean; found?: FoundComponent; usage?: Usage }) {
   const first = () => Object.fromEntries(doc.controls.map(c => [keyOf(c), c.start ?? c.usual])) as Record<string, Value | undefined>
   const [values, setValues] = useState(first), [words, setWords] = useState(doc.words), [said, setSaid] = useState<Said>({})
   const address = live.components[id].frame!, info = live.components[id]
@@ -304,7 +319,7 @@ function LiveBody({ repo, id, name, live, doc, dark, found, usage }: { repo: str
   const asked = (change: Record<string, Value> = {}, text = words): Ask => {
     const all = { ...values, ...change }, props: Props = {}, parts: Record<string, Props> = {}
     for (const c of doc.controls) { const v = all[keyOf(c)]; if (v === undefined || v === c.usual && c.start === undefined) continue; if (c.part) (parts[c.part] ??= {})[c.prop] = v; else props[c.prop] = v }
-    return { name: id, props: { ...props, ...(text !== undefined ? { children: text } : {}) }, ...(Object.keys(parts).length ? { parts } : {}), ...(iconic(all) ? { icon: true } : {}) }
+    return { name: id, v: info.v, props: { ...props, ...(text !== undefined ? { children: text } : {}) }, ...(Object.keys(parts).length ? { parts } : {}), ...(iconic(all) ? { icon: true } : {}) }
   }
   // Each look is shown as it comes, whatever is being tried above
   const plain = Object.fromEntries(doc.controls.map(c => [keyOf(c), c.usual]).filter(([, v]) => v !== undefined)) as Record<string, Value>
@@ -320,12 +335,12 @@ function LiveBody({ repo, id, name, live, doc, dark, found, usage }: { repo: str
   const states = part ? [] : (said.states ?? []).filter(s => s !== 'disabled' || doc.controls.some(c => !c.part && c.prop === 'disabled'))
   const outline = looks?.words!.includes('outline') ? { ['.' + looks.prop]: 'outline' } : {}
   return <>
-    <section className="sec"><LiveMain repo={repo} address={address} ask={asked()} dark={dark} title={name + ', live'} width={info.width} onSaid={next => setSaid(was => JSON.stringify(was) === JSON.stringify(next) ? was : { ...next })} />
+    <section className="sec"><LiveMain low={compact} busy={live.writing} repo={repo} address={address} ask={asked()} dark={dark} title={name + ', live'} width={info.width} onSaid={next => setSaid(was => JSON.stringify(was) === JSON.stringify(next) ? was : { ...next })} />
       {doc.controls.length + (doc.words !== undefined ? 1 : 0) > 0 && <div className="props">
         {doc.words !== undefined && <ControlField control={{ prop: 'children', label: 'children', kind: 'text' }} value={words} set={v => setWords(String(v))} />}
         {doc.controls.map(c => <ControlField key={keyOf(c)} control={c} value={values[keyOf(c)]} set={v => setValues(was => ({ ...was, [keyOf(c)]: v }))} />)}</div>}
-      {doc.usage.length > 0 && <div className="code" style={doc.controls.length || doc.words !== undefined ? undefined : { marginTop: 'var(--space-6)' }}><pre tabIndex={0} aria-label={'Code for ' + name}><Highlighted text={code} lang="tsx" /></pre><Copy text={code} /></div>}</section>
-    <LiveBoard repo={repo} address={live.tiles} dark={dark} onSaid={useCallback((all: Record<string, Said>) => setHeights(was => { const next = Object.fromEntries(Object.entries(all).filter(([k, s]) => k.startsWith('size ') && s.drawn).map(([k, s]) => [k, Math.round(s.drawn!.height)])); return JSON.stringify(was) === JSON.stringify(next) ? was : next }), [])}>
+      {!compact && doc.usage.length > 0 && <div className="code" style={doc.controls.length || doc.words !== undefined ? undefined : { marginTop: 'var(--space-6)' }}><pre tabIndex={0} aria-label={'Code for ' + name}><Highlighted text={code} lang="tsx" /></pre><Copy text={code} /></div>}</section>
+    <LiveBoard repo={repo} busy={live.writing} stamp={stampOf(live)} address={live.tiles} dark={dark} onSaid={useCallback((all: Record<string, Said>) => setHeights(was => { const next = Object.fromEntries(Object.entries(all).filter(([k, s]) => k.startsWith('size ') && s.drawn).map(([k, s]) => [k, Math.round(s.drawn!.height)])); return JSON.stringify(was) === JSON.stringify(next) ? was : next }), [])}>
       {looks && <section className="sec"><div className="sh"><h2>{looks.prop === 'variant' || !own.some(c => c.prop === 'variant') ? 'Variants' : word(looks.prop)}</h2><small>{ordered.length}</small></div><div className="lgrid" style={{ '--n': ordered.length === 4 ? 4 : ordered.length === 2 ? 2 : 3 } as CSSProperties}>
         {ordered.map(w => <Fragment key={w}>{Cell({ label: w, note: counts(w).note, tile: 'look ' + w, ask: asked({ ...plain, ['.' + looks.prop]: w }, text(word(w))) })}</Fragment>)}</div></section>}
       {sizes && <section className="sec"><div className="sh"><h2>Sizes</h2><small>{sizes.words!.length}</small></div><div className="lgrid" style={{ '--n': Math.min(4, Math.max(2, sizes.words!.length)) } as CSSProperties}>
@@ -337,8 +352,9 @@ function LiveBody({ repo, id, name, live, doc, dark, found, usage }: { repo: str
       {part && partStates.length > 0 && <section className="sec"><div className="sh"><h2>{part.label} states</h2><small>{partStates.length}</small></div><div className="lgrid" style={{ '--n': 2 } as CSSProperties}>
         {partStates.map(s => <Fragment key={s}>{Cell({ label: s, tile: 'partly ' + s, size: 'md', ask: s === 'Disabled' ? onPart({ disabled: true }) : { ...onPart({}), force: 'focus' } })}</Fragment>)}</div></section>}
       {!!info.more?.length && <section className="sec"><div className="sh"><h2>More parts</h2><small>shown with examples</small></div><div className="lgrid" style={{ '--n': 2 } as CSSProperties}>
-        {info.more.map((title, i) => <Fragment key={title}>{Cell({ label: title, tile: 'more ' + i, size: 'md', ask: { name: id + '~' + i } })}</Fragment>)}</div></section>}
+        {info.more.map((title, i) => <Fragment key={title}>{Cell({ label: title, tile: 'more ' + i, size: 'md', ask: { name: id + '~' + i, v: info.v } })}</Fragment>)}</div></section>}
     </LiveBoard>
+    {compact && doc.usage.length > 0 && <Fold title="Code to copy"><div className="code"><pre tabIndex={0} aria-label={'Code for ' + name}><Highlighted text={code} lang="tsx" /></pre><Copy text={code} /></div></Fold>}
   </>
 }
 

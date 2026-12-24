@@ -10,7 +10,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), 'declar-live-doc-')))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 after(() => rmSync(root, { recursive: true, force: true }))
 const { liveDoc } = await import('../server/live-doc.ts'), { allDrawn, examplePrompt, failedExample, keepExamples, keptExamples, rulesOf, takeExamples, unshownIn, wantedExamples } = await import('../server/examples.ts')
-const { shortly, startRequest } = await import('../server/live-run.ts'), { namesFor, wrapperOf } = await import('../server/live.ts'), { choicesOf } = await import('../server/props.ts'), { getRepo } = await import('../server/store.ts')
+const { asksLive, shortly, startRequest } = await import('../server/live-run.ts'), { namesFor, wrapperOf } = await import('../server/live.ts'), { choicesOf } = await import('../server/props.ts'), { getRepo } = await import('../server/store.ts')
 type System = Parameters<typeof liveDoc>[1]
 
 let n = 0
@@ -50,6 +50,9 @@ test('a component written only in a stylesheet gets an example from its own rule
   const wanted = wantedExamples(repo, system)
   assert.deepEqual(wanted.map(w => w.id), ['button', 'tag'])
   const asked = examplePrompt(wanted, { typed: true, packages: new Set(), root: '' })
+  // The address is each component's own: a made-up one in the rules was copied as it stood, for apps with no src folder
+  const { repo: flat, system: own } = made({ 'ui/button.tsx': button }, { button: ['Button', 'ui/button.tsx'] }), said = examplePrompt(wantedExamples(flat, own), { typed: true, packages: new Set(), root: '' })
+  assert.match(said, /Component: Button, imported from "\/ui\/button"/); assert.doesNotMatch(said, /\/src\//)
   assert.match(asked, /\.btn \{ height/); assert.match(asked, /\.tag \{ color/); assert.doesNotMatch(asked, /btn-group/)
   assert.deepEqual(liveDoc(repo, system, 'button')!.usage, ['<button className="btn">Save</button>'])
 })
@@ -99,4 +102,40 @@ test('a class that sets the letters for all inside it is put around a component,
   const others = Array.from({ length: 99 }, (_, i) => `.y${i} { color: red }`).join('\n'), under = (name: string, tag: string) => Array.from({ length: 25 }, (_, i) => `:where(.${name} ${tag}) .x${i} { gap: 0 }`).join('\n')
   assert.equal(wrapperOf([others, '.d { font: 14px A; color: red }', under('d', 'button')]), 'd')
   assert.equal(wrapperOf([others, '.card { font: 14px A; color: red }', under('card', '.title')]), undefined)
+})
+test('the code to copy works as it is shown: an example that keeps something is given whole, and props taken apart read the same', () => {
+  const { repo, system } = made({ 'src/components/button.tsx': button }, { button: ['Button', 'src/components/button.tsx'] })
+  const code = (text: string) => { keepExamples(repo, () => ({ made: { button: { code: text, of: 'x', takes: true } }, not: {} })); return liveDoc(repo, system, 'button')! }
+  const held = code('"use client";\nimport { useState } from "react";\nimport { Button } from "../components/button";\nexport default function Example(props) { const [on, setOn] = useState(false); return <Button variant={on ? "ghost" : "default"} onClick={() => setOn(!on)} {...props}>Save</Button> }')
+  const shown = held.usage.map(p => typeof p === 'string' ? p : '').join('')
+  assert.match(shown, /import \{ useState \} from "react"/); assert.match(shown, /const \[on, setOn\] = useState\(false\)/)
+  const apart = code('"use client";\nimport { Button } from "../components/button";\nexport default function Example({ children, ...rest }) { return <Button variant="ghost" {...rest}>{children ?? "Save"}</Button> }')
+  assert.equal(apart.words, 'Save'); assert.equal(apart.controls.find(c => c.prop === 'variant')?.start, 'ghost')
+})
+test('where a menu stands is a choice when the app sets it and its package lists the words; a part that is only another name has none', () => {
+  const menu = 'import * as Menu from "kit"\nexport const DropdownMenu = Menu.Root\nexport function DropdownMenuContent({ className, ...props }) { return <Menu.Content className={className} {...props} /> }'
+  const types = (words: string) => 'import * as React from "react";\nexport interface ContentProps { align?: ' + words + '; mode?: "a" | "b" }\nexport declare const Root: React.FC<{}>;\nexport declare const Content: React.FC<ContentProps>;'
+  const doc = (words: string, set: string) => {
+    const { repo, system } = made({ 'package.json': '{"dependencies":{"react":"18","kit":"1"}}', 'node_modules/kit/package.json': '{"name":"kit","types":"index.d.ts"}', 'node_modules/kit/index.d.ts': types(words), 'src/components/menu.tsx': menu, 'src/a.tsx': 'import { DropdownMenu, DropdownMenuContent } from "./components/menu"\nexport const A = () => <DropdownMenu><DropdownMenuContent ' + set + ' /></DropdownMenu>' }, { menu: ['DropdownMenu', 'src/components/menu.tsx'] })
+    keepExamples(repo, () => ({ made: { menu: { code: 'import { DropdownMenu, DropdownMenuContent } from "../components/menu";\nexport default function Example(props) { return <DropdownMenu {...props}><DropdownMenuContent align="end" {...props.parts?.DropdownMenuContent} /></DropdownMenu> }', of: 'x', takes: true } }, not: {} }))
+    return liveDoc(repo, system, 'menu')!.controls.map(c => [c.prop, c.words, c.start])
+  }
+  assert.deepEqual(doc('"start" | "center" | "end"', 'align="end" mode="a"'), [['align', ['start', 'center', 'end'], 'end']])
+  assert.deepEqual(doc('"start" | "center" | "end"', ''), [], 'the app never sets it')
+  assert.deepEqual(doc('string', 'align="end"'), [], 'its types don’t list the words')
+})
+test('a person’s “Ask Declar to fix” is one more try, with what went wrong, and an old “no example” is asked for again', () => {
+  const { repo, system } = made({ 'src/components/button.tsx': button }, { button: ['Button', 'src/components/button.tsx'] }), of = wantedExamples(repo, system)[0].of
+  keepExamples(repo, () => ({ made: {}, not: { button: { why: 'It drew nothing.', of, last: true } } }))
+  assert.deepEqual(wantedExamples(repo, system), [])
+  keepExamples(repo, () => ({ made: {}, not: { button: { why: 'It drew nothing.', of, asked: true } } }))
+  assert.deepEqual(wantedExamples(repo, system)[0].again, { why: 'It drew nothing.', asked: true })
+  failedExample(repo, 'button', 'It drew nothing.')
+  keepExamples(repo, had => had); assert.equal(keptExamples(repo).not.button.asked, true)
+  keepExamples(repo, () => ({ made: {}, not: { button: { why: 'There is no example for it.', of, last: true } } }))
+  assert.deepEqual(wantedExamples(repo, system).map(w => w.again), [undefined])
+})
+test('the import card offers the components with the screens only where a closed copy can start', () => {
+  const { repo } = made({ 'src/a.tsx': 'export const a = 1' }, {})
+  assert.equal(asksLive(repo), undefined)
 })

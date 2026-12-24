@@ -1,14 +1,15 @@
 // The live component's checks that need no app: what an example may be, and what the door gives out
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { request } from 'node:http'
+import { createServer, request } from 'node:http'
 import { spawn } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { checkExample, textOf } from '../server/examples.ts'
+import { clearLeft } from '../server/screen-proof.ts'
 import { ownFolder, withKeeper } from '../server/platform.ts'
 import { bareLayout, googleFonts, openDoor, servedBy, setFor, wrapperOf } from '../server/live.ts'
 
@@ -118,4 +119,21 @@ test('a program Declar started ends when Declar is killed outright', { skip: pro
   declar.kill('SIGKILL')
   for (let i = 0; i < 50; i++) { try { process.kill(pid, 0) } catch { return } await new Promise(done => setTimeout(done, 100)) }
   assert.fail('It still runs')
+})
+test('a page the app marks to be loaded ahead of time loses that mark at the door', async () => {
+  const app = createServer((_, res) => res.setHeader('content-type', 'text/html').end('<html><head><link rel="prerender" href="https://a.example/x"><link href="/a.css" rel=\'stylesheet prerender\'><link rel="stylesheet" href="/b.css"></head><body></body></html>'))
+  await new Promise<void>(done => app.listen(0, '127.0.0.1', done))
+  const door = await openDoor(() => 'http://127.0.0.1:1')
+  after(() => { door.close(); app.close() })
+  door.to = { port: (app.address() as { port: number }).port, page: '/', serves: () => undefined }
+  const text = await new Promise<string>(done => request({ host: '127.0.0.1', port: +new URL(door.origin).port, path: '/', headers: { host: door.origin.slice(7), 'sec-fetch-dest': 'iframe' } }, res => { let all = ''; res.on('data', d => { all += d }); res.on('end', () => done(all)) }).end())
+  assert.match(text, /href="\/b\.css"/); assert.doesNotMatch(text.replace(/<script>.*?<\/script>/s, ''), /prerender/)
+})
+test('what a Declar that was killed left behind is taken away, and one that still runs keeps its copy', { skip: process.platform === 'win32' }, () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'declar-left-')))
+  after(() => rmSync(dir, { recursive: true, force: true }))
+  const at = (pid: number) => join(dir, 'parts-' + pid + '-01234567-89ab-cdef-0123-456789abcdef'), gone = Number(execFileSync(process.execPath, ['-p', 'process.pid']))
+  for (const pid of [gone, process.pid]) mkdirSync(at(pid))
+  clearLeft(dir)
+  assert.equal(existsSync(at(gone)), false); assert.equal(existsSync(at(process.pid)), true)
 })
