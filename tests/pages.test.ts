@@ -78,11 +78,11 @@ test('Addresses that do something are never opened, and a sign-in is told from j
 })
 test('Addresses the server answers itself are no pages, so a link to one is never opened', () => {
   const path = join(root, 'routes')
-  for (const file of ['app/team/[id]/join/route.ts', 'src/routes/invites/+server.ts', 'pages/api/pay.ts', 'server/routes/leave.post.ts', 'app/team/page.tsx']) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), '') }
+  for (const file of ['app/team/[id]/join/route.ts', 'src/routes/invites/+server.ts', 'pages/api/pay.ts', 'server/routes/leave.post.ts', 'app/team/page.tsx', 'app/[locale]/orders/again/route.ts']) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), '') }
   execFileSync('git', ['init', '-q', path])
   const routes = serverRoutes({ id: 'x', path, name: 'x' } as never)
-  assert.deepEqual(routes.map(route => route.path).sort(), ['/api/pay', '/invites', '/leave', '/team/:id/join'])
-  assert.ok(pageAt('/team/7/join', routes)); assert.ok(!pageAt('/team', routes))
+  assert.deepEqual(routes.map(route => route.path).sort(), ['/api/pay', '/invites', '/:locale/orders/again', '/leave', '/orders/again', '/team/:id/join'].sort())
+  assert.ok(pageAt('/team/7/join', routes)); assert.ok(pageAt('/pt-BR/orders/again', routes)); assert.ok(pageAt('/orders/again', routes)); assert.ok(!pageAt('/team', routes))
 })
 test('An address that may act is known by its words, whole words only, or by a part after a number or an id', () => {
   for (const path of ['/team/leave', '/plan/upgrade', '/invite/accept/abc', '/orders/7731/refund', '/orders/1/pay', '/orders/1/mark-paid', '/todo/1/toggle', '/reset', '/clear', '/send', '/publish/3', '/cart/add?id=2', '/todo/9f2c41d07ab3/x', '/cart/empty']) assert.ok(mayAct(path), path)

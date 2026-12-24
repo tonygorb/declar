@@ -176,7 +176,7 @@ export function appPages(repo: Repo): { pages: AppPage[]; hash?: boolean } {
   const made = filePages(repo, deps)
   // /:locale/about: a language isn't a page's value. Most apps open the usual one with no word for it; one that writes it sends you
   // there from its first page (languageOf)
-  const pages = unique((made.length ? made : routerPages(repo)).map(page => ({ ...page, path: clean(page.path.replace(/^\/:(?:locale|lang|language|lng)(?=\/|$)/, '')) })))
+  const pages = unique((made.length ? made : routerPages(repo)).map(page => ({ ...page, path: noLanguage(page.path) })))
   const depth = (path: string) => path.split('/').filter(Boolean).length
   pages.sort((a, b) => Number(isPattern(a.path)) - Number(isPattern(b.path)) || depth(a.path) - depth(b.path))
   const hash = !made.length && pages.length > 0 && repoFiles(repo, ['*.tsx', '*.jsx', '*.ts', '*.js', '*.vue']).some(file => existsSync(join(repo.path, file)) && /\b(HashRouter|createHashRouter|createWebHashHistory|createHashHistory|withHashLocation)\b/.test(readFileSync(join(repo.path, file), 'utf8')))
@@ -188,9 +188,12 @@ export function serverRoutes(repo: Repo): AppPage[] {
   return repoFiles(repo, ['*.ts', '*.js', '*.mts', '*.mjs']).flatMap(file => {
     const route = /^(?:src\/)?app\/(?:(.*)\/)?route\.\w+$/.exec(file) ?? /^src\/routes\/(?:(.*)\/)?\+server\.\w+$/.exec(file) ?? /^(?:src\/)?pages\/(api\/.*)\.\w+$/.exec(file) ?? /^server\/routes\/(.*?)(?:\.(?:get|post|put|patch|delete))?\.\w+$/.exec(file)
     const path = route && fromFolders((route[1] ?? '').split('/'))
-    return path ? [{ path, file }] : []
+    // With its language and without: a link may carry one or not
+    return path ? [...new Set([path, noLanguage(path)])].map(path => ({ path, file })) : []
   })
 }
+/** A page's address without the language it may start with */
+function noLanguage(path: string) { return clean(path.replace(/^\/:(?:locale|lang|language|lng)(?=\/|$)/, '')) }
 
 /** The language an address starts with, when the app keeps one there ("/en") */
 export const languageOf = (path: string) => /^\/[a-z]{2}(?:-[A-Za-z]{2,4})?(?=\/|$)/.exec(path)?.[0] ?? ''

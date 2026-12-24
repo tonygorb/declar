@@ -883,7 +883,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The p
       if (only) return
       for (const link of links) {
         const at = inApp(link.path), page = pageAt(at, known.pages)
-        if (never.test(at) || pageAt(at, server)) continue
+        if (never.test(at) || pageAt(at, server) || pageAt(link.path, server) || pageAt(at.slice(languageOf(at).length), server)) continue
         // Many addresses of one kind (/blog/one, /blog/two) are one screen: the first one stands for it
         if (page && isPattern(page.path)) { if (!given.has(page.path)) { given.set(page.path, at)
           // It has its address now, so the line that asked for one goes
