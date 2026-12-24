@@ -2,7 +2,7 @@
 // $FAKE_GH_DIR/state.json. Set $FAKE_GH_DIR/signed-out to answer like gh with no sign-in. Tests mark a pull request merged by
 // writing its state there.
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dir = process.env.FAKE_GH_DIR || join(process.cwd(), '.fake-gh')
@@ -11,7 +11,8 @@ const args = process.argv.slice(2)
 appendFileSync(join(dir, 'calls.jsonl'), JSON.stringify(args) + '\n')
 const file = join(dir, 'state.json')
 const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { next: Number(process.env.FAKE_GH_FIRST || 1), prs: [] }
-const save = () => writeFileSync(file, JSON.stringify(state, null, 2))
+// Whole or not at all: a test may read it at the same moment
+const save = () => { const next = file + '.' + process.pid; writeFileSync(next, JSON.stringify(state, null, 2)); renameSync(next, file) }
 const flag = name => args[args.indexOf(name) + 1]
 const fail = message => { process.stderr.write(message + '\n'); process.exit(1) }
 // gh auth login --web with no TTY (D115): prints the one-time code and the device page, then waits until the test writes
