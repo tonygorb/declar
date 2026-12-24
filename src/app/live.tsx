@@ -83,8 +83,8 @@ export function LiveRow({ live, one }: { /** On a component's own page (sc-std-c
     <div className="btns"><button className="d-btn primary" onClick={() => live.start(true)}>{one ? 'Show it live' : 'Show them live'}</button></div></div>
   const again = (first: boolean) => <button className={cx('d-btn', first && 'primary')} onClick={() => live.start()}>Check again</button>
   return <div className="behind lask"><Icon name="app-window" size={16} /><span>{live.stuck === 'packages' ? 'Your app’s packages aren’t installed yet. Run ' + live.install + ' in its folder, then try again.'
-    : live.stuck === 'other' ? 'I can’t show components live in this app yet. It works in most React apps made with Next.js or Vite.'
-      : live.stuck === 'signin' ? 'Your app sends every page to its sign-in, so its components can’t run. ' + live.agent + ' may be able to fix this in your code.' : 'Your app didn’t start. ' + live.agent + ' may be able to fix it.'}</span>
+    : live.stuck === 'other' ? 'I can’t show components live in this app yet. It works in most Next.js and Vite apps with React.'
+      : live.stuck === 'signin' ? 'Your app opens on its sign-in. ' + live.agent + ' may be able to fix it.' : 'Your app didn’t start. ' + live.agent + ' may be able to fix it.'}</span>
     {live.stuck !== 'other' && <div className="btns">{live.request && <Copy text={live.request} className="d-btn primary">Copy request</Copy>}{again(!live.request)}</div>}</div>
 }
 
