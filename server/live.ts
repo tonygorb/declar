@@ -95,47 +95,137 @@ export function bareLayout(text: string, /** The stylesheets a file that is no l
   return out
 }
 
-/** Draws the one component the address names, and does what Declar's page tells it. Plain JavaScript, so it runs in any of these apps */
+/** Draws what Declar's page asks for: one component that fills the frame, or many, each in its own place (a list's tiles, a component's
+ *  variants), in one frame, since every frame costs memory. Plain JavaScript, so it runs in any of these apps */
 const stage = (imports: string, options: object) => `"use client";
 import * as React from "react";
 const made = {${imports}};
 const options = ${JSON.stringify(options)};
+const h = React.createElement;
 const tell = said => window.parent.postMessage({ declar: said }, "*");
-const asked = () => { try { return JSON.parse(decodeURIComponent(location.hash.slice(1))) } catch { return {} } };
+const asked = () => { try { return JSON.parse(decodeURIComponent(location.hash.slice(1))) || {} } catch { return {} } };
 // Only words, numbers and yes or no, under a prop's plain name
-const plain = props => Object.fromEntries(Object.entries(props && typeof props === "object" ? props : {}).filter(([name, value]) => /^[a-z][A-Za-z0-9]*$/.test(name) && !/^(dangerously|on[A-Z]|ref$|key$|style$|src[A-Z]|href$|formAction$|action$)/.test(name) && ["string", "number", "boolean"].includes(typeof value)));
-const closed = window.origin === "null" && window.parent !== window;
+const plain = props => Object.fromEntries(Object.entries(props && typeof props === "object" ? props : {}).filter(([name, value]) => /^([a-z][A-Za-z0-9]*|aria-invalid)$/.test(name) && !/^(dangerously|on[A-Z]|ref$|key$|style$|src[A-Z]|href$|formAction$|action$)/.test(name) && ["string", "number", "boolean"].includes(typeof value)));
+const taken = ask => { const parts = ask.parts && typeof ask.parts === "object" ? Object.fromEntries(Object.entries(ask.parts).filter(([name]) => /^[A-Z]\\w*$/.test(name)).map(([name, props]) => [name, plain(props)])) : {}; return { ...plain(ask.props), ...(Object.keys(parts).length ? { parts } : {}) } };
+const closed = typeof window !== "undefined" && window.origin === "null" && window.parent !== window;
 const why = error => String(error && error.message || error).slice(0, 300);
+const frames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
 class Edge extends React.Component {
   constructor(own) { super(own); this.state = { failed: false } }
   static getDerivedStateFromError() { return { failed: true } }
-  componentDidCatch(error) { tell({ failed: why(error) }) }
+  componentDidCatch(error) { this.props.say({ failed: why(error) }) }
   render() { return this.state.failed ? null : this.props.children }
 }
-export default function Stage() {
-  const [now, set] = React.useState(asked);
-  const [Example, load] = React.useState(null);
-  const at = React.useRef(null);
+// Every rule of the page's stylesheets, with the selector it has where it stands inside another
+const rules = each => { const go = (list, up) => { for (const rule of list) { let own = up; if (rule.selectorText) { own = rule.selectorText.replace(/&/g, ":is(" + (up || "*") + ")"); each(rule, own) } else if (rule.media && /hover/.test(rule.media.mediaText)) each(rule); if (rule.cssRules && rule.cssRules.length) go(rule.cssRules, own) } }; for (const sheet of document.styleSheets) try { go(sheet.cssRules, "") } catch { /* another address's sheet can't be read */ } };
+// Hover and focus can be held on: each rule for them also takes a class
+const held = { hover: /(?<!\\\\):hover(?![\\w-])/g, focus: /(?<!\\\\):focus(-visible)?(?![\\w-])/g };
+const hold = () => rules((rule, own) => {
+  if (!own) { rule.media.mediaText = "all"; return }
+  if (rule.selectorText.includes("declar-")) return;
+  let more = rule.selectorText;
+  for (const [name, real] of Object.entries(held)) more = more.replace(real, ".declar-" + name);
+  if (more !== rule.selectorText) try { rule.selectorText = rule.selectorText + ", " + more } catch { /* stays as it is */ }
+});
+const control = "button, input, textarea, select, a[href], [role=button], [role=switch], [role=checkbox], [role=tab]";
+const main = at => { const el = at && [...at.children].find(e => e.tagName !== "STYLE"); return el && (el.matches(control) ? el : el.querySelector(control) || el) };
+/** The states its own styles know */
+const statesOf = at => {
+  const el = main(at), out = new Set(), kinds = { ...held, disabled: /(?<!\\\\):disabled(?![\\w-])|\\[(data-|aria-)?disabled[^\\]]*\\]/g, invalid: /\\[aria-invalid[^\\]]*\\]|(?<!\\\\):invalid(?![\\w-])/g };
+  if (el) rules((rule, own) => { if (own) for (const [name, real] of Object.entries(kinds)) if (!out.has(name) && own.search(real) >= 0) { const base = own.replace(real, "").replace(/:is\\(\\s*\\)/g, ""); try { if (/[\\w.#]/.test(base.replace(/[*:&]/g, "")) && el.matches(base)) out.add(name) } catch { /* not a selector without it */ } } });
+  return Object.keys(kinds).filter(name => out.has(name));
+};
+// The app's own page color, read before the frame turns see-through around its tiles
+const pageColor = clear => {
+  const root = document.documentElement, body = document.body, none = c => /^transparent$|, 0\\)$|\\/ 0\\)$/.test(c);
+  for (const el of [root, body]) { el.style.removeProperty("background"); el.style.setProperty("transition", "none", "important") }
+  const color = [body, root].map(el => getComputedStyle(el).backgroundColor).find(c => !none(c)) || (root.style.colorScheme === "dark" ? "#121212" : "#ffffff");
+  if (clear) for (const el of [root, body]) el.style.setProperty("background", "transparent", "important");
+  return color;
+};
+const mode = dark => { const root = document.documentElement; root.classList.toggle("dark", dark === true); root.style.colorScheme = dark ? "dark" : "light"; if (dark) root.dataset.theme = "dark"; else if (root.dataset.theme === "dark") root.dataset.theme = "light" };
+/** One component. In a tile it is made smaller when it doesn't fit */
+function One({ ask, tile, say, done }) {
+  const [Example, load] = React.useState(null), [fit, setFit] = React.useState({ scale: 1, wide: false });
+  const at = React.useRef(null), w = tile && tile.w, tall = tile && tile.h;
   React.useEffect(() => {
-    if (options.hide) for (const el of document.body.children) if (!el.contains(at.current)) el.style.setProperty("display", "none", "important");
-    const root = document.documentElement;
-    root.classList.toggle("dark", now.dark === true); root.style.colorScheme = now.dark ? "dark" : "light";
-    if (now.dark) root.dataset.theme = "dark"; else if (root.dataset.theme === "dark") root.dataset.theme = "light";
-  }, [now.dark]);
-  React.useEffect(() => {
-    const hear = event => { if (event.source === window.parent && event.data && event.data.declar) set(had => ({ ...had, ...event.data.declar, name: had.name })) };
-    window.addEventListener("message", hear);
-    if (closed && Object.hasOwn(made, now.name)) made[now.name]().then(m => load(() => m.default), error => tell({ failed: why(error) })); else tell({ failed: "There is no example for it." });
-    return () => window.removeEventListener("message", hear);
-  }, []);
+    let on = true;
+    if (closed && Object.hasOwn(made, ask.name)) made[ask.name]().then(m => { if (on) load(() => m.default) }, error => say({ failed: why(error) })); else say({ failed: "There is no example for it." });
+    return () => { on = false };
+  }, [ask.name]);
   React.useEffect(() => {
     if (!Example) return;
-    const size = () => { const box = at.current.getBoundingClientRect(); tell({ drawn: { width: Math.ceil(box.width), height: Math.ceil(box.height), empty: !at.current.innerText.trim() && !document.querySelector("[role=dialog], [role=menu]") && ![...at.current.querySelectorAll("*")].some(el => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 }) } }) };
+    const size = () => {
+      const el = at.current; if (!el) return;
+      const width = el.offsetWidth, height = el.offsetHeight, box = el.getBoundingClientRect();
+      // Something that only stretches (a line, a progress bar) gets a width to stretch over
+      if (width < 8) setFit(had => had.wide ? had : { ...had, wide: true });
+      if (tile) { const scale = Math.max(.35, Math.min(1, (w - 24) / Math.max(1, width), (tall - 24) / Math.max(1, height))); setFit(had => Math.abs(had.scale - scale) < .01 ? had : { ...had, scale }) }
+      say({ drawn: { width, height, empty: !el.innerText.trim() && !document.querySelector("[role=dialog], [role=menu]") && ![...el.querySelectorAll("*")].some(e => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 }) } });
+    };
     const watch = new ResizeObserver(size); watch.observe(at.current); size();
-    return () => watch.disconnect();
-  }, [Example]);
-  const inside = React.createElement("div", { ref: at, "data-declar-live": "", style: { padding: 24, boxSizing: "border-box" } }, Example && React.createElement(Edge, null, React.createElement(Example, plain(now.props))));
-  return options.wrap ? React.createElement("div", { className: options.wrap, style: { minHeight: 0, height: "auto" } }, inside) : inside;
+    let on = true;
+    frames().then(() => { if (on && done) done() });
+    const later = setTimeout(() => { if (on) say({ states: statesOf(at.current) }) }, 300);
+    return () => { on = false; clearTimeout(later); watch.disconnect() };
+  }, [Example, w, tall]);
+  React.useEffect(() => {
+    const el = ask.force && main(at.current); if (!el) return;
+    hold(); el.classList.add("declar-" + ask.force);
+    return () => el.classList.remove("declar-" + ask.force);
+  });
+  const room = tile ? Math.max(w - 32, 352) + "px" : "calc(100vw - 48px)";
+  return h("div", { style: { width: room, display: "grid", justifyItems: "center", flex: "none", transform: tile ? "scale(" + fit.scale + ")" : undefined } },
+    h("div", { ref: at, "data-declar-live": "", style: { width: fit.wide ? "min(320px, 100%)" : "fit-content", maxWidth: "100%", boxSizing: "border-box" } }, Example && h(Edge, { say }, h(Example, taken(ask)))));
+}
+/** Many in one frame, drawn one after another: one that opens over the whole page (a dialog held open) is told apart and gets a frame of its own */
+function Board({ tiles, color }) {
+  const [step, next] = React.useState(0), [own, leave] = React.useState([]), shown = React.useRef(new Set());
+  const order = React.useRef([]); for (const t of tiles) if (!order.current.includes(t.id)) { order.current.push(t.id); if (Object.hasOwn(made, t.name)) made[t.name]().catch(() => 0) }
+  const now = order.current[step], here = now !== undefined && tiles.some(t => t.id === now);
+  React.useEffect(() => {
+    if (now === undefined) return;
+    if (!here) { next(step + 1); return }
+    tell({ drawing: now }); before.current = new Set(document.body.children);
+    const slow = setTimeout(() => next(n => n === step ? step + 1 : n), 4000);
+    return () => clearTimeout(slow);
+  }, [now, here]);
+  const before = React.useRef(null), over = el => { const r = el.getBoundingClientRect(), seen = e => { const b = e.getBoundingClientRect(); return b.width > 1 && b.height > 1 && b.right > 0 && b.bottom > 0 && getComputedStyle(e).visibility !== "hidden" }; return !/^(SCRIPT|STYLE|LINK|NEXTJS-PORTAL|NEXT-ROUTE-ANNOUNCER)$/.test(el.tagName) && (seen(el) || [...el.querySelectorAll("*")].some(seen)) };
+  const finish = id => {
+    if (id !== order.current[step]) return;
+    if ([...document.body.children].some(el => !before.current.has(el) && over(el))) { leave(had => [...had, id]); tell({ own: id }) }
+    next(step + 1);
+  };
+  return tiles.filter(t => !own.includes(t.id) && order.current.indexOf(t.id) <= step).map(t => h("div", { key: t.id, style: { position: "absolute", left: t.x, top: t.y, width: t.w, height: t.h, borderRadius: t.r, overflow: "hidden", contain: "strict", contentVisibility: "auto", background: color, display: "flex", alignItems: "center", justifyContent: "center" } },
+    h(One, { ask: t, tile: t, say: said => { tell({ ...said, id: t.id }); if (said.failed) finish(t.id) }, done: () => finish(t.id) })));
+}
+export default function Stage() {
+  const [now, set] = React.useState(asked), [color, paint] = React.useState(undefined), at = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (options.hide) for (const el of document.body.children) if (!el.contains(at.current)) el.style.setProperty("display", "none", "important");
+    mode(now.dark); paint(pageColor(!!now.tiles));
+    if (now.tiles) document.body.style.setProperty("overflow", "hidden", "important");
+  }, [now.dark]);
+  React.useEffect(() => {
+    if (!closed) return;
+    // Nothing in the frame takes the keyboard before someone touches it
+    let touched = false; const focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (options) { if (touched) focus.call(this, options) };
+    const touch = () => { touched = true }; for (const name of ["pointerdown", "keydown"]) window.addEventListener(name, touch, true);
+    const hear = event => { if (event.source === window.parent && event.data && event.data.declar) set(had => ({ ...had, ...event.data.declar, name: had.name })) };
+    window.addEventListener("message", hear);
+    // What just happened, in a word: Declar's page says it under the component
+    let chose = false; const text = el => (el.innerText || "").trim().split("\\n")[0].slice(0, 60);
+    const press = event => { const item = event.target.closest && event.target.closest("[role^=menuitem], [role=option]"), button = event.target.closest && event.target.closest("button, a, [role=button]"); if (item) { chose = true; tell({ event: "Chose " + text(item) }) } else if (button && !button.hasAttribute("aria-expanded")) tell({ event: "Clicked" }) };
+    window.addEventListener("click", press, true);
+    const watch = new MutationObserver(list => { for (const m of list) if (touched && m.oldValue !== null && m.target.getAttribute("aria-expanded") !== m.oldValue) { const open = m.target.getAttribute("aria-expanded") === "true"; if (open || !chose) tell({ event: open ? "Opened" : "Closed" }); chose = false } });
+    watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-expanded"], attributeOldValue: true });
+    tell({ ready: true });
+    return () => { window.removeEventListener("message", hear); window.removeEventListener("click", press, true); for (const name of ["pointerdown", "keydown"]) window.removeEventListener(name, touch, true); HTMLElement.prototype.focus = focus; watch.disconnect() };
+  }, []);
+  const inside = h("div", { ref: at, style: now.tiles ? { position: "absolute", inset: 0 } : { minHeight: "100vh", padding: "24px 0", boxSizing: "border-box", display: "grid", placeItems: "center" } },
+    color && (now.tiles ? h(Board, { tiles: Array.isArray(now.tiles) ? now.tiles : [], color }) : h(One, { ask: now, say: tell })));
+  return options.wrap ? h("div", { className: options.wrap, style: { minHeight: 0, height: "auto", display: "block" } }, inside) : inside;
 }
 `
 
@@ -302,7 +392,7 @@ export function openDoor(parent: () => string): Promise<Door> {
   })
 }
 /** Where a component is live: the frame's address. Its sandbox is allow-scripts and nothing more */
-export const frameAt = (door: Door, ask: { name: string; props?: Record<string, unknown>; dark?: boolean }) => door.origin + (door.to?.page ?? '/') + '#' + encodeURIComponent(JSON.stringify(ask))
+export const frameAt = (door: Door, ask: { name?: string; tiles?: true; props?: Record<string, unknown>; dark?: boolean }) => door.origin + (door.to?.page ?? '/') + '#' + encodeURIComponent(JSON.stringify(ask))
 
 /** Vite makes an app's packages ready while the first page asks for them, and then tells the page to load again over a socket the
  *  frame doesn't have. So everything the page needs is asked for once before anyone sees it, until none of it is out of date */
