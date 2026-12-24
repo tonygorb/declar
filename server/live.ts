@@ -71,7 +71,17 @@ export function wrapperOf(css: string[]) {
     if (first && !/^(dark|light|group|peer)$/.test(first)) under.set(first, (under.get(first) ?? 0) + 1)
   }
   const [name, n] = [...under].sort((a, b) => b[1] - a[1])[0] ?? ['', 0]
-  return n >= 20 && n > rules / 3 ? name : undefined
+  if (n >= 20 && n > rules / 3) return name
+  // Fewer sit under it, but it sets the letters and their color for all that is inside it, and rules for plain elements sit under it
+  const all = css.join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
+  return [...all.matchAll(/(?<=^|[{}])\s*\.([\w-]+)\s*\{([^{}]*)\}/g)].map(m => ({ name: m[1], sets: /(^|[;\s])font(-family)?\s*:/.test(m[2]) && /(^|[;\s])color\s*:/.test(m[2]) }))
+    .find(c => c.sets && (all.match(new RegExp('(?<![\\w.#-])\\.' + c.name + '\\s+[^\\s,{)]', 'g'))?.length ?? 0) >= 20 && new RegExp('(?<![\\w.#-])\\.' + c.name + '\\s+(button|a|input|p|h[1-6]|ul)\\b').test(all))?.name
+}
+/** The names an app's stylesheets read and none of them gives: some apps write those while they run, which the copy doesn't. The
+ *  project's own system gives them */
+export function namesFor(css: string[], own: string) {
+  const all = css.join('\n'), given = new Set([...all.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1])), has = new Set([...own.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]))
+  return [...all.matchAll(/var\(\s*(--[\w-]+)/g)].some(m => !given.has(m[1]) && has.has(m[1])) ? own.replace(/^@import[^;\n]*(?:;|$)/gm, '').trim() : ''
 }
 
 /** A root layout with only the page left inside its body: its fonts, classes and styles stay, its menus and providers go. Undefined
@@ -137,9 +147,12 @@ const hold = () => rules((rule, own) => {
 const control = "button, input, textarea, select, a[href], [role=button], [role=switch], [role=checkbox], [role=tab]";
 const opener = "[aria-haspopup]:not([aria-haspopup=false])", popped = "[role=menu], [role=dialog], [role=alertdialog], [role=listbox], [role=tooltip], [data-radix-popper-content-wrapper] > *";
 // Something a person can see: words, a picture, a field, or an area with a color, a line or a shadow of its own
-const seen = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el), clear = c => /^transparent$|, 0\\)$|\\/ 0\\)$/.test(c); if (r.width <= 1 || r.height <= 1) { if (!(r.width > 8 || r.height > 8)) return false } if (s.visibility === "hidden" || (el.checkVisibility && !el.checkVisibility({ opacityProperty: true }))) return false;
+const ground = at => getComputedStyle(at.closest("[data-declar-tile]") || document.body).backgroundColor;
+const seen = (el, under) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el), clear = c => c === under || /^transparent$|, 0\\)$|\\/ 0\\)$/.test(c); if (r.width < .5 || r.height < .5 || (r.width <= 1 || r.height <= 1) && !(r.width > 8 || r.height > 8)) return false; if (s.visibility === "hidden" || (el.checkVisibility && !el.checkVisibility({ opacityProperty: true }))) return false;
   return /^(img|svg|canvas|video|picture|input|textarea|select|progress|meter)$/i.test(el.tagName) || [...el.childNodes].some(n => n.nodeType === 3 && n.data.trim()) || !clear(s.backgroundColor) || s.backgroundImage !== "none" || s.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some(side => parseFloat(s["border" + side + "Width"]) > 0 && s["border" + side + "Style"] !== "none" && !clear(s["border" + side + "Color"])) };
-const blank = at => !document.querySelector(popped) && ![...at.querySelectorAll("*")].some(seen);
+const blank = at => { const under = ground(at); return !document.querySelector(popped) && ![...at.querySelectorAll("*")].some(el => seen(el, under)) };
+/** Some fade in: what has an end is taken to it */
+const settled = at => { for (const a of at.getAnimations({ subtree: true })) try { if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish() } catch { /* it has no end */ } };
 const main = at => { const el = at && [...at.children].find(e => e.tagName !== "STYLE"); return el && (el.matches(control) ? el : el.querySelector(control) || el) };
 /** The states its own styles know */
 const statesOf = at => {
@@ -159,15 +172,17 @@ const pageColor = clear => {
 };
 const mode = dark => { const root = document.documentElement; root.classList.toggle("dark", dark === true); root.style.colorScheme = dark ? "dark" : "light"; if (dark) root.dataset.theme = "dark"; else if (root.dataset.theme === "dark") root.dataset.theme = "light" };
 /** Where the thing to see is: all of the frame for a panel at its edge, else what opened, else all the component draws, also what it fixes to the page's side */
-const spot = (over, el) => {
-  const all = over ? [over] : [el, ...[...el.querySelectorAll("*")].filter(seen)], rects = all.map(e => e.getBoundingClientRect()).filter(r => r.width > 1 && r.height > 1), W = innerWidth, H = innerHeight;
+/** An element's place, without what a box around it cuts off */
+const shown = (e, top) => { let { left, top: high, right, bottom } = e.getBoundingClientRect(); for (let up = e.parentElement; up && up !== top && top.contains(up); up = up.parentElement) if (getComputedStyle(up).overflow !== "visible") { const b = up.getBoundingClientRect(); left = Math.max(left, b.left); high = Math.max(high, b.top); right = Math.min(right, b.right); bottom = Math.min(bottom, b.bottom) } return { left, top: high, right, bottom } };
+const spot = (over, el, whole) => {
+  const under = ground(el), kid = [...el.children].find(e => e.tagName !== "STYLE"), all = over ? [over] : [...(kid && kid.matches(control) ? [kid] : []), ...[...el.querySelectorAll("*")].filter(e => seen(e, under))], rects = all.map(e => over ? e.getBoundingClientRect() : shown(e, el)).filter(r => r.right - r.left > 1 && r.bottom - r.top > 1), W = whole ? 1e9 : innerWidth, H = whole ? 1e9 : innerHeight, zero = whole ? -1e9 : 0;
   if (!rects.length) { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
-  const x = Math.max(0, Math.min(...rects.map(r => r.left))), y = Math.max(0, Math.min(...rects.map(r => r.top))), right = Math.min(W, Math.max(...rects.map(r => r.right))), low = Math.min(H, Math.max(...rects.map(r => r.bottom)));
+  const x = Math.max(zero, Math.min(...rects.map(r => r.left))), y = Math.max(zero, Math.min(...rects.map(r => r.top))), right = Math.min(W, Math.max(...rects.map(r => r.right))), low = Math.min(H, Math.max(...rects.map(r => r.bottom)));
   return over && getComputedStyle(over).position === "fixed" && (low - y >= H - 1 || right - x >= W - 1) ? { x: 0, y: 0, w: W, h: H } : { x, y, w: right - x, h: low - y };
 };
 /** One component. In a tile it is made smaller when it doesn't fit */
 function One({ ask, tile, say, done }) {
-  const [Example, load] = React.useState(null), [fit, setFit] = React.useState({ scale: 1, wide: false });
+  const [Example, load] = React.useState(null), [fit, setFit] = React.useState({ scale: 1, wide: false, x: 0, y: 0 });
   const at = React.useRef(null), w = tile && tile.w, tall = tile && tile.h;
   React.useEffect(() => {
     let on = true;
@@ -181,16 +196,23 @@ function One({ ask, tile, say, done }) {
       const width = el.offsetWidth, height = el.offsetHeight, box = el.getBoundingClientRect();
       // Something that only stretches (a line, a progress bar) gets a width to stretch over
       if (width < 8) setFit(had => had.wide ? had : { ...had, wide: true });
-      if (tile) { const scale = Math.max(.35, Math.min(tile.max || 1, (w - 24) / Math.max(1, width), (tall - 24) / Math.max(1, height))); setFit(had => Math.abs(had.scale - scale) < .01 ? had : { ...had, scale }) }
-      say({ drawn: { width, height, empty: blank(el) } });
+      // A tile shows what is drawn, all of it and in its middle; one too tall for that shows its start
+      if (tile) {
+        const outer = el.parentElement.getBoundingClientRect(), now = outer.width / el.parentElement.offsetWidth || 1, r = spot(null, el, true), wide = r.w / now, high = r.h / now;
+        const scale = Math.max(.35, Math.min(tile.max || 1, (w - 24) / Math.max(1, wide), (tall - 24) / Math.max(1, high)));
+        const x = (outer.x + outer.width / 2 - r.x) / now - wide / 2 + Math.max(0, wide - (w - 24) / scale) / 2, y = (outer.y + outer.height / 2 - r.y) / now - high / 2 + Math.max(0, high - (tall - 24) / scale) / 2;
+        setFit(had => Math.abs(had.scale - scale) < .01 && Math.abs(had.x - x) < 1 && Math.abs(had.y - y) < 1 ? had : { ...had, scale, x, y });
+      }
+      // On its own page the room it needs counts what it draws past its own box, on either side of its middle
+      const all = spot(null, el, true), middle = box.y + box.height / 2;
+      say({ drawn: { width, height: tile ? height : Math.max(height, 2 * (all.y + all.h - middle), 2 * (middle - all.y)), empty: blank(el) } });
     };
     const watch = new ResizeObserver(size); watch.observe(at.current); size();
     let on = true;
     frames().then(() => { if (on && done) done() });
-    const look = end => {
+    const look = () => {
       if (!on || !at.current) return;
-      // Empty for a moment is not empty: some fade in, some wait for a call. Told again once it has settled
-      if (end && blank(at.current)) say({ drawn: { width: at.current.offsetWidth, height: at.current.offsetHeight, empty: true, settled: true } }); else if (end) size();
+      size();
       say({ states: statesOf(at.current), ...(at.current.querySelector(opener) ? { opens: true } : {}) });
       if (tile) return;
       // What it opened over the page is what there is to see: its place, so Declar can put that in the middle
@@ -200,8 +222,11 @@ function One({ ask, tile, say, done }) {
       if (key !== last) { last = key; say({ box, color: getComputedStyle(document.body).backgroundColor }) }
     };
     // What opens settles after a moment, and may move once more when its pictures and fonts are in
-    let last = ""; const later = [300, 700, 1500, 3000].map(ms => setTimeout(() => look(ms === 3000), ms));
-    return () => { on = false; later.forEach(clearTimeout); watch.disconnect() };
+    let last = ""; const later = [300, 700, 1500, 3000].map(ms => setTimeout(look, ms));
+    // Empty for a moment is not empty: some fade in, some wait for a call or until they are on screen. Judged once, after 3 s in sight
+    const judge = async () => { if (on && at.current && blank(at.current)) { settled(at.current); await frames(); if (on && at.current) { const { offsetWidth: width, offsetHeight: height } = at.current; if (blank(at.current)) say({ drawn: { width, height, empty: true, settled: true } }); else size() } } };
+    const near = new IntersectionObserver(all => { if (all.some(e => e.isIntersecting)) { near.disconnect(); later.push(setTimeout(judge, 3000)) } }); near.observe(tile ? at.current.closest("[data-declar-tile]") : document.documentElement);
+    return () => { on = false; later.forEach(clearTimeout); watch.disconnect(); near.disconnect() };
   }, [Example, w, tall]);
   React.useEffect(() => {
     const el = ask.force && Example && (ask.part ? document.querySelector('[data-declar-part="' + String(ask.part).replace(/\\W/g, "") + '"]') : main(at.current)); if (!el) return;
@@ -216,7 +241,7 @@ function One({ ask, tile, say, done }) {
     const soon = [0, 100, 250].map(ms => setTimeout(alone, ms)); return () => soon.forEach(clearTimeout);
   }, [Example]);
   const room = tile ? Math.max(w - 32, 352) + "px" : "calc(100vw - 48px)";
-  return h("div", { style: { width: room, display: "grid", justifyItems: "center", flex: "none", transform: tile ? "scale(" + fit.scale + ")" : undefined } },
+  return h("div", { style: { width: room, display: "grid", justifyItems: "center", flex: "none", transform: tile ? "scale(" + fit.scale + ") translate(" + fit.x + "px," + fit.y + "px)" : undefined } },
     h("div", { ref: at, "data-declar-live": "", style: { width: ask.full ? "100%" : fit.wide ? "min(320px, 100%)" : "fit-content", ...(ask.full ? { display: "grid", justifyItems: "center" } : {}), maxWidth: "100%", boxSizing: "border-box" } }, Example && h(Edge, { say }, h(Example, taken(ask)))));
 }
 /** Many in one frame, drawn one after another: one that opens over the whole page (a dialog held open) is told apart and gets a frame of its own */
@@ -231,13 +256,13 @@ function Board({ tiles, color }) {
     const slow = setTimeout(() => next(n => n === step ? step + 1 : n), 4000);
     return () => clearTimeout(slow);
   }, [now, here]);
-  const before = React.useRef(null), over = el => { const r = el.getBoundingClientRect(), seen = e => { const b = e.getBoundingClientRect(); return b.width > 1 && b.height > 1 && b.right > 0 && b.bottom > 0 && getComputedStyle(e).visibility !== "hidden" }; return !/^(SCRIPT|STYLE|LINK|NEXTJS-PORTAL|NEXT-ROUTE-ANNOUNCER)$/.test(el.tagName) && (seen(el) || [...el.querySelectorAll("*")].some(seen)) };
+  const before = React.useRef(new Set(document.body.children)), over = el => { const r = el.getBoundingClientRect(), seen = e => { const b = e.getBoundingClientRect(); return b.width > 1 && b.height > 1 && b.right > 0 && b.bottom > 0 && getComputedStyle(e).visibility !== "hidden" }; return !/^(SCRIPT|STYLE|LINK|NEXTJS-PORTAL|NEXT-ROUTE-ANNOUNCER)$/.test(el.tagName) && (seen(el) || [...el.querySelectorAll("*")].some(seen)) };
   const finish = id => {
     if (id !== order.current[step]) return;
     if ([...document.body.children].some(el => !before.current.has(el) && over(el))) { leave(had => [...had, id]); tell({ own: id }) }
     next(step + 1);
   };
-  return tiles.filter(t => !own.includes(t.id) && order.current.indexOf(t.id) <= step).map(t => h("div", { key: t.id, style: { position: "absolute", left: t.x, top: t.y, width: t.w, height: t.h, borderRadius: t.r, overflow: "hidden", contain: "strict", contentVisibility: "auto", background: color, display: "flex", alignItems: "center", justifyContent: "center" } },
+  return tiles.filter(t => !own.includes(t.id) && order.current.indexOf(t.id) <= step).map(t => h("div", { key: t.id, "data-declar-tile": "", style: { position: "absolute", left: t.x, top: t.y, width: t.w, height: t.h, borderRadius: t.r, overflow: "hidden", contain: "strict", contentVisibility: "auto", background: color, display: "flex", alignItems: "center", justifyContent: "center" } },
     h(One, { ask: t, tile: t, say: said => { tell({ ...said, id: t.id }); if (said.failed) finish(t.id) }, done: () => finish(t.id) })));
 }
 export default function Stage() {
@@ -246,6 +271,10 @@ export default function Stage() {
     if (options.hide) for (const el of document.body.children) if (!el.contains(at.current)) el.style.setProperty("display", "none", "important");
     mode(now.dark); paint(pageColor(!!now.tiles));
     if (now.tiles) document.body.style.setProperty("overflow", "hidden", "important");
+    // The space around it is the page's it stands on: without it, the component itself is in the middle
+    // First on the page: what the app's own stylesheets say wins
+    if (options.names && !document.getElementById("declar-names")) { const names = document.createElement("style"); names.id = "declar-names"; names.textContent = options.names; document.head.prepend(names) }
+    if (!document.getElementById("declar-middle")) { const bare = document.createElement("style"), first = "[data-declar-live] > :nth-child(1 of :not(style))", last = "[data-declar-live] > :nth-last-child(1 of :not(style))"; bare.id = "declar-middle"; bare.textContent = "[data-declar-live] > * { margin-left: 0 !important; margin-right: 0 !important } " + first + " { margin-top: 0 !important } " + last + " { margin-bottom: 0 !important }"; document.head.append(bare) }
     // Held open to be looked at: it's there at once
     if (now.held) { const still = document.createElement("style"); still.textContent = "*, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition: none !important }"; document.head.append(still) }
   }, [now.dark]);
@@ -290,12 +319,12 @@ export default function Stage() {
 type Set = { files: Map<string, string>; /** The page's address in the app */ page: string; base: string; /** Where Next puts what it makes */ dist: string }
 const slug = (id: string, i: number) => 'e' + i + '-' + id.replace(/[^\w-]+/g, '-')
 /** The files that make the copy open on a component: written in the copy only */
-export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<string, Example>): Set {
+export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<string, Example>, /** The project's own system, as a stylesheet */ system = ''): Set {
   const files = new Map<string, string>(), folder = folderIn(repo, root), typed = existsSync(join(repo.path, root, 'tsconfig.json')), end = typed ? '.tsx' : '.jsx'
   const imports = Object.keys(examples).map((id, i) => JSON.stringify(id) + ': () => import("./' + slug(id, i) + '")').join(', ')
   Object.entries(examples).forEach(([id, e], i) => files.set(folder + '/' + slug(id, i) + end, e.code))
-  const sheets = repoFiles(repo, ['*.css', '*.scss', '*.less'], 1_000_000).map(f => textAt(repo, f) ?? ''), wrap = wrapperOf(sheets)
-  const put = (options: object) => files.set(folder + '/stage' + end, (typed ? '// @ts-nocheck\n' : '') + stage(imports, { ...options, ...(wrap ? { wrap } : {}) }))
+  const sheets = repoFiles(repo, ['*.css', '*.scss', '*.less'], 1_000_000).map(f => textAt(repo, f) ?? ''), wrap = wrapperOf(sheets), names = namesFor(sheets, system)
+  const put = (options: object) => files.set(folder + '/stage' + end, (typed ? '// @ts-nocheck\n' : '') + stage(imports, { ...options, ...(wrap ? { wrap } : {}), ...(names ? { names } : {}) }))
   const from = (file: string, to: string) => { const path = posix.relative(posix.dirname(file), to); return path.startsWith('.') ? path : './' + path }
   const own = (file: string) => posix.join(root || '.', file), there = (names: string[]) => names.map(own).find(f => existsSync(join(repo.path, f)))
   const config = there(['ts', 'mts', 'js', 'mjs', 'cjs'].map(e => (kind.name === 'next' ? 'next' : 'vite') + '.config.' + e)), settings = config ? textAt(repo, config)! : ''
@@ -513,7 +542,7 @@ function refusedFolder(tmp: string, output: string) {
   for (let at = realpathSync(tmp); at !== dirname(at); at = dirname(at)) { const mode = statSync(at).mode; if (mode & 0o022 && !(mode & 0o1000)) return 'other people on this computer can change the folder ' + at + ', and your app’s tools refuse to run below it' }
   return undefined
 }
-export async function runCopy(repo: Repo, root: string, examples: () => Record<string, Example>, door: Door, signal: AbortSignal, /** The person was told that this computer can't close the copy off, and said yes */ unlocked = false, /** An example that kept the whole page from being built, left out from then on */ dropped: (id: string, why: string) => void = () => undefined): Promise<Copy> {
+export async function runCopy(repo: Repo, root: string, examples: () => Record<string, Example>, door: Door, signal: AbortSignal, /** The person was told that this computer can't close the copy off, and said yes */ unlocked = false, /** An example that kept the whole page from being built, left out from then on */ dropped: (id: string, why: string) => void = () => undefined, system: () => string = () => ''): Promise<Copy> {
   if (!canBox() && !unlocked) throw new NotLive('this computer can’t close the copy off')
   const kind = kindOf(repo, root), id = 'parts-' + process.pid + '-' + randomUUID(), dir = join(dataPath, 'runtime', id), home = dir + '-home', walls = dir + '-box'
   let child: ChildProcess | undefined, fonts: Awaited<ReturnType<typeof fontDoor>> | undefined, output = '', over = false
@@ -531,7 +560,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     /** What the copy opens on, with the app's own stylesheets asking the door for Google's fonts */
     const without = new Map<string, string>(), kept = () => Object.fromEntries(Object.entries(examples()).filter(([id, e]) => without.get(id) !== e.code))
     const setNow = () => {
-      const set = setFor(repo, root, kind, kept())
+      const set = setFor(repo, root, kind, kept(), system())
       for (const file of repoFiles(repo, ['*.css', '*.scss', '*.less', '*.html'], 1_000_000)) { const text = set.files.get(file) ?? (mayCopy(repo, file) ? textAt(repo, file) : undefined), swapped = text && google.swap(text); if (swapped && swapped !== text) set.files.set(file, swapped) }
       return set
     }

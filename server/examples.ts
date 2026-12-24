@@ -22,13 +22,24 @@ const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '
 const code = ['*.tsx', '*.jsx', '*.ts', '*.js', '*.mjs']
 const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
 /** A source file of the app. Never one a name or a link leads to outside it, a hidden one, or one that isn't code: the text goes to an agent */
-export function textOf(repo: Repo, file: string) {
+export function textOf(repo: Repo, file: string, /** Set for a component whose source is a stylesheet */ styles = false) {
   try {
     const root = realpathSync(repo.path), at = realpathSync(resolve(root, file)), inside = at.slice(root.length + 1)
-    if (!at.startsWith(root + sep) || !statSync(at).isFile() || inside.split(sep).some(part => part.startsWith('.')) || !/\.(m?[jt]sx?|cjs|cts)$/.test(inside)) return undefined
+    if (!at.startsWith(root + sep) || !statSync(at).isFile() || inside.split(sep).some(part => part.startsWith('.')) || !(styles ? sheet : /\.(m?[jt]sx?|cjs|cts)$/).test(inside)) return undefined
     return readFileSync(at, 'utf8')
   } catch { return undefined }
 }
+const sheet = /\.(css|scss|less)$/
+/** A component written only in a stylesheet: the rules for the classes its example has, whole with what they stand in */
+export function rulesOf(text: string, example: string) {
+  const names = [...example.matchAll(/class(?:Name)?=["']([^"']+)["']/g)].flatMap(m => m[1].split(/\s+/)).filter(Boolean); if (!names.length) return text
+  const has = new RegExp('\\.(' + names.map(n => n.replace(/[^\w-]/g, '\\$&')).join('|') + ')(?![\\w-])'), out: string[] = []
+  let depth = 0, start = 0
+  for (let i = 0; i < text.length; i++) if (text[i] === '{') depth++; else if (text[i] === '}' && --depth === 0) { const rule = text.slice(start, i + 1).trim(); if (has.test(rule.replace(/\/\*[\s\S]*?\*\//g, ''))) out.push(rule); start = i + 1 }
+  return out.join('\n') || text
+}
+/** What a component is written in: its code, or its rules */
+export const writtenIn = (repo: Repo, item: { source: string; example: string }) => { const file = item.source.replace(/#.*$/, ''); return !file ? undefined : sheet.test(file) ? (t => t && rulesOf(t, item.example))(textOf(repo, file, true)) : textOf(repo, file) }
 /** Packages that only work on a server, or that run code while the app is built */
 const serverOnly = /^(server-only|vite|vitest|webpack|rollup|rolldown|esbuild|tsup|turbo|terser|typescript|@swc\/core|@babel\/(core|parser|traverse)|babel-plugin-.*|postcss|tailwindcss|eslint|prettier|express|react-scripts|@vitejs\/.*|@tailwindcss\/(vite|postcss|cli)|next\/dist\/(?!shared\/lib\/[\w-]*context(\.shared-runtime)?$).*|vite\/.*|next\/(headers|server|cache|after|og)|react-dom\/server.*|fs-extra|child_process|.*\.macro|.*\/macro)$/
 
@@ -110,7 +121,7 @@ export function wantedExamples(repo: Repo, system: System, all = false): Wanted[
   const kept = keptExamples(repo), files = repoFiles(repo, code, 1_000_000).filter(f => !/\.(test|spec|stories|d)\.\w+$|(^|\/)(__tests__|__mocks__|e2e|tests?)\//.test(f)), texts = new Map<string, string>()
   const read = (file: string) => { if (!texts.has(file)) texts.set(file, textOf(repo, file) ?? ''); return texts.get(file)! }
   return Object.entries(system.components).flatMap(([id, item]) => {
-    const file = item.source.replace(/#.*$/, ''), text = file && textOf(repo, file)
+    const file = item.source.replace(/#.*$/, ''), text = writtenIn(repo, item)
     if (!text) return []
     const name = exportName(item) ?? '', of = hash(partNamed(text, name))
     const failed = kept.not[id]?.of === of ? kept.not[id] : undefined
@@ -147,7 +158,7 @@ Rules:
 - When a component can't be drawn this way, give null, and say why in one short sentence in "reasons". When it never draws anything itself, only sets a value or passes on what is inside it, start that sentence with "Nothing to draw:".
 Answer with only one JSON object, its keys the ids below: {"files": {"id": "the file's text" or null}, "reasons": {"id": "why"}, "width": {"id": 390}, "more": {"id": [{"title": "Checkbox items", "file": "the file's text"}]}}
 
-` + [...new Map(wanted.map(w => [w.file, w.text]))].map(([file, text]) => `# File ${at(file)}\n\`\`\`\n${text}\n\`\`\``).join('\n\n') + '\n\n' + wanted.map(w => `## id: ${w.id}\n${w.name ? 'Component: ' + w.name + ', in ' : 'In '}${at(w.file)}\n` + (w.uses.length ? w.uses.map(u => `Used in ${at(u.file)}, line ${u.line}:\n\`\`\`\n${u.text}\n\`\`\``).join('\n') : w.example ? 'As the design system writes it:\n```\n' + w.example + '\n```' : 'The app uses it nowhere.') + (w.again ? `\nThis is the second and last try. The first ${w.again.code ? 'one was:\n\`\`\`\n' + w.again.code + '\n\`\`\`\nWhat went wrong' : 'had none, because'}: ${w.again.why}\nFind another way to show it. You may import the context, store or package the component itself reads and give it made-up values. One that shows something only after a call or an event gets a button that makes that call, and makes it once as it opens. Show the part a person would see, even without its data.` : '')).join('\n\n')
+` + [...new Map(wanted.map(w => [w.name ? w.file : w.id, w]))].map(([, { file, text }]) => `# File ${at(file)}\n\`\`\`\n${text}\n\`\`\``).join('\n\n') + '\n\n' + wanted.map(w => `## id: ${w.id}\n${w.name ? 'Component: ' + w.name + ', in ' : 'In '}${at(w.file)}\n` + (w.uses.length ? w.uses.map(u => `Used in ${at(u.file)}, line ${u.line}:\n\`\`\`\n${u.text}\n\`\`\``).join('\n') : w.example ? 'As the design system writes it:\n```\n' + w.example + '\n```' : 'The app uses it nowhere.') + (w.again ? `\nThis is the second and last try. The first ${w.again.code ? 'one was:\n\`\`\`\n' + w.again.code + '\n\`\`\`\nWhat went wrong' : 'had none, because'}: ${w.again.why}\nFind another way to show it. You may import the context, store or package the component itself reads and give it made-up values. One that shows something only after a call or an event gets a button that makes that call, and makes it once as it opens. Show the part a person would see, even without its data.` : '')).join('\n\n')
 }
 /** Every example the copy holds: a component's own, and the ones for more of its parts */
 export const allDrawn = (made: Record<string, Example>) => Object.fromEntries(Object.entries(made).flatMap(([id, e]) => [[id, e], ...(e.more ?? []).map((m, i) => [id + '~' + i, { code: m.code, of: e.of }] as [string, Example])]))
@@ -157,7 +168,7 @@ export const failedExample = (repo: Repo, id: string, why: string) => keepExampl
   const [, main, n] = /^(.*)~(\d)$/.exec(id) ?? []
   if (main && had.made[main]?.more) return { ...had, made: { ...had.made, [main]: { ...had.made[main], more: had.made[main].more!.filter((_, i) => i !== Number(n)) } } }
   const { [id]: e, ...made } = had.made
-  return e ? { made, not: { ...had.not, [id]: { why: why.slice(0, 300), of: e.of, code: e.code, ...(e.again ? { last: true as const } : {}) } } } : had
+  return e ? { made, not: { ...had.not, [id]: { why: why.replace(/\x1b\[[\d;]*m/g, '').slice(0, 300), of: e.of, code: e.code, ...(e.again ? { last: true as const } : {}) } } } : had
 })
 /** The agent's answer, each example read before it is kept */
 export function takeExamples(repo: Repo, root: string, wanted: Wanted[], said: string): Kept {

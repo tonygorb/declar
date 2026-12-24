@@ -5,7 +5,7 @@ import { parse } from '@babel/parser'
 import type { Repo } from '../shared/workspace.ts'
 import { exportName, type System } from '../shared/system.ts'
 import { repoFiles } from './adopt.ts'
-import { keptExamples, partNamed, textOf } from './examples.ts'
+import { keptExamples, partNamed, textOf, writtenIn } from './examples.ts'
 import { choicesOf, docOf } from './props.ts'
 
 type Node = { type: string; start: number; end: number; [key: string]: any }
@@ -66,9 +66,11 @@ function controlsOf(text: string, file: string, name: string): Omit<Control, 'la
 const word = (text: string) => text.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase()
 
 export function liveDoc(repo: Repo, system: System, id: string): LiveDoc | undefined {
-  const item = system.components[id], file = item?.source.replace(/#.*$/, ''), text = file ? textOf(repo, file) : undefined
+  const item = system.components[id], file = item?.source.replace(/#.*$/, ''), text = item && writtenIn(repo, item)
   if (!item || !file || !text) return undefined
-  const name = exportName(item) ?? item.name
+  const name = exportName(item)
+  // Written only in a stylesheet: nothing to import, and its example is the code to copy
+  if (!name) return { source: { file, text: text.trim() }, usage: item.example ? [item.example.trim()] : [], controls: [], uses: [], parts: 1 }
   let given: string[] = []
   try { given = exportsIn(read(text)) } catch { /* read without its parts */ }
   const parts = given.filter(n => n !== name && n.startsWith(name) && /^[A-Z]/.test(n))
@@ -79,7 +81,7 @@ export function liveDoc(repo: Repo, system: System, id: string): LiveDoc | undef
   let from: string | undefined
   const base = posix.basename(file).replace(/\.\w+$/, ''), stem = base === 'index' ? posix.basename(posix.dirname(file)) : base
   for (const f of files) {
-    const body = textOf(repo, f) ?? '', at = new RegExp('import[^;]*?\\b' + name + '\\b[^;]*?from\\s*([\'"])([^\'"]*' + stem.replace(/[^\w-]/g, '\\$&') + '(?:\\.\\w+)?)\\1').exec(body)
+    const body = textOf(repo, f) ?? '', at = new RegExp('import[^;]*?\\b' + name + '\\b[^;]*?from\\s*([\'"])((?:[^\'"]*/)?' + stem.replace(/[^\w-]/g, '\\$&') + '(?:\\.\\w+)?)\\1').exec(body)
     if (!at) continue
     // The app's own way of writing it: a path from the app's root before one from where another file lies
     if (!from || /^\./.test(from) && !/^\./.test(at[2])) from = at[2]
@@ -143,8 +145,11 @@ export function liveDoc(repo: Repo, system: System, id: string): LiveDoc | undef
     // Written the way most apps write it
     const quotes = (t: string) => t.replace(/(?<=[\w-]=)'([^'"\n{}<>]*)'/g, '"$1"')
     const indent = /[ \t]*$/.exec(code.slice(0, top.start))![0].length, push = (piece: Piece) => { if (piece !== '') out.usage.push(typeof piece === 'string' ? quotes(piece) : piece) }, clean = (t: string) => t.replace(new RegExp('\\n[ \\t]{1,' + Math.max(1, indent) + '}', 'g'), '\n')
-    const names = new Set<string>(); walk(top, n => { if (n.type === 'JSXOpeningElement' && given.includes(n.name.name)) names.add(n.name.name) })
-    push('import { ' + [...names].sort().join(', ') + ' } from "' + (from ?? '/' + file.replace(/\.\w+$/, '')) + '"\n\n')
+    const names = new Set<string>(); walk(top, n => { if (n.type === 'JSXOpeningElement' && (n.name.name === name || given.includes(n.name.name))) names.add(n.name.name) })
+    // Brought in the way the example does, which runs: a file's one default thing has no braces
+    const alone = (tree.body as Node[]).some(n => n.type === 'ImportDeclaration' && n.specifiers.some((s: Node) => s.type === 'ImportDefaultSpecifier' && s.local.name === name)); if (alone) names.delete(name)
+    const taken = [alone ? name : '', names.size ? '{ ' + [...names].sort().join(', ') + ' }' : ''].filter(Boolean).join(', ')
+    push('import ' + taken + ' from "' + (from ?? '/' + file.replace(/\.\w+$/, '')) + '"\n\n')
     for (const e of edits.sort((a, b) => a.start - b.start)) { if (e.start < at) continue; push(clean(code.slice(at, e.start))); if (e.piece) push(e.piece); at = e.end }
     push(clean(code.slice(at, top.end)))
     if (from) out.from = from

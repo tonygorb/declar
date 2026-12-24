@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
 import { providerNames } from '../shared/workspace.ts'
-import { applyChanges, type System } from '../shared/system.ts'
+import { applyChanges, writeCss, type System } from '../shared/system.ts'
 import { importRun, repoFiles } from './adopt.ts'
 import { canBox } from './box.ts'
 import { managerOf } from './capture.ts'
@@ -53,10 +53,10 @@ export function startRequest(stuck: Stuck | undefined, detail?: string) {
 /** Why one can't be shown, in the few words its tile has room for (design, 24 Dec 11:45Z), and whether a fix could help */
 export function shortly(why: string): { say: string; fix: boolean } {
   if (/^nothing to draw/i.test(why)) return { say: 'It has nothing to draw', fix: false }
-  if (/must be used within|\bprovider\b|\bcontext\b|\bstore\b/i.test(why)) return { say: 'It needs something only your app sets up', fix: true }
-  if (/\b(data|database|server|fetch\w*|api|quer(y|ies)|session)\b/i.test(why) && !/^The example/.test(why)) return { say: 'It needs data from your app’s server', fix: true }
   if (/^(The example|The agent|It drew nothing|There is no example)/.test(why)) return { say: 'I couldn’t write an example for it', fix: true }
-  return /error|undefined|null|not a function|Cannot|kept the page busy|can’t be built|Its code didn’t load|Invalid/i.test(why) ? { say: 'It stopped with an error', fix: true } : { say: 'I couldn’t write an example for it', fix: true }
+  if (/must be used within|\bprovider\b|\bcontext\b|\bstore\b/i.test(why)) return { say: 'It needs something only your app sets up', fix: true }
+  if (/\b(data|database|server|fetch\w*|api|quer(y|ies)|session)\b/i.test(why)) return { say: 'It needs data from your app’s server', fix: true }
+  return /error|undefined|null|not a function|not found|Can.t|Cannot|kept the page busy|can’t be built|Its code didn’t load|Invalid/i.test(why) ? { say: 'It stopped with an error', fix: true } : { say: 'I couldn’t write an example for it', fix: true }
 }
 
 export function liveState(repo: Repo) {
@@ -95,7 +95,7 @@ async function begin(repo: Repo, run: Run) {
     // An app that can't run costs the person no agent usage
     kindOf(repo, rootOf(repo))
     void write(repo, run)
-    const copy = await runCopy(repo, rootOf(repo), () => allDrawn(keptExamples(repo).made), door!, run.stop.signal, !!readData<Yes>(repo, 'live.json', {}).open, (id, why) => { failedExample(repo, id, why); void write(repo, run) })
+    const copy = await runCopy(repo, rootOf(repo), () => allDrawn(keptExamples(repo).made), door!, run.stop.signal, !!readData<Yes>(repo, 'live.json', {}).open, (id, why) => { failedExample(repo, id, why); void write(repo, run) }, () => writeCss(componentsNow(repo)))
     if (run.stop.signal.aborted) return copy.stop()
     run.copy = copy
     run.state = 'ready'

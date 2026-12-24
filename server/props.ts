@@ -82,7 +82,7 @@ export function choicesOf(text: string, name: string): { prop: string; words: st
   visit(tree, '')
   // A file with several parts keeps looks for one of them: a part has only the ones its own code reads
   const body = (tree.body as Node[]).map(node => ({ node, own: (node.declaration as Node | undefined) ?? node })).find(({ own }) => (own.id as Node | undefined)?.name === name || (own.declarations as Node[] | undefined)?.some(d => (d.id as Node).name === name))?.node
-  const own = body ? text.slice(body.start as number, body.end as number) : undefined, read = own === undefined ? found : found.filter(f => !f.named || f.named === name || new RegExp('\\b' + f.named.replace(/\$/g, '\\$') + '\\b').test(own))
+  const own = body ? text.slice(body.start as number, body.end as number) : undefined, read = own === undefined ? found : found.filter(f => !f.named || f.named.toLowerCase().replace(/(variants?|styles?|classes)$/, '') === name.toLowerCase() || new RegExp('\\b' + f.named.replace(/\$/g, '\\$') + '\\b').test(own))
   const picked = read.find(f => f.named.toLowerCase().startsWith(name.toLowerCase())) ?? (read.length === 1 ? read[0] : undefined), config = picked?.config
   if (!config) return []
   const usual = objectAt(config, 'defaultVariants')

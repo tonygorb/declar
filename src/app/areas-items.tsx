@@ -1,5 +1,6 @@
 // Components (Storybook's docs pattern, D024) and Guidelines (a reading page), read from system.components and system.guidelines.
 import { CodeBlock, Copy, Highlighted } from './code-block.tsx'
+import { langOf } from './syntax.ts'
 import { ControlField, LiveBoard, LiveMain, LiveMode, LiveRow, LiveTile, codeOf, darkMode, keyOf, useLive, type Ask, type LiveState, type Props, type Said } from './live.tsx'
 import type { LiveDoc, Value } from '../../server/live-doc.ts'
 import { request } from '../api.ts'
@@ -114,6 +115,9 @@ export function Specimen({ system, kind, mode, name, variant, lost }: { system: 
 // ---------- Components
 /** They open in the mode Declar is shown in, as Preview does: a phone has no picker, so Dark would show Light pictures */
 export const shownIn = (modes: string[]) => modes.find(m => m.toLowerCase() === (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')) ?? modes[0] ?? ''
+/** Both tries failed: why, and a fix to ask for where one could help (design cp-one-cant) */
+const Unshown = ({ className, name, cant, onAsk }: { className: string; name: string; cant: { say: string; fix: boolean }; onAsk?: () => void }) => <div className={cx(className, 'none')}><b>Can’t be shown yet</b><span>{cant.say}</span>
+  {cant.fix && onAsk && <button className="d-btn primary" aria-label={'Ask Declar to fix ' + name} onClick={event => { event.preventDefault(); event.stopPropagation(); onAsk() }}>Ask Declar to fix</button>}</div>
 export const fixAsk = (name: string) => 'Fix ' + name + ' so it can be shown live.'
 export function Components(p: AreaProps) {
   const { workspace } = p
@@ -146,8 +150,8 @@ export function Components(p: AreaProps) {
   // The ones with a picture come first (sc-components-some-pictures)
   if (!live) shown.sort((a, b) => Number(!usages.get(a[0])?.first) - Number(!usages.get(b[0])?.first))
   const about = (id: string, item: { name: string; source: string }) => <>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <><Icon name="warning" size={14} />Source file missing</> : found?.has(item.source) ? caption(found.get(item.source)!) : usages.get(id)?.count ? usedLine(usages.get(id)!) : item.source}</>
-  // Both tries failed: why, and a fix to ask for where one could help (design cp-one-cant; a phone shows the reason until its frame is approved)
-  const Cant = ({ id, name }: { id: string; name: string }) => { const cant = live!.components[id].cant!; return <div className={cx(json ? 't' : 'stage', 'none', 'ltile')}><b>Can’t be shown yet</b><span>{cant.say}</span>{cant.fix && p.onAsk && !p.readOnly && !p.compact && <button className="d-btn primary" onClick={event => { event.preventDefault(); event.stopPropagation(); p.onAsk!(fixAsk(name), ['component:' + id]) }}>Ask Declar to fix</button>}</div> }
+  // A phone shows the reason alone until its frame is approved
+  const Cant = ({ id, name }: { id: string; name: string }) => <Unshown className={cx(json ? 't' : 'stage', 'ltile')} name={name} cant={live!.components[id].cant!} onAsk={p.onAsk && !p.readOnly && !p.compact ? () => p.onAsk!(fixAsk(name), ['component:' + id]) : undefined} />
   // With none, no mode to show them in: "0 components" and no picker (sc-components-empty, build questions 16 Dec 23:00)
   return <Frame p={p}>{p.bar}
     <PageHeadShim title="Components" line={line} acts={running ? <LiveMode modes={modes} mode={mode} setMode={setMode} /> : inMode && !read ? <ModePick modes={modes} mode={mode} setMode={setMode} /> : undefined}
@@ -181,7 +185,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
     return () => { live = false }
   }, [workspace.repo.id, id, item?.source, workspace.revision])
   // Its choices, code and source, read from the app's code; asked again when its example changes
-  const live = useLive(workspace), [doc, setDoc] = useState<{ id: string; detail: LiveDoc | null }>(), version = live?.components[id]?.v
+  const live = useLive(workspace), [doc, setDoc] = useState<{ id: string; detail: LiveDoc | null }>(), version = live && (live.components[id]?.v ?? 'none')
   useEffect(() => {
     if (!version) return
     let current = true
@@ -212,17 +216,18 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   const edit = () => p.ui.setEditing('component:' + id)
   const usage = usageOf(p, item.name, mode)
   // The component itself, running (sc-std-component). A phone keeps today's page until its own is approved
-  if (live?.state === 'ready' && live.components[id]?.frame && detail && !p.compact) {
-    const own = detail, line = [own.source.file, found?.variants || found?.sizes ? [found.variants ? plural(found.variants, 'variant') : '', found.sizes ? plural(found.sizes, 'size') : ''].filter(Boolean).join(', ') : own.parts > 1 ? plural(own.parts, 'part') : '', pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ')
+  if (live && detail && !p.compact) {
+    const own = detail, info = live.state === 'ready' ? live.components[id] : undefined, runs = !!info?.frame && !info.cant, line = [own.source.file, found?.variants || found?.sizes ? [found.variants ? plural(found.variants, 'variant') : '', found.sizes ? plural(found.sizes, 'size') : ''].filter(Boolean).join(', ') : own.parts > 1 ? plural(own.parts, 'part') : '', pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ')
     const chips = found?.tokens ? { names: [...found.tokens].sort((a, b) => order(a) - order(b)), code: found.codeOnly ?? [] } : { names: usage?.tokens ?? [], code: [] }
     const times = own.uses.reduce((n, u) => n + u.count, 0)
     return <Frame p={p}>{p.bar}
       <PageHeadShim title={item.name} up={up} line={<>{line}{item.story && <> · <a href={item.story} target="_blank" rel="noreferrer" style={{ textDecoration: 'underline' }}>Storybook</a></>}</>}
-        acts={<><LiveMode modes={modes} mode={mode} setMode={setMode} /><button className="d-btn" onClick={edit}><Icon name="pencil-simple" size={14} />Edit</button><More onExport={p.onExport} /></>} />
+        acts={<>{runs && <LiveMode modes={modes} mode={mode} setMode={setMode} />}<button className="d-btn" onClick={edit}><Icon name="pencil-simple" size={14} />Edit</button><More onExport={p.onExport} /></>} />
       <div className="body lpage">
         {item.description && <div className="prose"><p>{item.description}</p></div>}
-        <LiveBody key={id} repo={workspace.repo.id} id={id} name={item.name} live={live} doc={own} dark={darkMode(mode)} found={found} usage={usage} />
-        <section className="sec"><div className="sh"><h2>Source</h2><small>{own.source.file}</small></div><div className="code src"><pre tabIndex={0} aria-label={'Source of ' + item.name}><Highlighted text={own.source.text} lang="tsx" /></pre><Copy text={own.source.text} /></div></section>
+        {runs ? <LiveBody key={id} repo={workspace.repo.id} id={id} name={item.name} live={live} doc={own} dark={darkMode(mode)} found={found} usage={usage} />
+          : <section className="sec">{live.state !== 'ready' ? <LiveRow live={live} /> : info?.cant ? <Unshown className="live lg ltile" name={item.name} cant={info.cant} onAsk={p.onAsk && !p.readOnly ? () => p.onAsk!(fixAsk(item.name), ['component:' + id]) : undefined} /> : <div className="live lg" />}</section>}
+        <section className="sec"><div className="sh"><h2>Source</h2><small>{own.source.file}</small></div><div className="code src"><pre tabIndex={0} aria-label={'Source of ' + item.name}><Highlighted text={own.source.text} lang={langOf(own.source.file)} /></pre><Copy text={own.source.text} /></div></section>
         {chips.names.length + chips.code.length > 0 && <section className="sec"><div className="sh"><h2>Tokens</h2><small>{chips.names.length + chips.code.length}</small></div>
           <div className="tchips">{chips.names.map(name => { const key = system.tokens[name] ? name : name.replace(/-/g, '.'); return <span className="d-alias" key={name}>{system.tokens[key]?.type === 'color' ? <span className="d-sw" style={{ background: css(system, key, mode || undefined) }} /> : <Icon name="link-simple" size={12} />}{name}</span> })}
             {chips.code.map(name => <span className="d-alias" key={name}><Icon name="code" size={12} />{name} · in the code only</span>)}</div></section>}
