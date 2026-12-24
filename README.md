@@ -49,11 +49,15 @@ A downloaded zip works too, once you run `git init` in its folder. But changes y
 
 ### Bring it in
 
-Start from your code, and Declar reads what's already there: CSS variables, Tailwind colors and design tokens, in React and Vue apps. It can't read Sass variables or styles written inside scripts yet. You can also bring a Figma file (`.fig`), a design tokens file (a list of named colors and sizes, often exported from a design tool), or links and pictures of things you like. With nothing yet, start from Primer (GitHub's own design system), Tailwind CSS, or blank.
+Start from your code, and Declar reads what's already there: CSS variables, Tailwind colors and design tokens, in React and Vue apps. It can't read Sass variables or styles written inside scripts yet, and it lists components in React apps only. You can also bring a Figma file (`.fig`), a design tokens file (a list of named colors and sizes, often exported from a design tool), or links and pictures of things you like. With nothing yet, start from Primer (GitHub's own design system), Tailwind CSS, or blank.
 
 ### See it as it is
 
 Your colors, type, spacing, corners, shadows and components, with the values your app uses today. Colors typed straight into a screen show up too, marked as not in the system yet. Those are the strays: they won't follow a change until you move them in, and in some apps Declar can move some of them for you (see [Fix it](#fix-it)).
+
+Declar can also open your app and take a picture of each page it finds. When pages need a sign-in, you sign in yourself, in a window Declar opens. If a page is left out, Declar says why.
+
+Your components can work live inside Declar, so you can click them and try their variants. For that, Declar runs a copy of your app, and Claude Code or Codex writes a small example of each component, using your plan. Declar asks you once per project. After that, new and changed components get an example without asking again. It works in most React apps made with Next.js or Vite, including new Lovable apps. If a component can't be shown, Declar says why.
 
 **Check** looks for problems and can draft fixes for most of them:
 
@@ -80,7 +84,7 @@ You can also skip the agent and edit a value yourself. Your own edits save right
 The last two examples change your app's own code, so for now they only work in some apps:
 
 - **Colors:** in apps that use Tailwind, Declar can give names to colors you typed into classes again and again.
-- **Sizes and components:** Declar can also name text sizes, spacing, corners, shadows and borders, and turn parts written out three or more times, such as the same button, into one component. For now this needs a Mac and a React app made with Next.js, Vite or Create React App, with its packages installed. Declar tries these changes in a temporary copy of your app first and compares the pages it can open.
+- **Sizes and components:** Declar can also name text sizes, spacing, corners, shadows and borders, and turn parts written out three or more times, such as the same button, into one component. For now this needs a Mac and a React app made with Next.js, Vite or Create React App, with its packages installed. Declar tries these changes in a temporary copy of your app first and compares the pages it can open. We haven't tried this part on new Lovable apps yet.
 
 How much changes depends on your app. A name may reach only some of the places, and Declar shows how many and why. If it changes nothing, it tells you why. In other apps, Declar leaves that code as it is.
 
@@ -92,11 +96,11 @@ How much changes depends on your app. A name may reach only some of the places, 
 
 - **Your system** is one file in your repo, `.declar/system.json`. When you change it, Declar updates the matching lines in your stylesheet too. Take it out any time as CSS, as [design tokens](https://www.designtokens.org), or as a DESIGN.md your agent can read: `npx declarapp export css`, `json` or `md`.
 - **Your conversations and drafts** stay in a folder on your computer. Declar collects no usage data.
-- **What you ask** goes to the agent you picked, on your own sign-in and plan. Declar itself goes online only for things you use: links you add, the font picker and GitHub.
+- **What you ask** goes to the agent you picked, on your own sign-in and plan. So does the code of your components when it writes examples, and pictures of a page that changed, so it can say what's different. Pages behind a sign-in are never sent for that. Declar itself goes online only for things you use: links you add, fonts and GitHub.
 
 ## Before you start
 
-You need [Git](https://git-scm.com) and [Node](https://nodejs.org) 24, or 22.19 or later. If your app isn't a Git repo yet, run `git init` in its folder first. Declar opens at http://127.0.0.1:4370, and Ctrl+C in the terminal stops it. Publish uses GitHub's own tool, `gh`, and Declar offers to install it if you don't have it.
+You need [Git](https://git-scm.com) and [Node](https://nodejs.org) 24, or 22.19 or later. If your app isn't a Git repo yet, run `git init` in its folder first. Declar opens at http://127.0.0.1:4370, and Ctrl+C in the terminal stops it. Publish uses GitHub's own tool, `gh`, and Declar offers to install it if you don't have it. Pictures of your pages need Google Chrome or Microsoft Edge.
 
 This is a beta. Declar is built and tested on a Mac. It also runs on Linux, with less testing, and hasn't been tested on Windows yet. When something breaks or doesn't make sense, please [open an issue](https://github.com/tonygorb/declar/issues). We aren't taking outside code yet, and [CONTRIBUTING.md](CONTRIBUTING.md) says why. For a security problem, see [SECURITY.md](SECURITY.md).
 
