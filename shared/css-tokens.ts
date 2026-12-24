@@ -348,7 +348,11 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   if (first === 'Default' && root && themes.length > 1) {
     const agrees = (mode: string) => [...perMode.get(mode)!].every(([key, found]) => !root.has(key) || JSON.stringify(root.get(key)) === JSON.stringify(found))
     const base = [...perMode.get(themes[0])!.keys()].some(key => !root.has(key) && themes.every(mode => perMode.get(mode)!.has(key))) ? themes.find(agrees) : undefined
-    if (base) { perMode.set(base, new Map([...root, ...perMode.get(base)!])); perMode.delete('Default'); first = base }
+    if (base) {
+      // A name another theme doesn't set stays out: as the first mode's value it would count, and be exported, for that theme too
+      const own = [...perMode.get(base)!].filter(([key]) => root.has(key) || themes.every(mode => perMode.get(mode)!.has(key)) || !issues.push(key + ' has a ' + base + ' value but no value in every other theme.'))
+      perMode.set(base, new Map([...root, ...own])); perMode.delete('Default'); first = base
+    }
   }
   // A type style whose letter spacing lives in its own em variable takes it in px, at its own size.
   for (const [typeVar, trackVar] of Object.entries(options.letterSpacing ?? {})) {

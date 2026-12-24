@@ -15,7 +15,7 @@ const { codeSystem, sources } = await import('../server/adopt.ts')
 const { componentsOf } = await import('../server/standard.ts')
 const { resolveIn } = await import('../server/loaded.ts')
 const { cssToResolver } = await import('../shared/css-tokens.ts')
-const { importTokens, importPlan, applyChanges } = await import('../shared/system.ts')
+const { importTokens, importPlan, applyChanges, exportSystem } = await import('../shared/system.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
 const css = ':root {\n  --gold: #cc9900;\n  --gutter: 24px;\n}\n[data-theme="light"] {\n  --page: #ffffff;\n  --ink: #111111;\n}\n[data-theme="dark"] {\n  --page: #101010;\n  --ink: #f2f2f2;\n}\n'
@@ -38,6 +38,13 @@ test('Colors that only the light and the dark block set come in, beside what :ro
   assert.deepEqual(names, ['gold', 'gutter', 'ink', 'page'])
   assert.deepEqual([tokens.page.value, tokens.page.modes?.Dark, tokens.gold.modes].map(hexOf as never), ['#ffffff', '#101010', undefined])
   assert.deepEqual(issues, [])
+})
+
+test('A color only the light block sets is left out and noted, so Dark never gets a value the app doesn’t give it', () => {
+  const some = css.replace('--ink: #111111;', '--ink: #111111;\n  --halo: #dddddd;'), { names, tokens } = read(some)
+  assert.deepEqual(names, ['gold', 'gutter', 'ink', 'page'])
+  assert.deepEqual(cssToResolver(some).issues, ['halo has a Light value but no value in every other theme.'])
+  assert.doesNotMatch(exportSystem.css({ version: 2, name: 'App', description: '', modes: ['Light', 'Dark'], tokens, components: {}, guidelines: {} }), /halo/)
 })
 
 test('A :root that repeats the dark theme makes Dark the first mode, and one with a look of its own stays Default', () => {
