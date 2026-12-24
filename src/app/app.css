@@ -614,3 +614,11 @@ main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
 
 /* A long folder path breaks inside its own column instead of running under the Best fit pill (D120, simulated phone run, 20 Dec) */
 .pk small { overflow-wrap: anywhere; }
+/* The true middle (14, 17 and 24 Dec): what waits or is empty alone on a page sits in the middle of the window, not of what
+   is left under the bar, so the bars' height goes under it too; the page has nothing to scroll to. .ws is in hub/frames.css */
+.body:has(.ws) { padding-bottom: 0; }
+.center.couldnt { height: auto; flex: 1; padding: 0 32px 52px; }
+.phone { --bars: calc(108px + env(safe-area-inset-top, 0px)); } .phone .center.couldnt { padding-bottom: var(--bars); }
+.phone .body:has(.ws) { padding-top: 0; padding-bottom: 0; } .phone .ws { min-height: calc(100dvh - var(--bars)); padding-bottom: var(--bars); }
+/* A message keeps its own lines, as it was written */
+.d-you { white-space: pre-wrap; }

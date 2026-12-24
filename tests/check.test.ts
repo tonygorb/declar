@@ -578,7 +578,8 @@ test('Capture again only recaptures: the import’s conversation stays as it was
     // Every page in both modes; Screens lists each page once and the first page's Dark, so the counts below stay 3
     assert.deepEqual(first.captures.map(c => [c.id, c.status, !!c.beside]), [['p0-light', 'done', false], ['p1-light', 'done', false], ['p0-dark', 'done', false], ['p1-dark', 'done', true]])
     assert.deepEqual([first.captures[3].mode, first.captures[3].path, first.captures[3].name], ['Dark', '/about', 'About, Dark'])
-    assert.equal(first.steps.find(step => step.text.startsWith('Captured '))!.text, 'Captured 3 of 3 pages')
+    // Two pages: Home in Dark is Home (24 Dec)
+    assert.equal(first.steps.find(step => step.text.startsWith('Captured '))!.text, 'Captured 2 pages')
     // A page's Dark beside its Light is never reviewed on its own
     const { reviewOf, approveAll } = await import('../server/review.ts')
     approveAll(repo, first.captures)
@@ -599,14 +600,14 @@ test('Capture again only recaptures: the import’s conversation stays as it was
     const again = await wait()
     assert.equal(again.status, 'done')
     assert.equal(again.recapture!.thread, other.id)
-    assert.equal(again.recapture!.line, 'Captured 3 screens again · 1 looks different')
-    assert.deepEqual(store.threads(repo).find(t => t.id === other.id)!.messages.at(-1), { role: 'assistant', text: 'Captured 3 screens again · 1 looks different', proposals: [] })
+    assert.equal(again.recapture!.line, 'Captured 2 screens again · 1 looks different')
+    assert.deepEqual(store.threads(repo).find(t => t.id === other.id)!.messages.at(-1), { role: 'assistant', text: 'Captured 2 screens again · 1 looks different', proposals: [] })
     // The import's conversation: no new message, and its run as it was
     assert.equal(store.threads(repo).find(t => t.id === first.thread)!.messages.length, importThread.messages.length)
     assert.deepEqual([again.recapture!.history.steps, again.recapture!.history.finished], [once.steps, once.finished])
     // Nothing changed: none
     adopt.captureAgain(repo, other.id)
-    assert.equal((await wait()).recapture!.line, 'Captured 3 screens again · none changed')
+    assert.equal((await wait()).recapture!.line, 'Captured 2 screens again · none changed')
   } finally { server.close() }
 })
 
@@ -662,7 +663,7 @@ test('One count for an import, in founder words: card, page and message agree on
   const run = adopt.startImport(repo)
   const proposal = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
   // 326 tokens + 11 kept whole = 337 variables; brand.default's brand_b_light kept as written is part of its token
-  assert.deepEqual(importCounts(proposal.changes), { tokens: 326, kept: 11, total: 337, modes: 3 })
+  assert.deepEqual(importCounts(proposal.changes), { tokens: 326, kept: 11, total: 337, modes: 3, components: 0 })
   assert.equal(importLine(proposal.changes), '337 from the file · 326 tokens · 11 kept as written · 3 modes')
   // Design's words for the Add answer (design questions on 02fd62c), word for word
   const adoptSource = readFileSync(new URL('../src/app/adopt.tsx', import.meta.url), 'utf8')

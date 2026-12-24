@@ -158,12 +158,12 @@ try {
     if (list.join() !== '6px,58,rgb(10, 10, 10)') failures.push('Guides: the list is ' + list.join(' · ') + ', not 6px · 58 · rgb(10, 10, 10)')
     await guides.close()
   }
-  // A dialog opened inside a page centers on the window, as sc-review-add draws Add a screen (490, 256 at 1440 by 900)
+  // A dialog opened inside a page centers on the window, as sc-review-add draws Add a screen: the same room left and right, and above and below
   {
     const screens = await browser.newPage({ viewport: { width: 1440, height: 900 }, fixed: true })
     await screens.goto(url + '/#/p/' + screensRepo + '/screens'); await screens.getByRole('button', { name: 'Add screen' }).click({ timeout: 10000 }); await screens.waitForTimeout(600)
-    const at = await screens.locator('.d-dialog').evaluate(box => { const r = box.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)] })
-    if (at.join() !== '490,256') failures.push('Add a screen: the dialog is at ' + at.join(', ') + ', not 490, 256 (centered on the window)')
+    const at = await screens.locator('.d-dialog').evaluate(box => { const r = box.getBoundingClientRect(); return [r.left, innerWidth - r.right, r.top, innerHeight - r.bottom].map(Math.round) })
+    if (at[0] !== 490 || Math.abs(at[0] - at[1]) > 1 || at[2] < 24 || Math.abs(at[2] - at[3]) > 1) failures.push('Add a screen: the dialog has ' + at.join(', ') + ' px left, right, above and below, so it isn’t centered on the window')
     await screens.close()
   }
   // First run in Dark (sc-first-launch): the app moves focus to a new question's first choice, with no ring; a ring shows
@@ -662,10 +662,11 @@ try {
       // The stage is read first: the stand-in's draft lasts about a second
       // The working stage as drawn (sc-first-run-typed-working): centered, a 44 px source tile, the pills in a row
       const stage = await page.locator('.ws').waitFor({ timeout: 5000 }).then(() => page.evaluate(() => {
-        const ws = document.querySelector('.ws'), tile = document.querySelector('.ws-src span'), pills = [...document.querySelectorAll('.ws-steps > span')]
-        return { flex: getComputedStyle(ws).display, center: getComputedStyle(ws).alignItems, tile: Math.round(tile?.getBoundingClientRect().width ?? 0), rows: new Set(pills.map(p => Math.round(p.getBoundingClientRect().top))).size, meta: document.querySelector('.ws-meta')?.textContent }
+        const ws = document.querySelector('.ws'), kids = [...ws.children].map(k => k.getBoundingClientRect()).filter(r => r.width), tile = document.querySelector('.ws-src span'), pills = [...document.querySelectorAll('.ws-steps > span')]
+        return { flex: getComputedStyle(ws).display, center: getComputedStyle(ws).alignItems, tile: Math.round(tile?.getBoundingClientRect().width ?? 0), rows: new Set(pills.map(p => Math.round(p.getBoundingClientRect().top))).size, meta: document.querySelector('.ws-meta')?.textContent,
+          /* The true middle of the window, with nothing to scroll to (14, 17 and 24 Dec) */ off: Math.round((Math.min(...kids.map(r => r.top)) + Math.max(...kids.map(r => r.bottom))) / 2 - innerHeight / 2), scrolls: (e => e ? e.scrollHeight - e.clientHeight : 0)(ws.closest('.body')) }
       }), () => undefined)
-      if (!stage || stage.flex !== 'flex' || stage.center !== 'center' || stage.tile !== 44 || stage.rows !== 1 || !/^From your description/.test(stage.meta || '')) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the working stage isn’t styled as drawn ' + JSON.stringify(stage))
+      if (!stage || stage.flex !== 'flex' || stage.center !== 'center' || stage.tile !== 44 || stage.rows !== 1 || Math.abs(stage.off) > 2 || stage.scrolls > 0 || !/^From your description/.test(stage.meta || '')) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the working stage isn’t styled as drawn ' + JSON.stringify(stage))
       // Under 1120 the conversation stays folded and the rail's Conversation button carries the new-reply dot (sc-conversation-tablet)
       if ((page.viewportSize()?.width ?? 1440) < 1120 && !await page.waitForFunction(() => !!document.querySelector('.d-rail .conv .cdot'), null, { timeout: 8000 }).then(() => true, () => false)) failures.push('Typed brief' + (app ? ' (app)' : '') + ': under 1120 the rail’s Conversation button has no new-reply dot (sc-conversation-tablet)')
       if (!await page.locator('.d-you', { hasText: brief }).first().waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the project conversation doesn’t start with your words')
@@ -785,9 +786,9 @@ try {
     if (brokenId) {
       await homeless.goto(skipUrl + '/#/p/' + brokenId + '/overview'); await homeless.reload(); await homeless.waitForTimeout(2000)
       const box = await homeless.evaluate(() => { const c = [...document.querySelectorAll('.center')].find(e => /Couldn’t/.test(e.textContent)); const page = c?.closest('.page') ?? document.querySelector('main'); if (!c) return null
-        const inner = c.firstElementChild.getBoundingClientRect(), p = page.getBoundingClientRect(), bar = page.querySelector('.d-pbar')?.getBoundingClientRect()
-        const top = bar ? bar.bottom : p.top
-        return { dx: Math.round((inner.left + inner.right) / 2 - (p.left + p.right) / 2), dy: Math.round((inner.top + inner.bottom) / 2 - (top + p.bottom - 64) / 2), wrap: getComputedStyle(c.firstElementChild).textWrap || getComputedStyle(c.firstElementChild).textWrapStyle } })
+        const inner = c.firstElementChild.getBoundingClientRect(), p = page.getBoundingClientRect()
+        // The middle of the window, not of what is left under the bar (14, 17 and 24 Dec)
+        return { dx: Math.round((inner.left + inner.right) / 2 - (p.left + p.right) / 2), dy: Math.round((inner.top + inner.bottom) / 2 - innerHeight / 2), wrap: getComputedStyle(c.firstElementChild).textWrap || getComputedStyle(c.firstElementChild).textWrapStyle } })
       if (!box || Math.abs(box.dx) > 2 || Math.abs(box.dy) > 2 || !/balance/.test(box.wrap)) failures.push('sc-couldnt-open: the message is not centered both ways with balanced lines, ' + JSON.stringify(box))
     } else failures.push('sc-couldnt-open: the broken repo didn’t open')
     // Outside agents is global (D106, sc-settings-agents): no project needed, no repo row, each agent "for every project". Connect

@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { request } from 'node:http'
 import { after, test } from 'node:test'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-library-test-'))
@@ -254,4 +255,14 @@ test('A Library system says the same counts on its page as in the Duplicate dial
     assert.equal(again.messages[1].text, 'hi')
     assert.match(library.aboutText(entry), new RegExp(entry.counts.color.toLocaleString('en-US') + ' colors'))
   }
+})
+
+test('nothing is read from Declar by another page the browser has open', async () => {
+  const app = await serve(repo('reader'), 0, false)
+  // fetch sets this header itself, so it is asked for by hand
+  const ask = (site?: string) => new Promise<number | undefined>(done => request(app.url + '/api/boot', { headers: site ? { 'sec-fetch-site': site } : {} }, res => { res.resume(); done(res.statusCode) }).end())
+  try {
+    for (const site of ['cross-site', 'same-site']) assert.equal(await ask(site), 403, site)
+    for (const site of ['same-origin', 'none', undefined]) assert.equal(await ask(site), 200, site)
+  } finally { app.close() }
 })

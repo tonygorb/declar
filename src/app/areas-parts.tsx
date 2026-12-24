@@ -20,8 +20,6 @@ export type AreaProps = {
   checks?: string
   /** The app's captures, for components as they really appear (sc-components, sc-component) */
   run?: ImportRun | null
-  /** Captures the app's screens (Components without pictures); none for a system with no app, or while the captures load */
-  onCapture?: () => void
   /** The last Check, for a component whose source file is gone (its finding on the tile and the page) */
   check?: CheckState
   /** A finding handed to Declar in the conversation (Find it) */

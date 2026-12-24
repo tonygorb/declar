@@ -10,7 +10,7 @@ import { figVariables, readCanvas, readFig } from './fig.ts'
 import { isZip, unzip } from './zip.ts'
 import { keepNames, nameRows, useNames, type NameRow } from '../shared/figma-names.ts'
 import { keepsName, lookOf, renameEdits } from '../shared/merge.ts'
-import { howChanged, mergeToken } from '../shared/reimport.ts'
+import { howChanged, keepDescription, mergeToken } from '../shared/reimport.ts'
 import { written } from './adopt.ts'
 
 export type Upload = { name: string; data: string; path?: string }
@@ -122,7 +122,7 @@ function draftOf(stored: Stored, system: System, answers: Answers, names: NameRo
     ...[...ids.keys()].filter(id => !(id in tokens) && id in system.tokens).map(id => ({ kind: 'token' as const, id, value: null })),
     ...Object.entries(base.tokens).filter(([id, token]) => !(id in tokens) && JSON.stringify(token) !== JSON.stringify(system.tokens[id])).map(([id, value]) => ({ kind: 'token' as const, id, value })),
     // D072: nothing the source has is left out
-    ...Object.entries(read.unread ?? {}).map(([id, value]) => ({ kind: 'unread' as const, id, value })),
+    ...Object.entries(read.unread ?? {}).map(([id, value]) => ({ kind: 'unread' as const, id, value: keepDescription(base.unread?.[id], value) })),
     ...[...ids.keys()].filter(id => !(id in (read.unread ?? {})) && Object.hasOwn(system.unread ?? {}, id)).map(id => ({ kind: 'unread' as const, id, value: null })),
     ...Object.entries(read.meta ?? {}).map(([id, value]) => ({ kind: 'group' as const, id, value })),
     ...Object.entries(read.settings ?? {}).map(([id, value]) => ({ kind: 'setting' as const, id, value })),

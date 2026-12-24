@@ -1,6 +1,6 @@
 // What differs between macOS, Windows and Linux when Declar starts another program, in one place.
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process'
-import { accessSync, constants, readFileSync, renameSync, statSync } from 'node:fs'
+import { accessSync, constants, readFileSync, renameSync, statSync, chmodSync, mkdirSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, sep, win32 } from 'node:path'
@@ -114,3 +114,16 @@ export function addAgentFolders() {
   const missing = [join(homedir(), '.local', 'bin'), join(homedir(), '.opencode', 'bin'), ...(windows ? [join(homedir(), '.grok', 'bin')] : [])].filter(dir => !on.includes(dir))
   if (missing.length) process.env.PATH = [...on.filter(Boolean), ...missing].join(delimiter)
 }
+
+/** A folder only the person can change, made or put right: under a shared default (umask 002, common on Ubuntu) others in the group
+ *  could, and some of an app's tools then refuse to load anything from it */
+export function ownFolder(path: string) {
+  mkdirSync(path, { recursive: true, mode: 0o700 })
+  if (windows) return
+  const at = statSync(path)
+  if (at.uid === process.getuid!() && at.mode & 0o022) chmodSync(path, at.mode & 0o755)
+}
+
+/** Runs beside a program Declar starts and ends it, with all it started, as soon as Declar is gone, even when Declar was killed: the
+ *  line between the two closes by itself. Give it an input of its own (stdio 'pipe') and, off Windows, a group of its own (detached) */
+export const withKeeper = (run: { file: string; args: string[] }) => ({ file: process.execPath, args: ['-e', `const{spawn,spawnSync}=require('child_process');const[f,...a]=process.argv.slice(1);const c=spawn(f,a,{stdio:['ignore','inherit','inherit'],windowsHide:true});let over=false;const end=()=>{if(over)return;over=true;if(process.platform==='win32'){spawnSync('taskkill',['/pid',String(c.pid),'/T','/F'],{stdio:'ignore'});process.exit(1)}try{process.kill(-process.pid,'SIGKILL')}catch{c.kill('SIGKILL');process.exit(1)}};process.stdin.on('end',end).on('close',end).on('error',end).resume();c.on('exit',n=>process.exit(n??1));c.on('error',e=>{console.error(e.message);process.exit(1)})`, run.file, ...run.args] })

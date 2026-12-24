@@ -33,7 +33,7 @@ export function reasonOf(message: string) {
 export function CouldntOpen({ message, onRetry }: { message: string; onRetry: () => void }) {
   const unreadable = message.startsWith('.declar/system.json')
   // In the middle of the page both ways, its lines balanced (sc-couldnt-open, build questions 16 Dec 23:10)
-  return <div className="center" style={{ height: 'auto', flex: 1, padding: '0 32px 64px' }}><div style={{ maxWidth: 520, textWrap: 'balance' }}>
+  return <div className="center couldnt"><div style={{ maxWidth: 520, textWrap: 'balance' }}>
     <b>{unreadable ? 'Couldn’t read the system file' : 'Couldn’t open Declar'}</b>
     {unreadable ? message.replace(/\.?$/, '.') + ' Fix the file in your editor, or restore it from Git. Declar changes nothing until it reads again.' : reasonOf(message)}
     <div style={{ marginTop: 12 }}><button className="d-btn" onClick={onRetry}>Try again</button></div></div></div>

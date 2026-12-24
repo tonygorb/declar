@@ -62,3 +62,34 @@ export default () => <>
   assert.deepEqual(button_.tokens, ['radius-md', 'primary', 'primary-foreground', 'background', 'secondary'])
   assert.ok(button_.codeOnly!.includes('shadow-xs'))
 })
+
+test('a variant counts however its word is quoted', () => {
+  const path = join(root, 'quoted')
+  for (const dir of ['components/ui', 'app']) mkdirSync(join(path, dir), { recursive: true })
+  writeFileSync(join(path, 'components.json'), JSON.stringify({ aliases: { ui: '@/components/ui' }, tailwind: { css: 'app/globals.css' } }))
+  writeFileSync(join(path, 'app/globals.css'), '@theme inline {\n  --color-primary: var(--primary);\n}\n')
+  writeFileSync(join(path, 'components/ui/button.tsx'), button)
+  // Prettier's jsxSingleQuote, and a word in braces
+  writeFileSync(join(path, 'app/page.tsx'), `import { Button } from '@/components/ui/button'
+export default () => <><Button variant='outline' size='sm'>A</Button><Button variant={'secondary'}>B</Button><Button data-variant="link" onClick={() => { go() }}>C</Button></>`)
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path })
+  const found = standardOf({ id: 'q', path, name: 'app' } as never).components.find(c => c.name === 'Button')!
+  assert.deepEqual(found.variantList!.map(v => [v.name, v.places, !!v.byCondition]), [['default', 1, false], ['outline', 1, false], ['secondary', 1, false], ['link', 0, false]])
+  assert.deepEqual(found.sizeList!.map(v => [v.name, v.places]), [['default', 2], ['sm', 1], ['icon', 0]])
+})
+
+test('an app whose parts are each used once lists what it draws from its components folder', () => {
+  const path = join(root, 'once')
+  for (const dir of ['src/components', 'src/pages']) mkdirSync(join(path, dir), { recursive: true })
+  writeFileSync(join(path, 'src/components/SideNav.tsx'), 'const SideNav = () => <nav>Menu</nav>\nexport default SideNav\n')
+  writeFileSync(join(path, 'src/components/ThemeProvider.tsx'), 'export function ThemeProvider({ children }) { return children }\n')
+  writeFileSync(join(path, 'src/components/Unused.tsx'), 'export function Unused() { return <p>Old</p> }\n')
+  writeFileSync(join(path, 'src/pages/Home.tsx'), 'export default function Home() { return <main>Hi</main> }\n')
+  writeFileSync(join(path, 'src/App.tsx'), `import SideNav from './components/SideNav'
+import { ThemeProvider } from './components/ThemeProvider'
+import Home from './pages/Home'
+export default function App() { return <ThemeProvider><SideNav /><Home /></ThemeProvider> }
+`)
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path })
+  assert.deepEqual(standardOf({ id: 'o', path, name: 'app' } as never).components.map(c => [c.name, c.importedIn]), [['SideNav', 1]])
+})

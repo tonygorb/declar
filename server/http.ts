@@ -10,7 +10,7 @@ import { chooseFolder, folderInfo, localRepos } from './folders.ts'
 import { blankPlace, createBlank, createFolder } from './blank.ts'
 import { pdfPage, readPdf } from './pdf.ts'
 import { clonePlace, cloneRepo, githubOwnerRepos, githubOwners, githubRepos, githubRepo } from './github.ts'
-import { addScreen, adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, removeScreen, restoreScreen, retryCapture, scan, startImport, stopImport, update as setCapture } from './adopt.ts'
+import { addScreen, adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, removeScreen, restoreScreen, openSignIn, retryCapture, scan, signedIn, startImport, stopImport, update as setCapture } from './adopt.ts'
 import type { Area } from '../shared/check.ts'
 import { standardOf } from './standard.ts'
 import { checkAfterImport, codeOf, draftCodeTokens, fixAll, fixFinding, keepSizes, lastCheck, noteDecision, runCheckLive, stopCheck } from './check.ts'
@@ -33,6 +33,7 @@ import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { githubSetup, installThenSignIn, reopenSignIn, signInGh } from './gh.ts'
 import { allRuns, limitsOf } from './usage.ts'
+import { closeLive, liveOrigin, liveState, openLive, startLive, stopLive, failedLive, againLive, liveDetail, asksLive } from './live-run.ts'
 import { crop, readPng } from './compare.ts'
 import { revealDownload, saveDownload } from './downloads.ts'
 import { approveAll, approveScreen, approveWaiting, baselineFile, clearRejected, headCommit, readReview, rejectScreen, reviewFile, reviewOf } from './review.ts'
@@ -91,6 +92,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (origin && origin !== 'http://' + host) return json(res, { error: 'Open Declar from its local workspace.' }, 403)
       res.setHeader('X-Content-Type-Options', 'nosniff')
       res.setHeader('X-Frame-Options', 'DENY')
+      // The closed frame a component runs in is the only page Declar's own may hold, wherever that one tries to go
+      res.setHeader('Content-Security-Policy', 'frame-src ' + (liveOrigin() ?? "'none'"))
       const url = new URL(req.url || '/', 'http://' + host)
       if (!url.pathname.startsWith('/api/')) {
         if (vite) return vite.middlewares(req, res)
@@ -104,6 +107,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream', 'Cache-Control': cache })
         return createReadStream(path).pipe(res)
       }
+      // Only Declar's own page reads from it. Any other page the browser has open, a component's closed frame too, can ask for an
+      // address without an Origin, and some of what is read here is written down as it's read
+      const from = req.headers['sec-fetch-site']
+      if (from && from !== 'same-origin' && from !== 'none') return json(res, { error: 'Open Declar from its local workspace.' }, 403)
       // Tests only (the safe env): a stand-in site's favicon, so no test page asks a real site for one (Playwright can't route them)
       const testFavicon = /^\/api\/test-favicon\/([\w.-]+)\/favicon\.ico$/.exec(url.pathname)
       if (req.method === 'GET' && testFavicon && testSites()) {
@@ -166,10 +173,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'POST' && url.pathname === '/api/export/reveal') { const input = z.object({ name: z.string().min(1).max(255) }).parse(payload); return json(res, revealDownload(input.name)) }
       // Trash (D099): Remove moves a project here; Restore takes it back; Delete now and Delete all forget Declar's data for it
       if (req.method === 'GET' && url.pathname === '/api/trash') return json(res, trashed())
-      if (req.method === 'POST' && url.pathname === '/api/trash') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); trashRepo(id); return json(res, { ok: true }) }
+      if (req.method === 'POST' && url.pathname === '/api/trash') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); stopLive({ id }); trashRepo(id); return json(res, { ok: true }) }
       if (req.method === 'POST' && url.pathname === '/api/restore') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); restoreRepo(id); return json(res, { ok: true }) }
       if (req.method === 'POST' && url.pathname === '/api/trash/empty') { emptyTrash(); return json(res, { ok: true }) }
-      if (req.method === 'POST' && url.pathname === '/api/forget') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); return json(res, forgetRepo(id)) }
+      if (req.method === 'POST' && url.pathname === '/api/forget') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); stopLive({ id }); return json(res, forgetRepo(id)) }
       if (req.method === 'POST' && url.pathname === '/api/profile') return json(res, setProfile(payload))
       if (req.method === 'POST' && url.pathname === '/api/github') { setGithubOff(z.object({ off: z.boolean() }).parse(payload).off); return json(res, await connections()) }
       // Clone from GitHub (frame clone-github): your repos, a place for the clone, and the clone itself
@@ -216,6 +223,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
         if (action === 'agents') return json(res, agentsStatus(repo, outsideTools.map(tool => tool.name), url.searchParams.get('app') || undefined))
         if (action === 'scan') return json(res, scan(repo))
+        if (action === 'live') return json(res, liveState(repo))
+        if (action === 'live-detail') return json(res, { detail: liveDetail(repo, z.string().min(1).max(200).parse(url.searchParams.get('component'))) ?? null })
         if (action === 'home') return json(res, await homeOf(repo))
         if (action === 'import') {
           const run = importRun(repo)
@@ -223,7 +232,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           // 14 Dec 08:50, option A): the captures already there are approved, and review.json is written then
           if (run?.status === 'done' && workspace(repo).proposals.some(item => item.id === run.proposal && item.status === 'applied') && !existsSync(join(repo.path, reviewFile)))
             try { approveAll(repo, run.captures, getSettings().profile.name || undefined) } catch { /* a capture that can't be read stays without a state */ }
-          return json(res, { run, detail: importDetail(repo), review: run ? reviewOf(repo, run.captures, pendingIds(repo)) : undefined })
+          return json(res, { run, ...(run?.status === 'asking' && run.ask === 'run' ? { writer: asksLive(repo) } : {}), detail: importDetail(repo), review: run ? reviewOf(repo, run.captures, pendingIds(repo)) : undefined })
         }
         if (action === 'check') return json(res, lastCheck(repo))
         if (action === 'usage') {
@@ -313,7 +322,12 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'mark') return json(res, setProjectMark(repo.id, payload))
         if (action === 'adopt') return json(res, adopt(repo, 'Declar'))
         if (action === 'import-start') return json(res, startImport(repo))
-        if (action === 'import-answer') return json(res, answerImport(repo, z.object({ choice: z.enum(['run', 'url', 'skip', 'install']), url: z.string().max(2000).optional(), remember: z.boolean().optional(), script: z.string().max(200).optional() }).parse(payload)))
+        if (action === 'import-answer') {
+          const { components, open, ...answer } = z.object({ choice: z.enum(['run', 'url', 'skip', 'install']), url: z.string().max(2000).optional(), remember: z.boolean().optional(), script: z.string().max(200).optional() , /** The card said that a copy runs for the components too, and that the agent writes their examples */ components: z.literal(true).optional(), open: z.literal(true).optional() }).parse(payload)
+          const run = answerImport(repo, answer)
+          if (answer.choice === 'run' && components) startLive(repo, true, open)
+          return json(res, run)
+        }
         if (action === 'import-stop') return json(res, stopImport(repo))
         if (action === 'figma') { const input = uploads.extend({ items: shownSchema.optional() }).parse(payload); return json(res, startUpload(repo, input.files, getSettings().profile.provider, getSettings().profile.name || 'You', input.items)) }
         if (action === 'figma-name') {
@@ -326,6 +340,11 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'screen-remove') return json(res, removeScreen(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
         if (action === 'screen-restore') return json(res, restoreScreen(repo, z.object({ path: z.string().min(1).max(2048) }).parse(payload).path))
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
+        if (action === 'import-signin') return json(res, z.object({ done: z.boolean().optional() }).parse(payload ?? {}).done ? await signedIn(repo) : openSignIn(repo))
+        if (action === 'live-start') return json(res, (({ yes, open }) => startLive(repo, yes, open))(z.object({ yes: z.literal(true).optional(), open: z.literal(true).optional() }).parse(payload ?? {})))
+        if (action === 'live-stop') { stopLive(repo); return json(res, liveState(repo)) }
+        if (action === 'live-failed') { const { component, why, v } = z.object({ component: z.string().min(1).max(200), why: z.string().max(400), v: z.string().max(20).optional() }).parse(payload); return json(res, await failedLive(repo, component, why, v)) }
+        if (action === 'live-again') return json(res, againLive(repo, z.object({ components: z.array(z.string().min(1).max(200)).min(1).max(1000) }).parse(payload).components))
         if (action === 'import-again') { const input = z.object({ thread: z.uuid().optional(), behind: z.boolean().optional() }).parse(payload ?? {}); return json(res, captureAgain(repo, input.thread, input.behind)) }
         if (action === 'screen-apply') {
           // Approve and apply on a redo (sc-review-redo): the draft is applied, its preview capture becomes the baseline, and the
@@ -497,7 +516,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Could not start Declar.')
   noteOpen('http://127.0.0.1:' + address.port)
-  return { url: 'http://127.0.0.1:' + address.port, close: () => { server.close(); void vite?.close() } }
+  await openLive(() => 'http://127.0.0.1:' + address.port + ' http://localhost:' + address.port)
+  return { url: 'http://127.0.0.1:' + address.port, close: () => { closeLive(); server.close(); void vite?.close() } }
 }
 
 function dataStamp(repo: Parameters<typeof dataDir>[0]) {

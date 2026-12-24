@@ -6,10 +6,11 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Repo } from '../shared/workspace.ts'
 import { declaredOf, fontsOf, readStandard, themeOf, type CodeValue, type Standard } from '../shared/standard.ts'
 import { sources, styles } from './adopt.ts'
-import { resolveIn } from './loaded.ts'
+import { repoFiles, resolveIn } from './loaded.ts'
 import { installedTheme, lockedTailwind, tailwind3, tailwindConfigs } from './tailwind.ts'
 import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
 import { notInstalled } from './capture.ts'
+import { choicesOf } from './props.ts'
 import { heldFor, nothingSaid, valuesFor } from './value-turn.ts'
 import { colorsWithStays } from './coverage.ts'
 import type { HeldValues } from '../shared/color-roles.ts'
@@ -30,7 +31,8 @@ export type FoundComponent = { name: string; file: string; parts: number; varian
   /** Each cva variant with the places that pick it; a variant only an expression picks says so */ variantList?: { name: string; places: number; byCondition?: boolean; isDefault?: boolean }[]
   /** Each cva size, its height class and the places that pick it */ sizeList?: { name: string; cls: string; places: number; isDefault?: boolean }[]
   /** The tokens its classes read, and the values its classes write that no token holds */ tokens?: string[]; codeOnly?: string[] }
-export type StandardRead = Standard & { components: FoundComponent[]; componentsFrom?: string }
+export type StandardRead = Standard & { components: FoundComponent[]; componentsFrom?: string
+  /** Component files in a language Declar can't read yet: how many, in which, and every component file there is */ unread?: { files: number; kinds: string[]; all: number } }
 
 /** The installed Tailwind's own theme. An app that was only cloned has none: then the colors Declar carries, for the releases they were
  *  checked in, by the versions the app's lockfiles name (shared/tailwind4-palette.ts); nothing for any other, or on Tailwind 3 */
@@ -59,12 +61,12 @@ const pascal = (file: string) => file.replace(/\.[jt]sx?$/, '').split(/[-_]/).ma
 
 /** Every component the app's other files draw, by the file that defines it: "src/ui/dialog.tsx" → Dialog → the files with <Dialog>.
  *  Re-exports (an index.ts) are followed to the definition */
-function drawnIn(files: { path: string; text: string }[]) {
+function drawnIn(files: { path: string; text: string }[], exported = exportsOf) {
   const code = files.filter(f => /\.[jt]sx?$/.test(f.path)), names = code.map(f => f.path), text = new Map(code.map(f => [f.path, f.text]))
   const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js']
   const origin = (file: string, name: string, depth = 0): string | undefined => {
     const body = text.get(file) ?? ''
-    if (exportsOf(body).includes(name)) return file
+    if (exported(body).includes(name)) return file
     if (depth < 4) for (const m of body.matchAll(/export\s*(?:\*|\{([^}]*)\})\s*from\s*['"]([^'"]+)['"]/g)) {
       if (m[1] && !new RegExp('\\b' + name + '\\b').test(m[1])) continue
       for (const next of resolveIn(file, m[2], names, endings)) { const found = origin(next, name, depth + 1); if (found) return found }
@@ -90,10 +92,76 @@ const exportsOf = (text: string) => [...new Set([...[...text.matchAll(/export\s*
 /** Names that start with another one in their file are its parts: CardHeader and CardTitle beside Card */
 const wholes = (names: string[]) => names.filter(name => !names.some(other => other !== name && name.startsWith(other) && /^[A-Z]/.test(name.slice(other.length))))
 
+/** Tests and stories: what they draw is no use in the app */
+const aside = /\.(test|spec|stories|story|cy)\.\w+$|(^|\/)(__mocks__|e2e|cypress|stories|\.storybook)\//
+/** What a file gives out as its one default thing, by name: function Card, memo(Card), or the file's own name when it has none */
+const defaultOf = (text: string, file: string) => /export\s+default\s+(?:async\s+)?(?:function\*?\s+|class\s+)([A-Z]\w*)/.exec(text)?.[1] ?? /export\s+default\s+(?:[\w.]+\(\s*)*([A-Z]\w*)\s*[;,)\n]/.exec(text + '\n')?.[1]
+  ?? (/export\s+default\b/.test(text) ? pascal(file.replace(/\/index\.\w+$/, '').replace(/^.*\//, '')) : undefined)
+/** Every component the app draws from another file: where it is written, under its own name, and the files that draw it. Read through index
+ *  files, through a name given on the way (Button as Btn), and through a default import, which can be called anything */
+function usedIn(repo: Repo, files: { path: string; text: string }[]) {
+  const code = files.filter(f => /\.[jt]sx?$/.test(f.path) && !aside.test(f.path)), names = code.map(f => f.path), text = new Map(code.map(f => [f.path, f.text]))
+  const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js'], given = new Map(code.map(f => [f.path, exportsOf(f.text)]))
+  type At = { file: string; name: string }
+  const apps = repoFiles(repo, ['package.json', '**/package.json']).map(at => { const root = at.replace(/package\.json$/, ''); try { const { name, dependencies, devDependencies } = JSON.parse(readFileSync(join(repo.path, at), 'utf8')); return { root, name, needs: { ...dependencies, ...devDependencies } } } catch { return { root, name: undefined, needs: {} } } }).sort((a, b) => b.root.length - a.root.length)
+  const appOf = (file: string) => apps.find(a => file.startsWith(a.root))?.root ?? ''
+  /** The file an import leads to, or none when that isn't certain: beside the file that writes it; else in the same app, where the usual
+   *  short names point (as for components.json above), or the only file there that ends so. An installed package is never a file here */
+  const leadsTo = (from: string, spec: string) => {
+    if (/^\.\.?(\/|$)/.test(spec)) return resolveIn(from, spec, names, endings)
+    const pkg = /^(@[\w.-]+\/)?[\w.-]+/.exec(spec)?.[0], shared = pkg ? apps.find(a => a.name === pkg) : undefined
+    if (pkg && !shared && apps.some(a => from.startsWith(a.root) && pkg in a.needs)) return []
+    const root = shared ? shared.root : appOf(from), rest = shared ? spec.slice(pkg!.length + 1) || 'index' : spec.replace(/^[@~#]?\/?/, '')
+    for (const top of ['', 'src/', 'app/', 'resources/js/']) for (const ending of endings) if (text.has(root + top + rest + ending)) return [root + top + rest + ending]
+    // "@parts/card" can stand for any folder: then what follows it is looked for
+    for (const tail of [rest, ...(/^[@~#]\w/.test(spec) && !shared && rest.split('/').length > 2 ? [rest.replace(/^[^/]+\//, '')] : [])]) {
+      const found = resolveIn('', tail, names, endings).filter(file => appOf(file) === root && endings.some(ending => ('/' + file).endsWith('/' + tail + ending)))
+      if (found.length) return found.length === 1 ? found : []
+    }
+    return []
+  }
+  const parts = (list: string) => list.split(',').map(p => p.trim().replace(/^type\s+/, '').split(/\s+as\s+/)).filter(([name]) => name).map(([name, as]) => [name, as ?? name])
+  const origin = (file: string, name: string, depth = 0): At | undefined => {
+    const body = text.get(file) ?? ''
+    if (depth > 5) return undefined
+    // What an index file passes on: export { default as Card } from './Card', export * from './Card', or an import given out again
+    for (const m of body.matchAll(/export\s*(?:\*|\{([^}]*)\})\s*from\s*['"]([^'"]+)['"]/g)) {
+      const inner = m[1] === undefined ? name : parts(m[1]).find(([, as]) => as === name)?.[0]
+      if (!inner || m[1] === undefined && name === 'default') continue
+      for (const next of leadsTo(file, m[2])) { const found = origin(next, inner, depth + 1); if (found) return found }
+    }
+    const its = name === 'default' ? defaultOf(body, file) : parts([...body.matchAll(/export\s*\{([^}]*)\}(?!\s*from)/g)].map(m => m[1]).join(',')).find(([, as]) => as === name)?.[0] ?? (given.get(file)?.includes(name) ? name : undefined)
+    if (!its || its === 'default') return undefined
+    for (const [spec, inner] of importsOf(body).filter(([, , as]) => as === its)) for (const next of leadsTo(file, spec)) { const found = origin(next, inner, depth + 1); if (found) return found }
+    return { file, name: its }
+  }
+  const importsOf = (body: string) => [...body.matchAll(/import\s+(?!type\b)(\w+)?\s*,?\s*(?:\{([^}]*)\})?\s*from\s*['"]([^'"]+)['"]/g)].flatMap(m => [...(m[1] ? [[m[3], 'default', m[1]]] : []), ...parts(m[2] ?? '').map(([name, as]) => [m[3], name, as])])
+  const out = new Map<string, Map<string, Set<string>>>()
+  for (const f of code) for (const [spec, name, as] of importsOf(f.text)) {
+    if (!/^[A-Z]\w*$/.test(as) || !new RegExp('<' + as + '[\\s/>]').test(f.text)) continue
+    const at = leadsTo(f.path, spec).map(next => origin(next, name)).find(Boolean)
+    if (!at || at.file === f.path || !/\.[jt]sx?$/.test(at.file)) continue
+    const own = out.get(at.file) ?? new Map<string, Set<string>>()
+    out.set(at.file, own.set(at.name, (own.get(at.name) ?? new Set<string>()).add(f.path)))
+  }
+  return out
+}
+
 /** Where the app keeps its components (D118's order): the folder components.json names; else its folders named ui, one component
  *  per file; else the ones its code reuses, each drawn in 3 files or more (D124's count for what is a pattern and not a one-off) */
 const reused = 3
-function placesOfComponents(repo: Repo, files: { path: string; text: string }[]): { file: string; name: string; inFiles?: number }[] {
+type Listed = { file: string; name: string; inFiles?: number }
+/** Every component found the ways above, as before, and beside them any other of the app's own that 3 files or more use (24 Dec).
+ *  What that many files draw is no page; icons stay out */
+function placesOfComponents(repo: Repo, files: { path: string; text: string }[]): Listed[] {
+  const used = usedIn(repo, files)
+  // The same list, with the uses that lead to each one: several apps in one repo each have a Button of their own
+  const kept = keptPlaces(repo, files).map(c => c.inFiles === undefined ? c : { ...c, inFiles: used.get(c.file)?.get(c.name)?.size ?? 0 }), have = new Set(kept.map(c => c.file)), folder = uiFolderOf(repo)
+  const more = [...used].filter(([file]) => !have.has(file) && !(folder && file.startsWith(folder + '/')) && !/(^|\/)icons(\/|\.[jt]sx?$)/.test(file))
+    .flatMap(([file, names]) => wholes([...names].filter(([, at]) => at.size >= reused).map(([name]) => name)).map(name => ({ file, name, inFiles: names.get(name)!.size })))
+  return [...kept, ...more.sort((a, b) => b.inFiles - a.inFiles || a.name.localeCompare(b.name))]
+}
+function keptPlaces(repo: Repo, files: { path: string; text: string }[]): Listed[] {
   const named = uiFolderOf(repo)
   if (named) return readdirSync(join(repo.path, named)).filter(f => /\.[jt]sx$/.test(f)).sort().map(f => ({ file: named + '/' + f, name: pascal(f) }))
   const drawn = drawnIn(files)
@@ -104,7 +172,11 @@ function placesOfComponents(repo: Repo, files: { path: string; text: string }[])
     const names = wholes(exportsOf(f.text)), own = names.find(name => name === pascal(f.path.replace(/^.*\//, '')))
     return (own ? [own] : names).map(name => ({ file: f.path, name, inFiles: inFiles(f.path, name) }))
   }).sort((a, b) => a.file.localeCompare(b.file))
-  const found = [...drawn].filter(([file]) => !page.test(file)).flatMap(([file, names]) => wholes([...names].filter(([, at]) => at.size >= reused).map(([name]) => name)).map(name => ({ file, name, inFiles: inFiles(file, name) })))
+  const drawnAtLeast = (times: number, files = [...drawn]) => files.filter(([file]) => !page.test(file)).flatMap(([file, names]) => wholes([...names].filter(([, at]) => at.size >= times).map(([name]) => name)).map(name => ({ file, name, inFiles: names.get(name)!.size })))
+  let found = drawnAtLeast(reused)
+  // Decided overnight (24 Dec): none drawn that often, but the app keeps a components folder. What it draws from
+  // there is listed, in place of "No components yet" beside 12 of them. A provider shows nothing of its own
+  if (!found.length) found = drawnAtLeast(1, [...drawnIn(files, text => [...exportsOf(text), ...[...text.matchAll(/export\s+default\s+([A-Z]\w*)/g)].map(m => m[1])])].filter(([file]) => /(^|\/)components\//.test(file))).filter(c => !/Provider$/.test(c.name))
   return found.sort((a, b) => b.inFiles - a.inFiles || a.name.localeCompare(b.name))
 }
 
@@ -118,7 +190,7 @@ export function componentsOf(repo: Repo, files: { path: string; text: string }[]
     seen.add(name)
     const text = readFileSync(join(repo.path, file), 'utf8')
     const exported = inFiles === undefined ? exportsOf(text) : exportsOf(text).filter(other => other.startsWith(name))
-    const keysOf = (group: string) => { const m = new RegExp(group + ':\\s*\\{([\\s\\S]*?)\\n\\s{6}\\}').exec(text); return m ? [...m[1].matchAll(/^\s{8}["']?([\w-]+)["']?\s*:/gm)].length : 0 }
+    const looks = choicesOf(text, name), keysOf = (group: string) => looks.find(c => c.prop === group)?.words.length ?? 0
     const variants = keysOf('variant'), sizes = keysOf('size')
     // A file name is the repo's text, not a pattern: escaped before it joins one
     const base = file.replace(/^.*\//, '').replace(/\.[jt]sx$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -144,13 +216,17 @@ function detailOf(text: string, name: string, files: { path: string; text: strin
   if (!tags.length) return {}
   const defaults = /defaultVariants:\s*\{([^}]*)\}/.exec(text)?.[1] ?? ''
   const fallback = (group: string) => new RegExp(group + ':\\s*["\']([\\w-]+)["\']').exec(defaults)?.[1]
+  const looks = choicesOf(text, name)
   const pick = (group: string) => {
-    const keys = groupOf(text, group)
+    // Of a file with several parts, only the looks this one reads
+    const own = looks.find(c => c.prop === group)?.words, keys = own ? groupOf(text, group).filter(k => own.includes(k.key)) : []
     if (!keys.length) return undefined
     const literal = new Map<string, number>(), cond = new Map<string, number>()
     let unset = 0
     for (const t of tags) {
-      const a = new RegExp(group + '=(?:"([^"]*)"|\\{([^}]*)\\})').exec(t.attrs)
+      // variant="ghost", variant='ghost' and variant={'ghost'} are the same choice
+      const m = new RegExp('(?:^|\\s)' + group + '=(?:"([^"]*)"|\'([^\']*)\'|\\{\\s*(["\'`])([\\w-]*)\\3\\s*\\}|\\{([^}]*)\\})').exec(t.attrs)
+      const a = m && [m[0], m[1] ?? m[2] ?? m[4], m[5]]
       if (!a) { unset++; continue }
       if (a[1] !== undefined) literal.set(a[1], (literal.get(a[1]) ?? 0) + 1)
       else for (const k of keys) if (new RegExp('["\']' + k.key + '["\']').test(a[2])) cond.set(k.key, (cond.get(k.key) ?? 0) + 1)
@@ -181,6 +257,15 @@ function tokensOf(text: string, declared: Set<string>, codeOnly: Set<string>) {
   return { tokens, codeOnly: loose }
 }
 
+/** Astro, Vue and Svelte components: counted, so an app full of them isn't said to have none. Pages and layouts are screens */
+export function unreadOf(files: { path: string }[]): Pick<StandardRead, 'unread'> {
+  const kinds = { astro: 'Astro', vue: 'Vue', svelte: 'Svelte' } as Record<string, string>
+  const other = files.filter(f => /\.(astro|vue|svelte)$/.test(f.path) && !/(^|\/)(pages|routes|layouts?|views)\//.test(f.path) && !/(^|\/)(App|app|error)\.vue$/.test(f.path))
+  if (!other.length) return {}
+  const react = files.filter(f => /(^|\/)components\/.*\.[jt]sx$/.test(f.path) && !/\.stories\./.test(f.path))
+  return { unread: { files: other.length, kinds: [...new Set(other.map(f => kinds[f.path.split('.').pop()!]))], all: other.length + react.length } }
+}
+
 export function standardOf(repo: Repo): StandardRead {
   const files = sources(repo)
   const css = files.filter(f => f.path.endsWith('.css')).map(f => f.text).join('\n')
@@ -189,7 +274,7 @@ export function standardOf(repo: Repo): StandardRead {
   const declared = declaredOf(css)
   const loose = new Set(read.parts.flatMap(p => p.groups.flatMap(g => g.values.map(v => v.key))))
   const components = componentsOf(repo, files).map(c => ({ ...c, ...tokensOf(readFileSync(join(repo.path, c.file), 'utf8'), declared, loose) }))
-  return { ...read, components, ...(folder ? { componentsFrom: folder } : {}) }
+  return { ...read, components, ...unreadOf(files), ...(folder ? { componentsFrom: folder } : {}) }
 }
 
 /** How the classes read that each color could be named in */

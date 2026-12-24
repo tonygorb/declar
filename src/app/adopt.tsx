@@ -1,14 +1,15 @@
 // Import from code (build step 6), from the design: the import thread in the conversation (steps, the ask
 // before Declar runs anything, a labeled Stop, questions only where Declar can't decide), the project's Screens (every
 // captured page with its findings, one capture marked with what it uses) and the import's own proposal page.
-import { DiffCode } from './code-block.tsx'
+import { Copy, DiffCode } from './code-block.tsx'
 import { ago } from './pages.tsx'
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
 import type { reviewOf, ScreenState } from '../../server/review.ts'
 import { applyChanges, type Proposal, type System } from '../../shared/system.ts'
 import { changeTail, importCounts, list, modeValue, statusOf } from '../../shared/changes.ts'
-import { listed, type Thread, type Workspace } from '../../shared/workspace.ts'
+import { listed, providerNames, type Provider, type Thread, type Workspace } from '../../shared/workspace.ts'
+import { leftOut, pagesIn, skippedIn } from '../../shared/left-out.ts'
 import { api, request } from '../api.ts'
 import './adopt.css'
 import './review.css'
@@ -19,7 +20,7 @@ import { href } from './route.ts'
 import { AppliedBar, ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
-import { Empty } from './states.tsx'
+import { Banner, Empty } from './states.tsx'
 import { WorkStage } from './references.tsx'
 
 export type ImportDetail = {
@@ -31,15 +32,16 @@ const scope = (id: string) => '/api/workspace/' + id
 /** Each capture's review state and the commits since the last capture (D103, server/review.ts) */
 export type ReviewInfo = ReturnType<typeof reviewOf>
 export const importApi = {
-  get: (id: string) => request<{ run: ImportRun | null; detail?: ImportDetail; review?: ReviewInfo }>(scope(id) + '/import'),
+  get: (id: string) => request<{ run: ImportRun | null; /** Who writes the components’ examples, when the card can ask for them too */ writer?: string; detail?: ImportDetail; review?: ReviewInfo }>(scope(id) + '/import'),
   start: (id: string) => request<ImportRun>(scope(id) + '/import-start', {}),
-  answer: (id: string, input: { choice: 'run' | 'url' | 'skip' | 'install'; url?: string; remember?: boolean; script?: string }) => request<ImportRun>(scope(id) + '/import-answer', input),
+  answer: (id: string, input: { choice: 'run' | 'url' | 'skip' | 'install'; url?: string; remember?: boolean; script?: string; /** The card said that a copy runs for the components too */ components?: true }) => request<ImportRun>(scope(id) + '/import-answer', input),
   stop: (id: string) => request<ImportRun>(scope(id) + '/import-stop', {}),
   add: (id: string, url: string, name: string) => request<ImportRun>(scope(id) + '/screen-add', { url, ...(name.trim() ? { name } : {}) }),
   retry: (id: string, capture: string) => request<ImportRun>(scope(id) + '/import-retry', { id: capture }),
   remove: (id: string, capture: string) => request<{ run: ImportRun; name: string; path: string }>(scope(id) + '/screen-remove', { id: capture }),
   restore: (id: string, path: string) => request<ImportRun>(scope(id) + '/screen-restore', { path }),
   again: (id: string, thread?: string, behind?: boolean) => request<ImportRun>(scope(id) + '/import-again', { ...(thread ? { thread } : {}), ...(behind ? { behind } : {}) }),
+  signIn: (id: string, done?: boolean) => request<ImportRun>(scope(id) + '/import-signin', done ? { done } : {}),
   question: (id: string, question: string, answer: string) => request<ImportRun>(scope(id) + '/import-question', { id: question, answer }),
   scan: (id: string) => request<{ file?: string; tokens: number; colors: number; dev?: string }>(scope(id) + '/scan')
 }
@@ -51,14 +53,15 @@ export function useImport(workspace: Workspace | undefined, show: (thread: Threa
   const repo = workspace?.repo.id
   const [run, setRun] = useState<ImportRun | null>()
   const [detail, setDetail] = useState<ImportDetail>()
+  const [writer, setWriter] = useState<string>()
   const [review, setReview] = useState<ReviewInfo>()
   const [error, setError] = useState('')
   const shown = useRef('')
   const load = useCallback(async () => {
     if (!repo || repo === 'example') return
-    try { const next = await importApi.get(repo); setRun(next.run); setDetail(next.detail); setReview(next.review) } catch (e) { setError((e as Error).message) }
+    try { const next = await importApi.get(repo); setRun(next.run); setWriter(next.writer); setDetail(next.detail); setReview(next.review) } catch (e) { setError((e as Error).message) }
   }, [repo])
-  useEffect(() => { setRun(undefined); setDetail(undefined); setReview(undefined); void load() }, [load])
+  useEffect(() => { setRun(undefined); setWriter(undefined); setDetail(undefined); setReview(undefined); void load() }, [load])
   // Commits made outside Declar are noticed when the project opens or the page regains focus (D103), not by a file watcher
   useEffect(() => {
     const again = () => { if (document.visibilityState === 'visible') void load() }
@@ -96,11 +99,12 @@ export function useImport(workspace: Workspace | undefined, show: (thread: Threa
   }, [line]) // eslint-disable-line react-hooks/exhaustive-deps
   const act = (promise: Promise<unknown>) => promise.then(() => { setError(''); return load() }, e => setError((e as Error).message))
   return {
-    run, detail, review, error, load,
+    run, writer, detail, review, error, load,
     start: async () => { if (!repo) return; setError(''); try { const next = await importApi.start(repo); setRun(next); shown.current = ''; await open(next.thread); refresh(); await load() } catch (e) { setError((e as Error).message) } },
     answer: (input: Parameters<typeof importApi.answer>[1]) => repo && act(importApi.answer(repo, input)),
     stop: () => repo && act(importApi.stop(repo)),
     retry: (capture: string) => repo && act(importApi.retry(repo, capture)),
+    signIn: (done?: boolean) => repo && act(importApi.signIn(repo, done)),
     again: (thread?: string, behind?: boolean) => repo && act(importApi.again(repo, thread, behind)),
     question: (id: string, answer: string) => repo && act(importApi.question(repo, id, answer).then(refresh)),
     open
@@ -119,7 +123,7 @@ const Steps = ({ steps }: { steps: ImportRun['steps'] }) => <ul className="d-ste
   <li key={i} className={step.bad ? 'bad' : undefined}><Icon name={step.bad ? 'x' : 'check'} size={12} /><span title={step.text}>{breakable(step.text)}</span><span className="v" title={step.value}>{step.value}</span></li>)}</ul>
 
 // ---------- The import thread, in the conversation
-export function ImportThread({ state, workspace, shown, onReview, onReject, again, tail }: { state: ImportState; workspace: Workspace; shown?: string; onReview: (id: string) => void; onReject: (id: string) => void; again?: boolean
+export function ImportThread({ state, workspace, shown, onReview, onReject, again, agent, tail }: { /** Who a request to copy is for */ agent?: Provider; state: ImportState; workspace: Workspace; shown?: string; onReview: (id: string) => void; onReject: (id: string) => void; again?: boolean
   /** What was said after the import's own turns (D100: "Applied, as version 1." and "Checked it: …"), drawn as the conversation draws it */
   tail?: ReactNode }) {
   // The import's own conversation shows the run as it was before any Capture again; Capture again's shows only its cards
@@ -137,9 +141,11 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
   const waiting = run.status === 'asking' || run.status === 'wont-start'
   const ended = run.status === 'done' || run.status === 'stopped'
   const capturing = run.captures.find(c => c.status === 'capturing')
-  const failed = run.captures.filter(c => c.status === 'failed' && c.error !== 'Stopped')
+  // Its screens are all from before this import, which took none: what was left out then isn't this one's news
+  const taken = run.captures.filter(c => c.status === 'done'), kept = ended && taken.length > 0 && !taken.some(c => (c.at ?? '') >= run.started)
+  const left = ended && !kept ? leftOut(run.captures, providerNames[agent ?? 'claude'], skippedIn(run.steps).limit) : undefined
   // Not one page loaded: the step says why
-  const nothing = !run.captures.some(c => c.status === 'done') && !failed.length ? run.steps.find(step => step.bad && step.text.startsWith('Couldn’t capture')) : undefined
+  const nothing = (kept || !taken.length) && !left ? run.steps.find(step => step.bad && step.text.startsWith('Couldn’t capture')) : undefined
   const port = run.error && (/^EADDRINUSE :(\d{2,5})$/.exec(run.error)?.[1] ?? /^Port (\d{2,5}) is in use$/.exec(run.error)?.[1])
   // The command that failed: the install, or the dev script (its run line)
   const failedCommand = [...run.steps].reverse().find(step => step.bad)?.text ?? run.command
@@ -188,11 +194,11 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
       {run.status === 'asking' && run.ask === 'run' && !run.scripts && !(run.pending && !run.command) && <div className="qcard">
         <span className="cnt">Before I start the app</span>
         {/* Packages missing: the same card names the install first (build questions, 13 Dec 17:32) */}
-        <span className="q">{run.install ? <>The app’s packages aren’t installed. To capture your screens I’ll run {run.install}, then {run.command}, in {run.folder}.</> : <>To capture your screens I’ll run {run.command} in {run.folder}.</>} It stays on this computer and stops when the capture ends.</span>
+        <span className="q">{run.install ? <>The app’s packages aren’t installed. To capture your screens I’ll run {run.install}, then {run.command}, in {run.folder}.</> : state.writer ? <>To capture your screens and show your components live, I’ll run {run.command} in {run.folder}, then a copy for the components.</> : <>To capture your screens I’ll run {run.command} in {run.folder}.</>} {state.writer && !run.install ? <>Both stay on this computer and stop when they’re not needed. {state.writer} writes an example of each component, using your plan.</> : 'It stays on this computer and stops when the capture ends.'}</span>
         <div className="opts">
-          <button className="opt on" onClick={() => void state.answer({ choice: 'run', remember })}>{run.install ? 'Install and run' : 'Run ' + run.command}<small>Recommended</small></button>
+          <button className={cx('opt', url === undefined && 'on')} onClick={() => void state.answer({ choice: 'run', remember, ...(state.writer && !run.install ? { components: true as const } : {}) })}>{run.install ? 'Install and run' : 'Run ' + run.command}<small>Recommended</small></button>
           {url === undefined ? <button className="opt" onClick={() => setUrl('')}>Use a running URL instead</button> : urlField}
-          <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Skip screens</button>
+          <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Not now</button>
         </div>
         <label className={cx('chk', remember && 'on')}><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /><i />Don’t ask again for this project</label>
       </div>}
@@ -233,7 +239,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
         {question && !answered.length && asking}
       </> : <Steps steps={run.steps} />}
       {cards}
-      {busy(run) && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.status === 'starting' ? (run.install ? 'Running ' + run.install : 'Starting ' + run.command) : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</span></div>}
+      {busy(run) && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.signin ? 'Waiting for you to sign in' : run.status === 'starting' ? (run.install ? 'Running ' + run.install : 'Starting ' + run.command) : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</span></div>}
     </div>
     {ended && answered.map(q => <div className="d-you" key={q.id}>{q.options.find(o => o.id === q.answer)!.label}.</div>)}
     {ended && answered.length > 0 && question && <div className="d-turn">{asking}</div>}
@@ -241,16 +247,18 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
       <div className="d-meta"><Mark /><b>Declar</b></div>
       <div className="d-ans"><p>{total === 1 ? 'Answered.' : total === 2 ? 'Both answered.' : 'All ' + total + ' answered.'} Applying makes this version {version}: {plural(totalsAfter(workspace.system, proposal!, workspace.proposals).colors, 'color')}{state.detail!.modes.length > 1 ? ', with ' + state.detail!.modes.join(' and ') : ''}.{run.questions.find(q => q.kind === 'fontsize' && q.answer === 'keep') ? (run.questions.find(q => q.kind === 'fontsize')!.values === 1 ? ' The font size stays as it is, and Check lists it.' : ' The ' + run.questions.find(q => q.kind === 'fontsize')!.values + ' font sizes stay as they are, and Check lists them.') : ''}{run.questions.find(q => q.kind === 'fontsize' && q.answer === 'scale') ? (run.questions.find(q => q.kind === 'fontsize')!.values === 1 ? ' Once it is applied, the font size becomes a type scale in a second change.' : ' Once it is applied, the ' + run.questions.find(q => q.kind === 'fontsize')!.values + ' font sizes become a type scale in a second change.') : ''}</p></div>
     </div>}
-    {ended && !skipped && failed.length > 0 && <div className="d-turn">
+    {ended && !skipped && left && (run.source.file || left.then) && <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b></div>
-      <div className="d-ans"><p>{failed.length === 1 ? failed[0].name + (failed[0].error === 'Still loading after 30s' ? ' was still loading after 30 seconds' : ' couldn’t be captured: ' + failed[0].error) + ', so I left it out.' : plural(failed.length, 'page') + ' couldn’t be captured, so I left them out.'} Try {failed.length === 1 ? 'it' : 'them'} again, or carry on with the other {run.captures.length - failed.length}.</p></div>
-      <div className="d-sources">{failed.length === 1 ? <button className="d-btn" onClick={() => void state.retry(failed[0].id)}><Icon name="arrow-counter-clockwise" size={14} />Try {failed[0].name} again</button>
-        : <button className="d-btn" onClick={() => void state.again(run.thread)}><Icon name="arrow-counter-clockwise" size={14} />Try them again</button>}
-        <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
+      <div className="d-ans">{!!run.source.file && <p>{left.first}</p>}{left.then && <p>{left.then}</p>}</div>
+      {/* sc-app-screens-some-signin: a request for the person's own agent, as sc-clean-fix; else the approved Try again */}
+      {left.request ? <div className="d-next"><Copy text={left.request} className="d-btn primary">Copy request</Copy>
+        <button className="d-btn on-window" onClick={() => void (left.retry.length === 1 ? state.retry(left.retry[0]) : state.again(run.thread))}><Icon name="arrows-clockwise" size={14} />Check again</button></div>
+        : left.retry.length > 0 && <div className="d-sources"><button className="d-btn" onClick={() => void (left.retry.length === 1 ? state.retry(left.retry[0]) : state.again(run.thread))}><Icon name="arrow-counter-clockwise" size={14} />{left.retry.length === 1 ? 'Try ' + run.captures.find(c => c.id === left.retry[0])!.name + ' again' : 'Try them again'}</button>
+          <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>}
     </div>}
     {ended && !skipped && nothing && <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b></div>
-      <div className="d-ans"><p>{/ timed out$/.test(nothing.value) ? 'The app at ' + nothing.value.replace(/ timed out$/, '') + ' was still loading after 30 seconds' : /^nothing answers/.test(nothing.value) ? 'N' + nothing.value.slice(1) : 'I couldn’t capture the pages: ' + nothing.value}, so there are no screens yet. Try again, or skip it; the change doesn’t need them.</p></div>
+      <div className="d-ans"><p>{/ timed out$/.test(nothing.value) ? 'The app at ' + nothing.value.replace(/ timed out$/, '') + ' was still loading after 30 seconds' : /^nothing answers/.test(nothing.value) ? 'N' + nothing.value.slice(1) : 'I couldn’t capture the pages: ' + nothing.value}{kept ? '. The screens from before are still here.' : ', so there are no screens yet.'} Try again, or skip it; the change doesn’t need them.</p></div>
       <div className="d-sources"><button className="d-btn" onClick={() => void state.again(run.thread)}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>
         <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
     </div>}
@@ -262,17 +270,18 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
 // ---------- Screens: the area that lists the captures
 const captureLine = (run?: ImportRun | null) => {
   if (!run) return 'No captures yet'
-  const pages = listed(run.captures), done = pages.filter(c => c.status === 'done').length
-  const modes = [...new Set(pages.filter(c => c.status === 'done').map(c => c.mode))]
+  // Each page once, whatever its modes: Home in Dark was counted as a page of its own (24 Dec)
+  const every = pagesIn(run.captures), pages = every.length, done = every.filter(c => c.status === 'done').length
+  const modes = [...new Set(run.captures.filter(c => c.status === 'done').map(c => c.mode))]
   const where = run.url ? ' · ' + new URL(run.url).host : ''
   if (run.status === 'asking') return 'Waiting for your answer'
   if (run.status === 'wont-start') return 'Couldn’t start the app · see the conversation'
   if (run.status === 'starting') return 'Starting the app'
-  if (run.status === 'capturing') return run.captures.length ? done + ' of ' + pages.length + ' captured' + where : 'Finding your pages' + where
+  if (run.status === 'capturing') return run.captures.length ? done + ' of ' + pages + ' captured' + where : 'Finding your pages' + where
   if (!run.captures.length) return 'No captures yet'
   // Captured again because Declar's pull request merged (sc-std-preview-merged)
   if (run.afterMerge && run.status === 'done') return 'Your app’s own screens · captured again after PR #' + run.afterMerge.number + ' merged · ' + (run.afterMerge.moved ? plural(run.afterMerge.moved, 'screen') + ' moved' : 'nothing moved')
-  return (done < pages.length ? done + ' of ' + pages.length + ' captured' : plural(done, 'capture')) + (modes.length ? ' · ' + modes.join(' and ') : '')
+  return (done < pages ? done + ' of ' + pages + ' captured' : plural(done, 'page')) + (modes.length ? ' · ' + modes.join(' and ') : '')
 }
 const findingsLine = (n: number) => n ? plural(n, 'finding') : 'No findings'
 
@@ -284,7 +293,9 @@ function reviewLine(run: ImportRun | null, states: Record<string, ScreenState>, 
   const done = listed(run?.captures ?? []).filter(c => c.status === 'done')
   const count = (state: ScreenState | 'gone') => state === 'gone' ? gone : done.filter(c => states[c.id] === state).length
   const open = (['in-review', 'rejected', 'new', 'gone'] as const).filter(state => count(state))
-  return <>{plural(done.length + gone, 'screen')} · {open.length ? open.map((state, i) => <Fragment key={state}>{i > 0 && ' · '}<span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span> {count(state)}</Fragment>)
+  // Pages it couldn't open are counted here too: a gap is never silent (24 Dec)
+  const pages = pagesIn(run?.captures ?? []), taken = pages.filter(c => c.status === 'done').length
+  return <>{taken < pages.length ? taken + ' of ' + pages.length + ' captured' : plural(taken + gone, 'screen')} · {open.length ? open.map((state, i) => <Fragment key={state}>{i > 0 && ' · '}<span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span> {count(state)}</Fragment>)
     : count('approved') === done.length ? 'all approved' : plural(count('approved'), 'approved')}</>
 }
 
@@ -299,7 +310,7 @@ export function screensCard(repo: string, state: ImportState) {
   return { src: captureSrc(repo, first, run), line: reviewed && !busy(run) ? reviewLine(run, states, state.review?.gone.length ?? 0) : captureLine(run) }
 }
 
-function Tile({ repo, run, item, to, state, onRetry }: { repo: string; run: ImportRun; item: Capture; to?: string; state?: ScreenState; onRetry?: () => void }) {
+function Tile({ repo, run, item, to, state, onRetry, onAdd }: { onAdd?: () => void; repo: string; run: ImportRun; item: Capture; to?: string; state?: ScreenState; onRetry?: () => void }) {
   const n = item.marks?.findings.length ?? 0
   // With a review state (D103) a tile shows its badge, and its findings only when there are some (sc-review-behind)
   if (item.status === 'done' && item.file) return <a className="sitem" href={to}>
@@ -309,9 +320,10 @@ function Tile({ repo, run, item, to, state, onRetry }: { repo: string; run: Impo
         : (!state || n > 0) && <span className={cx('f', n > 0 && 'has')}><Icon name={n ? 'warning' : 'check-circle'} size={14} />{findingsLine(n)}</span>}</div></a>
   // The page being captured: the skeleton sheen, its label the status line's shimmer (rejections 23:55, sc-adopt)
   return <div className="sitem"><div className={cx('tile wait', item.status === 'capturing' && 'now')}><div className="ph">
-    {item.status === 'failed' ? <span className="phx"><Icon name="x-circle" size={16} /><span>{item.error}</span>
+    {item.status === 'failed' ? <span className="phx"><Icon name={item.why === 'signin' ? 'lock-simple' : 'x-circle'} size={16} /><span>{item.error}</span>
       {/* sc-adopt-capture-failed: the one page again, the rest stay as they are */}
-      {onRetry && <button className="d-btn" disabled={busy(run)} onClick={onRetry}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>}</span> : item.status === 'capturing' ? 'Capturing' : ''}
+      {item.why === 'address' ? <button className="d-btn" disabled={busy(run)} onClick={onAdd}><Icon name="plus" size={14} />Add screen</button>
+        : onRetry && !['signin', 'opens'].includes(item.why ?? '') && <button className="d-btn" disabled={busy(run)} onClick={onRetry}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>}</span> : item.status === 'capturing' ? 'Capturing' : ''}
   </div></div><div className="meta"><b>{item.name}</b>{item.status === 'failed' && <span className="f has">Not captured</span>}</div></div>
 }
 
@@ -363,6 +375,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
       {waits > 1 && !waiting && !busy(run) && <div className="behind many"><Icon name="stack" size={16} /><div className="tx"><b>Most of your app changed</b>
         <small>Approve all keeps the new captures as the baseline{goneCount ? ' and removes the ' + goneCount + ' not found' : ''}.</small></div><span className="sp" />
         <button className="d-btn primary" disabled={approving} onClick={() => { setApproving(true); void reviewApi.approveAll(repo).then(() => state.load()).finally(() => setApproving(false)) }}>Approve all</button></div>}
+      <SignInRow state={state} />
       {/* An app whose system came in another way still captures its screens: Capture screens starts a capture-only run that asks first (journey sims round 1, S4) */}
       {!run ? workspace.app
           ? <div className="d-empty"><Icon name="app-window" /><span>No screens captured yet. Declar starts your app with its dev script, opens each page and shows it here. It asks before it runs anything.</span><span className="sp" /><button className="d-btn on-window" onClick={() => void onAgain()}>Capture screens</button></div>
@@ -374,15 +387,27 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
         // Nothing to show under a search or a filter: the app's Empty, as Tokens and Components (design answer 14 Dec 08:50)
         : !items.length && query ? <Empty icon="magnifying-glass" text={'No screens match “' + query + '”.'} action="Clear" onAction={() => setQuery('')} />
         : !items.length && stateOf[filter] ? <Empty icon="app-window" text={{ 'In review': 'No screens in review.', Approved: 'No approved screens.', Rejected: 'No rejected screens.' }[filter]!} action="Show all" onAction={() => setFilter('All')} />
-        : <div className="sgrid">{items.filter(item => order(item) < 3).map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}
+        : <div className="sgrid">{items.filter(item => order(item) < 3).map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} onAdd={() => setAdding(true)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}
           {gone.map(g => <div className="sitem gone" key={g.path + '|' + g.mode}><div className="tile"><img className="shot" src={scope(repo) + '/baseline?path=' + encodeURIComponent(g.path) + '&mode=' + encodeURIComponent(g.mode)} alt={g.name} /></div>
             <div className="meta"><b>{g.name}</b><span className="d-status nf">Not found</span></div></div>)}
-          {items.filter(item => order(item) === 3).map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
+          {items.filter(item => order(item) === 3).map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} onAdd={() => setAdding(true)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
       {state.error && !waiting && <p className="d-err" style={{ marginTop: 16 }}>{state.error}</p>}
     </div>
     {adding && run && <AddScreen repo={repo} run={run} close={() => setAdding(false)} onAdded={state.load} />}
     <FloatBar seg={run && !waiting && run.captures.length ? ['All', ...(reviewed ? ['In review', 'Approved', 'Rejected'] : ['With findings']), ...(failed ? ['Not captured'] : [])] : undefined} on={filter} onSeg={setFilter} checks={checks ?? (run && !waiting && run.captures.length ? findingsLine(total) : undefined)} />
   </>
+}
+
+/** Pages behind a sign-in (sc-app-screens-some-signin, sc-app-screens-signin): the row that offers the window, then the banner
+ *  while it is open. `also` is what Components says first (sc-components-behind-signin) */
+function SignInRow({ state }: { state: ImportState }) {
+  const { run } = state, pages = pagesIn(run?.captures ?? []).filter(c => c.why === 'signin').length
+  if (!run || !pages) return null
+  if (run.signin) return <Banner icon="lock-simple" text={(pages === 1 ? 'This page needs' : 'These pages need') + ' a sign-in. Sign in in the window Declar opened; it never sees your password.'} action="I’ve signed in" busy={run.signin !== 'open'} onAction={() => void state.signIn(true)} />
+  if (busy(run) || run.status === 'asking' || run.status === 'wont-start') return null
+  const need = plural(pages, 'page') + (pages === 1 ? ' needs' : ' need') + ' a sign-in.'
+  return <div className="behind"><Icon name="lock-simple" size={16} /><span>{need} Declar opens your app in its own window, and never sees your password.</span><span className="sp" />
+    <button className="d-btn primary" onClick={() => void state.signIn()}>Sign in</button></div>
 }
 
 // ---------- One capture, marked with what it uses: components numbered, findings lettered (D031)
@@ -442,16 +467,18 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo, redoin
   const reviewed = state.review?.states[item.id]
   // sc-app-screen (Approved) lists every token the screen reads under "Tokens N", with no "N more" row (recheck-3378320 a)
   const top = marks.tokens
+  // The ones it shows: a dialog nobody opened is known here too, and isn't on the picture
+  const seen = marks.components.filter(c => c.count)
   return <>
     <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={reviewed ? <><span className={'d-status ' + stateLabel[reviewed][0]}>{stateLabel[reviewed][1]}</span><span className="dim">&nbsp;· {item.mode} · {findingsLine(marks.findings.length)}</span></> : item.mode + ' · ' + findingsLine(marks.findings.length)} acts={acts || undefined} />
     <div className="body">
       {item.status !== 'done' || !item.file ? <div className="tile wait"><div className="ph">{item.error || 'Capturing'}</div></div> : <div className="one">
         <div className="tile"><div className="frame"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name} />
-          {marks.components.map((c, i) => c.at && <span key={c.name} className={cx('pin', on === 'c' + i && 'on')} style={{ left: c.at.x + '%', top: c.at.y + '%' }}>{i + 1}</span>)}
+          {seen.map((c, i) => c.at && <span key={c.name} className={cx('pin', on === 'c' + i && 'on')} style={{ left: c.at.x + '%', top: c.at.y + '%' }}>{i + 1}</span>)}
           {marks.findings.map((f, i) => f.at && <span key={f.id} className={cx('pin warn', on === 'f' + i && 'on')} style={{ left: f.at.x + '%', top: f.at.y + '%' }}>{letter(i)}</span>)}
         </div></div>
         <div className="uses">
-          {marks.components.length > 0 && <section><h4>Components<small>{marks.components.length}</small></h4>{marks.components.map((c, i) =>
+          {seen.length > 0 && <section><h4>Components<small>{seen.length}</small></h4>{seen.map((c, i) =>
             <div className="u" key={c.name} onMouseEnter={() => setOn('c' + i)} onMouseLeave={() => setOn('')}><span className="pin">{i + 1}</span><span>{c.name}</span><span className="n">{c.count}</span></div>)}</section>}
           <section><h4>Tokens<small>{marks.tokens.length}</small></h4>{top.map(t =>
             <div className="u" key={t.key}>{system.tokens[t.key]?.type === 'color' ? <span className="hx2"><i style={{ background: css(system, t.key) }} /></span> : <span className="hx2"><i className="nc" /></span>}<span>{t.key}</span><span className="n">{t.count}</span></div>)}
@@ -559,7 +586,7 @@ function AddScreen({ repo, run, close, onAdded }: { repo: string; run: ImportRun
   const example = run.url ? new URL('/settings', run.url).href : 'http://localhost:3000/settings'
   const add = async () => { setBusy(true); setError(''); try { await importApi.add(repo, url, name); await onAdded(); close() } catch (e) { setError((e as Error).message) } finally { setBusy(false) } }
   const { leave, confirm } = useDiscard(!!url.trim() || !!name.trim(), close, name.trim() || 'this screen')
-  return <><Dialog title="Add a screen" icon="app-window" width={460} close={leave} lede="Declar finds pages by following links from your first page. Add the ones it can’t reach, like a page behind a menu.">
+  return <><Dialog title="Add a screen" icon="app-window" width={460} close={leave} lede="Declar finds pages in your app’s code and through its links. Add one it can’t find, like a page that needs a real address.">
     <label className="fl2"><small>Address</small><div className="in"><input value={url} placeholder={example} aria-label="Address" onChange={e => { setUrl(e.target.value); setError('') }} onKeyDown={e => { if (e.key === 'Enter' && url.trim()) void add() }} /></div></label>
     <label className="fl2"><small>Name</small><div className="in"><input value={name} placeholder="Settings" aria-label="Name" maxLength={120} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && url.trim()) void add() }} /></div></label>
     {error && <p className="d-err">{error}</p>}

@@ -325,6 +325,8 @@ try {
   // An empty conversation on the left when Apply is pressed: the pane comes back to the import's conversation and its reply
   await applier.getByRole('button', { name: 'New conversation' }).click(); await applier.waitForTimeout(400)
   await apply(applier)
+  // On a busy computer the reply lands a moment after the fixed wait above
+  await applier.locator('.d-thread', { hasText: 'Applied, as version 1.' }).waitFor({ timeout: 10000 }).catch(() => undefined)
   if (!(await applier.locator('.d-thread').innerText()).includes('Applied, as version 1.')) failures.push('After Apply from an empty conversation: the left pane does not show the import conversation and its Applied reply')
   await applier.close()
   for (const [width, height] of sizes) {

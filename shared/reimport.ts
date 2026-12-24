@@ -5,6 +5,7 @@
 //   3. A less precise form that rounds to the current value is the same value (an 8-bit hex against an exact alpha): the exact
 //      value stays.
 //   4. A token is changed only when its value, alias or modes really differ after 2 and 3.
+//   5. A description written in Declar stays where the source has none (24 Dec: importing again emptied it without a word).
 import type { Token } from './system.ts'
 import { toRgb, type DtcgColor } from './color.ts'
 
@@ -50,7 +51,11 @@ function keepOrTake(current: unknown, incoming: unknown, currentType: string, in
   return incoming
 }
 
-/** The token the system ends up with: the new source's, merged into the current one by rules 1 to 3 */
+/** Rule 5, for a token or a value kept as written */
+export const keepDescription = <T extends { description?: unknown }>(current: { description?: unknown } | undefined, incoming: T): T =>
+  current?.description && !incoming.description ? { ...incoming, description: current.description } : incoming
+
+/** The token the system ends up with: the new source's, merged into the current one by rules 1 to 3 and 5 */
 export function mergeToken(current: Token, incoming: Token): Token {
   const type = current.type === 'dimension' && incoming.type === 'number' ? current.type : incoming.type
   const value = keepOrTake(current.value, incoming.value, current.type, incoming.type)
@@ -60,7 +65,7 @@ export function mergeToken(current: Token, incoming: Token): Token {
   const kept = raw(value, current.value) && raw(modes ?? {}, current.modes ?? {})
   const extensions = { ...(current.extensions ?? {}), ...(incoming.extensions ?? {}), ...(kept && current.extensions?.['org.declar.source'] ? { 'org.declar.source': current.extensions['org.declar.source'] } : {}) }
   if (kept && !current.extensions?.['org.declar.source']) delete extensions['org.declar.source']
-  const { modes: _, ...rest } = { ...current, ...incoming }
+  const { modes: _, ...rest } = { ...current, ...keepDescription(current, incoming) }
   return { ...rest, type, value, ...(modes && Object.keys(modes).length ? { modes } : {}), ...(Object.keys(extensions).length ? { extensions } : {}) } as Token
 }
 

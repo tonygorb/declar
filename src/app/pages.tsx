@@ -15,6 +15,7 @@ import { cardColors, resolveToken, valueIn, type Token } from '../../shared/syst
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
 import { codeLine, partOf, useStandard } from './standard.tsx'
+import { allFrom } from './found.ts'
 import type { Part } from '../../shared/standard.ts'
 import { InfoTip } from './info-tip.tsx'
 import { Dialog, Popover, cx, toast, useCompact, useDiscard, useExit, useRowMenu } from './shell.tsx'
@@ -323,7 +324,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   // testers thought the import had failed)
   const checking = !to && !std && !empty && !workspace.library && workspace.initialized && repo.id !== 'example'
   const coming = new Set(!to && !workspace.initialized ? pending.flatMap(item => item.changes.flatMap(change => change.kind === 'token' && change.value ? [areaOf(change.id, change.value as Token) ?? 'other'] : change.kind === 'component' && change.value ? ['components'] : [])) : [])
-  const none = (area: string) => checking ? 'Checking…' : coming.has(area) ? 'Waiting for your review' : area === 'components' ? 'No components yet' : 'No tokens yet'
+  const none = (area: string) => checking ? 'Checking…' : coming.has(area) ? 'Waiting for your review' : area === 'components' ? (std?.unread && !std.components.length ? 'Can’t be read yet' : 'No components yet') : 'No tokens yet'
   const shadows = tokensIn(system, 'elevation').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
   const durations = tokensIn(system, 'motion').filter(([, token]) => token.type === 'duration').map(([key]) => css(system, key)).filter(Boolean)
   const font = fontOf(system)
@@ -396,7 +397,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   // D118: "24 tokens · 22 in the code only", or for a part with none, what its classes use ("15 steps in the code")
   const stdLine = (area: Area) => {
     if (to || !std) return ''
-    if (area === 'components') return !n.components && std.components.length ? plural(std.components.length, 'component') + ' in ' + (std.componentsFrom ?? 'the code') : ''
+    if (area === 'components') return !n.components && std.components.length ? plural(std.components.length, 'component') + ' in ' + (allFrom(std, std.components.map(c => c.file)) ?? 'the code') : ''
     // The family counts as its page counts it ("1 family, 10 sizes, 5 weights"; journey sims round 5, F4)
     const reading = partOfArea(area), k = reading ? reading.groups.reduce((m, g) => m + g.values.length, 0) + (reading.family ? 1 : 0) : 0
     return !k ? '' : n[area] ? k + ' in the code only' : codeLine(reading, 0)

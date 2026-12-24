@@ -12,7 +12,7 @@ const root = mkdtempSync(join(tmpdir(), 'declar-import-code-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 const { codeSystem, scan } = await import('../server/adopt.ts')
 const { loadedSheets, unsetVariables } = await import('../server/loaded.ts')
-const { componentsOf, stylesheetOf } = await import('../server/standard.ts')
+const { componentsOf, standardOf, stylesheetOf } = await import('../server/standard.ts'), { allFrom, foundOf } = await import('../src/app/found.ts')
 const { sources } = await import('../server/adopt.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
@@ -76,6 +76,55 @@ test('components: shadcn under src, a ui folder, else what three files draw', ()
   // They come in with the tokens, each with its own file
   const system = codeSystem(app({ ...files, 'src/a.css': ':root { --ink: #111111; }', 'src/e.ts': "import './a.css'" }))!.system
   assert.deepEqual(Object.entries(system.components).map(([id, c]) => [id, c.source]), [['dialog', 'src/shell.tsx']])
+})
+
+test('components: beside the ui folder, any other of the app’s own that three files draw', () => {
+  const list = (files: Record<string, string>) => { const repo = app(files); return componentsOf(repo, sources(repo)).map(c => c.name + ' ' + c.importedIn) }
+  const page = (line: string, tag: string) => line + '\nexport const Page = () => <' + tag + ' />'
+  const ui = { 'components.json': '{"aliases":{"ui":"@/components/ui"}}', 'src/components/ui/button.tsx': 'export function Button() { return <button /> }' }
+  const card = { 'src/parts/Card/Card.tsx': 'const Card = () => <div />\nexport default Card', 'src/parts/Card/index.ts': "export { default } from './Card'", 'src/parts/index.ts': "export { default as Tile } from './Card'" }
+  // By its own name, through index files, a default import called anything, and a name given on the way
+  const drawn = { 'src/a.tsx': page("import Box from './parts/Card'", 'Box'), 'src/b.tsx': page("import { Tile } from './parts'", 'Tile'), 'src/c.tsx': page("import { Tile as Panel } from '@/parts'", 'Panel') }
+  assert.deepEqual(list({ ...ui, ...card, ...drawn }), ['Button 0', 'Card 3'])
+  // Two files, and a third that only brings it in, only names it, is a test or a story: not three
+  const two = { 'src/a.tsx': drawn['src/a.tsx'], 'src/b.tsx': drawn['src/b.tsx'] }
+  for (const [file, text] of [['src/c.tsx', "import { Tile } from './parts'\nexport const x = Tile"], ['src/c.tsx', 'const Card = () => <i />\nexport const Page = () => <Card />'], ['src/c.test.tsx', drawn['src/c.tsx']], ['src/c.stories.tsx', drawn['src/c.tsx']]]) assert.deepEqual(list({ ...ui, ...card, ...two, [file]: text }), ['Button 0'], file + ': ' + text)
+  // A package's component isn't the app's own, and icons stay out
+  const three = (line: string, tag: string) => Object.fromEntries(['a', 'b', 'c'].map(f => ['src/' + f + '.tsx', page(line, tag)]))
+  assert.deepEqual(list({ ...ui, ...three("import { Link } from 'next/link'", 'Link') }), ['Button 0'])
+  assert.deepEqual(list({ ...ui, 'src/components/icons/star.tsx': 'export const Star = () => <svg />', ...three("import { Star } from './components/icons/star'", 'Star') }), ['Button 0'])
+})
+
+test('components: what is listed stays listed beside new ones, and a use counts only for the file its import leads to', () => {
+  const list = (files: Record<string, string>) => { const repo = app(files); return componentsOf(repo, sources(repo)).map(c => c.file.replace(/^src\//, '') + ' ' + c.name + ' ' + c.importedIn) }
+  const page = (line: string, tag: string) => line + '\nexport default function Page() { return <' + tag + ' /> }', three = (at: string, line: string, tag: string) => Object.fromEntries(['a', 'b', 'c'].map(f => [at + f + '.tsx', page(line, tag)]))
+  // No ui folder and none drawn in 3 files by its own name: all that its components folder holds is listed. A Card found through its
+  // index file comes beside them, never in their place
+  const folder = { 'src/components/Footer.tsx': 'export default function Footer() { return <p /> }', 'src/components/Navbar.tsx': 'const Navbar = () => <p />\nexport default Navbar', 'src/shell.tsx': "import Footer from './components/Footer'\nimport Navbar from './components/Navbar'\nexport default function Shell() { return <><Footer /><Navbar /></> }" }
+  assert.deepEqual(list(folder), ['components/Footer.tsx Footer 1', 'components/Navbar.tsx Navbar 1'])
+  assert.deepEqual(list({ ...folder, 'src/components/card/index.tsx': 'function Card() { return <div /> }\nexport default Card', ...three('src/', "import Box from 'components/card'", 'Box') }), [...list(folder), 'components/card/index.tsx Card 3'])
+  // "@/icons" is src/icons, not a file of that name elsewhere; and icons stay out by a file's name as by a folder's
+  const ui = { 'components.json': '{"aliases":{"ui":"@/components/ui"}}', 'src/components/ui/button.tsx': 'export function Button() { return <button /> }' }, button = 'components/ui/button.tsx Button 0'
+  const star = 'export const Star = () => <svg />', shape = 'export const Shape = () => <p />'
+  assert.deepEqual(list({ ...ui, 'src/marks/index.tsx': shape, 'src/calendar/marks.tsx': shape, ...three('src/', "import { Shape } from '@/marks'", 'Shape') }), [button, 'marks/index.tsx Shape 3'])
+  assert.deepEqual(list({ ...ui, 'src/main/icons.tsx': star, ...three('src/', "import { Star } from './main/icons'", 'Star') }), [button])
+  // Two files an import could mean: neither is counted
+  assert.deepEqual(list({ ...ui, 'src/one/lib/shape.tsx': shape, 'src/two/lib/shape.tsx': shape, ...three('src/', "import { Shape } from '~lib/shape'", 'Shape') }), [button])
+  // Three apps in one repo, each with a Card of its own, drawn once in each; and one they share, by its package's name
+  const apps = Object.assign({}, ...['x', 'y', 'z'].map(a => ({ [`apps/${a}/package.json`]: `{"name":"${a}","dependencies":{"@acme/ui":"*"}}`, [`apps/${a}/src/parts/card.tsx`]: 'export const Card = () => <p />', [`apps/${a}/src/page.tsx`]: "import { Card } from '@/parts/card'\nimport { Tile } from '@acme/ui'\nexport default function Page() { return <><Card /><Tile /></> }" })))
+  const found = list({ ...apps, 'packages/ui/package.json': '{"name":"@acme/ui"}', 'packages/ui/src/index.ts': "export * from './tile'", 'packages/ui/src/tile.tsx': 'export const Tile = () => <p />' })
+  assert.ok(found.includes('packages/ui/src/tile.tsx Tile 3'), found.join('\n'))
+  assert.deepEqual(found.filter(c => / Card [23]$/.test(c)), [])
+})
+
+test('several components in one file each say their own numbers, and one a person renamed is still found by its file', () => {
+  const repo = app({ 'components.json': '{"aliases":{"ui":"@/components/ui"}}', 'src/components/ui/button.tsx': 'export function Button() { return <button /> }', 'src/parts.tsx': 'export const Pill = () => <i />\nexport const Row = () => <p />',
+    ...Object.fromEntries(['a', 'b', 'c', 'd'].map(f => ['src/' + f + '.tsx', "import { Pill, Row } from './parts'\nexport const Page = () => <>" + (f === 'd' ? '' : '<Row />') + '<Pill /></>'])) })
+  const std = standardOf(repo), says = (name: string, source: string) => foundOf(std, { name, source })?.importedIn
+  assert.deepEqual([says('Pill', 'src/parts.tsx'), says('Row', 'src/parts.tsx'), says('Main button', 'src/components/ui/button.tsx'), says('Row', 'src/other.tsx')], [4, 3, 0, undefined])
+  // The folder is named only when all of them lie in it
+  assert.equal(allFrom(std, std.components.map(c => c.file)), undefined)
+  assert.equal(allFrom(std, ['src/components/ui/button.tsx']), 'src/components/ui')
 })
 
 test('a style takes the letter spacing its rules set beside it, and none is a shadow where the variable is one', () => {

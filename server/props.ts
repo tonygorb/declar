@@ -5,6 +5,7 @@
 import { readFileSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { builtinResolvers, defaultHandlers, parse, utils, type Documentation } from 'react-docgen'
+import { parse as parseCode } from '@babel/parser'
 import type { Repo } from '../shared/workspace.ts'
 import { readSource } from './tools.ts'
 
@@ -36,9 +37,9 @@ function wordsOf(prop: Raw): string[] | undefined {
 }
 
 /** The component's own docs from a file's text: the definition named `name`, else the file's only one */
-export function docOf(text: string, filename: string, name: string): ComponentDoc | undefined {
-  let found: Documentation[]
-  try { found = parse(text, { filename, resolver: new builtinResolvers.FindAllDefinitionsResolver(), handlers: [...defaultHandlers, variantsArray], babelOptions: { babelrc: false, configFile: false } }) } catch { return undefined }
+export function docOf(text: string, filename: string, name: string, /** What was read from this same text a moment ago: a file of many parts is read once */ once?: Map<string, Documentation[]>): ComponentDoc | undefined {
+  let found = once?.get(text)
+  if (!found) try { found = parse(text, { filename, resolver: new builtinResolvers.FindAllDefinitionsResolver(), handlers: [...defaultHandlers, variantsArray], babelOptions: { babelrc: false, configFile: false } }); once?.set(text, found) } catch { once?.set(text, []); return undefined }
   const doc = (found.find(d => (d as { displayName?: string }).displayName === name) ?? (found.length === 1 ? found[0] : undefined)) as (Documentation & { props?: Record<string, Raw>; variants?: string[] }) | undefined
   if (!doc) return undefined
   const entries = Object.entries(doc.props ?? {})
@@ -58,4 +59,35 @@ export function componentDoc(repo: Repo, source: string, name: string): Componen
   if (!/\.(tsx?|jsx?|mjs)$/i.test(read.file)) return undefined
   const text = read.truncated ? readFileSync(resolve(realpathSync(repo.path), read.file), 'utf8') : read.text
   return docOf(text, read.file, name)
+}
+
+type Node = { type: string; [key: string]: unknown }
+const keyOf = (p: Node) => String((p.key as Node).name ?? (p.key as Node).value)
+const objectAt = (node: Node | undefined, key: string) => (node?.type === 'ObjectExpression' ? (node.properties as Node[]).find(p => p.type === 'ObjectProperty' && keyOf(p) === key)?.value : undefined) as Node | undefined
+/** The looks a component takes, prop by prop, as its file writes them: cva's (or tailwind-variants') variants with their defaults,
+ *  whatever the file's spacing. When a file has several, the one named after the component (badgeVariants for Badge). */
+export function choicesOf(text: string, name: string): { prop: string; words: string[]; fallback?: string; /** The name its looks are kept under */ named?: string }[] {
+  if (!/\b(cva|tv)\s*\(/.test(text)) return []
+  let tree: Node
+  try { tree = parseCode(text, { sourceType: 'module', errorRecovery: true, plugins: ['typescript', 'jsx', 'decorators-legacy'] }).program as unknown as Node } catch { return [] }
+  const found: { named: string; config: Node }[] = []
+  const visit = (node: Node, named: string) => {
+    const here = node.type === 'VariableDeclarator' ? String((node.id as Node).name ?? '') : named
+    if (node.type === 'CallExpression' && /^(cva|tv)$/.test(String((node.callee as Node).name ?? ''))) {
+      const config = (node.arguments as Node[]).find(a => a.type === 'ObjectExpression' && objectAt(a, 'variants'))
+      if (config) found.push({ named: here, config })
+    }
+    for (const [key, value] of Object.entries(node)) if (key !== 'loc' && !key.endsWith('Comments')) for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child === 'object' && 'type' in child) visit(child as Node, here)
+  }
+  visit(tree, '')
+  // A file with several parts keeps looks for one of them: a part has only the ones its own code reads
+  const body = (tree.body as Node[]).map(node => ({ node, own: (node.declaration as Node | undefined) ?? node })).find(({ own }) => (own.id as Node | undefined)?.name === name || (own.declarations as Node[] | undefined)?.some(d => (d.id as Node).name === name))?.node
+  const own = body ? text.slice(body.start as number, body.end as number) : undefined, read = own === undefined ? found : found.filter(f => !f.named || f.named.toLowerCase().replace(/(variants?|styles?|classes)$/, '') === name.toLowerCase() || new RegExp('\\b' + f.named.replace(/\$/g, '\\$') + '\\b').test(own))
+  const picked = read.find(f => f.named.toLowerCase().startsWith(name.toLowerCase())) ?? (read.length === 1 ? read[0] : undefined), config = picked?.config
+  if (!config) return []
+  const usual = objectAt(config, 'defaultVariants')
+  return (objectAt(config, 'variants')!.properties as Node[]).filter(p => p.type === 'ObjectProperty' && (p.value as Node).type === 'ObjectExpression').map(p => {
+    const fallback = objectAt(usual, keyOf(p))
+    return { prop: keyOf(p), ...(picked!.named ? { named: picked!.named } : {}), words: ((p.value as Node).properties as Node[]).filter(q => q.type === 'ObjectProperty').map(keyOf), ...(fallback?.type === 'StringLiteral' ? { fallback: fallback.value as string } : {}) }
+  }).filter(choice => choice.words.length > 1 && !choice.words.every(word => /^(true|false)$/.test(word)))
 }

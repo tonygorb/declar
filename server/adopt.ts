@@ -29,13 +29,16 @@ import { inSystemNames } from '../shared/figma-names.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { aliasChains, pagePath, withAliases } from './capture.ts'
-import { componentDoc } from './props.ts'
-import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Marks, type Probe, type Running } from './capture.ts'
-import { baselineFile, baselineFindings, headCommit, nameOf, readReview, reviewOf, sinceCapture } from './review.ts'
+import { choicesOf, componentDoc } from './props.ts'
+import { addressName, afterSignIn, leftOut, skippedIn, withoutSecrets } from '../shared/left-out.ts'
+import { Album, picturesOf } from './pictures.ts'
+import { appPages, filled, isPattern, languageOf, mayAct, never, ownPassword, pageAt, serverRoutes, signInPath } from './pages.ts'
+import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Browser, type Marks, type Probe, type Running } from './capture.ts'
+import { baselineFile, baselineFindings, baselineMember, entryOf, headCommit, nameOf, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
 import { textTurn } from './composer.ts'
 import type { Redo } from './redo.ts'
-import { listed, seesImages, type Provider } from '../shared/workspace.ts'
+import { listed, seesImages, type Provider, providerNames } from '../shared/workspace.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
 // ---------- The repo's files
@@ -357,9 +360,11 @@ export function adopt(repo: Repo, author: string) {
 // ---------- The import run
 export type Step = { text: string; value: string; bad?: boolean }
 export type Capture = { id: string; name: string; path: string; mode: string; status: 'waiting' | 'capturing' | 'done' | 'failed'; error?: string; file?: string; marks?: Marks
+  /** Why a page has no picture (24 Dec): it needs a sign-in, its address holds a value no link gave, it opens another page, it
+   *  shows an error (detail: what the app said) or it stays blank */ why?: 'signin' | 'address' | 'opens' | 'error' | 'blank' | 'link'; detail?: string; /** The code that draws it, when Declar knows */ from?: string
   /** The capture record the review loop reads (design, D103; server/review.ts): the repo's HEAD when
    *  the screen was captured, when, and its pixels' fingerprint (pixelsOf) */
-  commit?: string; at?: string; pixels?: string; /** A page's Dark beside its Light: shared/workspace.ts listed */ beside?: boolean
+  commit?: string; at?: string; pixels?: string; /** Captured after the person signed in: what it shows may be theirs alone */ member?: boolean; /** server/review.ts knownAs */ known?: string; /** A page's Dark beside its Light: shared/workspace.ts listed */ beside?: boolean
   /** A screen In review: before and after, kept with the capture (sc-review-compare) */ compare?: Compare
   /** Declar's redo of a rejection (sc-review-redo, sc-review-rejected; server/redo.ts) */ redo?: Redo }
 export type Question = { id: string; kind: 'mode' | 'fontsize' | 'type'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string; /** kind type: the token the import brings, held until the answer */ token?: Token }
@@ -368,6 +373,7 @@ export type ImportRun = {
   status: 'asking' | 'starting' | 'capturing' | 'wont-start' | 'done' | 'stopped'
   steps: Step[]; ask?: 'run' | 'url'; command?: string; /** The script picked (no "dev" script: one of `scripts`) */ script?: string
   /** No "dev" script: the scripts that start a dev server, the app's first (build questions, usability rerun 7c80981) */ scripts?: { script: string; command: string; storybook?: boolean }[]
+  /** The window where the person signs in (sc-app-screens-signin): opening, or open */ signin?: 'opening' | 'open'
   folder: string; url?: string; error?: string; trusted?: boolean; /** The Declar that is capturing, while it is */ pid?: number
   /** The app's packages aren't installed: the install command Declar runs before the dev script, asked in the same card */ install?: string
   /** The failed dev script's output, folded under "see what I did" */ output?: string
@@ -380,6 +386,7 @@ export type ImportRun = {
   /** Pages added by address (Add screen, D104): kept in the list, so Capture again captures them too, as Percy's list of pages */ added?: { path: string; name: string }[]
   /** Pages taken off Screens (sc-app-screen-menu): Capture again leaves them out; Undo puts their captures back */ removed?: { path: string; captures: Capture[]; added?: { path: string; name: string } }[]
   /** A JavaScript tokens package to read once the install the card asks for has run (D097) */ pending?: string
+  /** Links in the app whose page isn't there */ dead?: string[]
   captures: Capture[]; /** The screens there were when Capture again began: back in place when it captures none */ held?: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; /** D124: the import is applied and the code writes its styles by hand: Declar's agent cleans it up next (sc-clean-report) */ cleanup?: 'due' | 'started'; questions: Question[]; changes: Change[]; summary: string; /** What the summary says, written out again when read */ facts?: SummaryFacts
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
 }
@@ -395,6 +402,8 @@ export function importRun(repo: Repo) {
   // screens there were (test round 9, Vera). It ends as a capture that failed does. Another Declar's (its agents' tools read
   // the same run) is left alone while that one is open
   if ((run.status === 'capturing' || run.status === 'starting') && !active.has(repo.id) && !alive(repo, run.pid)) {
+    // The window went with it, and the screens there were are as they were
+    if (run.signin) return asBefore(repo, run)
     for (const item of run.captures) if (item.status === 'capturing' || item.status === 'waiting') { item.status = 'failed'; item.error = 'Declar closed before it finished' }
     run.steps.push({ text: 'Stopped', value: 'Declar closed before it finished', bad: true })
     return finish(repo, run, 'stopped')
@@ -477,7 +486,7 @@ function prepare(repo: Repo) {
       options: [{ id: 'scale', label: 'Make a type scale now' }, { id: 'keep', label: 'Keep the font sizes for now', recommended: true }] })
   }
   const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${files.map(file => file.file).join(', ')}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
-  return { steps, questions, changes, proposal: proposal.id, summary: summaryText(summaryFacts(best, result, plan, questions)), facts: summaryFacts(best, result, plan, questions),
+  return { steps, questions, changes, proposal: proposal.id, summary: summaryText(summaryFacts(best, result, plan, questions, changes)), facts: summaryFacts(best, result, plan, questions, changes),
     source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes, ...(files.length > 1 ? { files: files.map(file => file.file), from } : {}) } as ImportRun['source'] }
 }
 
@@ -496,8 +505,12 @@ export function startImport(repo: Repo) {
   if (pending) { try { installer = managerOf(repo, JSON.parse(readFileSync(join(repo.path, 'package.json'), 'utf8'))) + ' install' } catch { throw new Error(pending + ' isn’t installed, and this folder has no package.json to install it into.') } }
   const prepared: ReturnType<typeof prepare> = pending ? { steps: [], questions: [], changes: [], proposal: undefined as unknown as string, summary: '', facts: undefined as unknown as SummaryFacts,
     source: { file: 'node_modules/' + pending, kind: 'js', tokens: 0, colors: 0, modes: [] } } : prepare(repo)
+  // Importing again keeps the screens there are, and the pages added or taken off by hand, as Capture again does: they come back
+  // when it takes none, and a skip took them for good (24 Dec)
+  const held = previous?.captures.some(item => item.status === 'done') ? previous.captures : previous?.held
   const run: ImportRun = {
-    thread: thread.id, started: thread.created, finished: new Date().toISOString(), status: 'asking', folder: home(repo.path), captures: [], ...prepared, ...(pending ? { pending, proposal: undefined, facts: undefined } : {}),
+    thread: thread.id, started: thread.created, finished: new Date().toISOString(), status: 'asking', folder: home(repo.path), captures: [], ...(held ? { held } : {}),
+    ...(previous?.added ? { added: previous.added } : {}), ...(previous?.removed ? { removed: previous.removed } : {}), ...prepared, ...(pending ? { pending, proposal: undefined, facts: undefined } : {}),
     command: dev?.command, script: dev?.script, ...(listed ? { scripts: listed } : {}), ask: dev ? 'run' : 'url', trusted: previous?.trusted,
     ...(dev && notInstalled(repo) ? { install: dev.manager + ' install' } : {}), ...(pending ? { install: installer, ask: 'run' as const } : {})
   }
@@ -512,12 +525,12 @@ function swatch(system: System, key: string) {
   try { const rgb = toRgb(resolveToken(system.tokens, key).value as DtcgColor); return rgb ? hexOf(rgb) : key } catch { return key }
 }
 
-function summaryFacts(best: Read, result: ReturnType<typeof importTokens>, imported: ImportPlan, questions: Question[]): SummaryFacts {
+function summaryFacts(best: Read, result: ReturnType<typeof importTokens>, imported: ImportPlan, questions: Question[], changes: Change[]): SummaryFacts {
   const tokens = Object.entries(result.tokens)
-  const colors = tokens.filter(([, token]) => token.type === 'color').length
+  const colors = tokens.filter(([, token]) => token.type === 'color').length, { components } = importCounts(changes)
   // D072 (design questions, bug 93): nothing is dropped; what Declar can't read yet comes in as written, counted with the
   // same count the change's card and page show (shared importCounts)
-  return { kind: best.kind, ...(best.parts.some(part => part.kind === 'css' && !/\.(css|scss|sass|less|pcss)$/.test(part.file)) ? { config: true as const } : {}), ...(best.leftOut ? { leftOut: best.leftOut } : {}), ...(best.js ? { source: best.js.name, used: best.js.used } : {}), colors, other: tokens.length - colors, modes: result.modes ?? [], matching: imported.matching, replaced: imported.replaced.length, moded: imported.moded.length, newModes: imported.newModes, clashes: imported.clashes.length, added: imported.added.length, kept: importCounts(imported.changes).kept, questions: questions.length, tokens: tokens.length }
+  return { kind: best.kind, ...(best.parts.some(part => part.kind === 'css' && !/\.(css|scss|sass|less|pcss)$/.test(part.file)) ? { config: true as const } : {}), ...(best.leftOut ? { leftOut: best.leftOut } : {}), ...(best.js ? { source: best.js.name, used: best.js.used } : {}), colors, other: tokens.length - colors, modes: result.modes ?? [], matching: imported.matching, replaced: imported.replaced.length, moded: imported.moded.length, newModes: imported.newModes, clashes: imported.clashes.length, added: imported.added.length, ...(components ? { components } : {}), kept: importCounts(imported.changes).kept, questions: questions.length, tokens: tokens.length }
 }
 
 /** Capture again sets the screens aside, and brings them back when it takes none: a capture that failed left Screens empty (test
@@ -546,13 +559,13 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
   // A capture-only run (Capture screens from Preview or Screens, no import) says what it captured, in the past tense, once:
   // its conversation draws run.summary itself, so no copy goes into the thread (journey sims round 1, S4)
   if (!run.source.file) {
+    const left = leftOut(run.captures, '', skippedIn(run.steps).limit)
     const done = run.captures.filter(capture => capture.status === 'done'), names = [...new Set(done.map(capture => capture.name.replace(/, (Dark|Light)$/, '')))]
-    // A page that answered with an HTTP error was captured, but what shows is the error, so the line says so (journey sims round 2)
-    const errors = [...new Set(done.filter(capture => capture.marks?.http).map(capture => capture.name.replace(/, (Dark|Light)$/, '') + ' (' + capture.marks!.http + ')'))]
     run.summary = run.steps.some(step => step.text === 'Skipped screens') ? 'Screens skipped. Capture them from Screens when you’re ready.'
       : back ? 'I couldn’t capture your app this time' + (why ? ': ' + why : '') + '. The screens from before are still here.'
-      : !done.length ? 'No pages were captured.'
-      : 'Captured ' + names.length + ' page' + (names.length === 1 ? '' : 's') + ': ' + names.join(', ') + '. Screens shows them now.' + (errors.length ? ' ' + errors.join(', ') + (errors.length === 1 ? ' shows' : ' show') + ' an error page, not its design.' : '')
+      : !done.length ? left?.first ?? 'No pages were captured.'
+      : left ? left.first + ' Screens shows ' + (left.done === 1 ? 'it' : 'them') + ' now.'
+      : 'Captured ' + names.length + ' page' + (names.length === 1 ? '' : 's') + (names.length > 8 ? '' : ': ' + names.join(', ')) + '. Screens shows them now.'
     return save(repo, run)
   }
   const thread = threads(repo).find(item => item.id === run.thread)
@@ -707,9 +720,31 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
 }
 
 /** Probes for a capture: the system's variables (as it will be after the import), its components, Check's findings. */
-/** The component's variant words from its source file, when it names one Declar may read (sc-component) */
-function variantProbe(repo: Repo, component: { source: string; name: string }) {
-  try { const found = componentDoc(repo, component.source, component.name)?.variants; return found ? { variants: { words: found.words, fallback: found.fallback } } : {} } catch { return {} }
+/** The component's variant words from its source file, when it names one Declar may read (sc-component), and every prop that
+ *  changes its look, for its pictures: cva's variants, else the variant prop react-docgen read */
+function variantProbe(repo: Repo, component: { source: string; name: string }, text = '') {
+  let found: ReturnType<typeof componentDoc>
+  try { found = componentDoc(repo, component.source, component.name) } catch { /* no source to read */ }
+  const doc = found?.variants, choices = choicesOf(text, component.name), first = choices.find(c => c.prop === 'variant')
+  const variants = doc ?? first
+  const all = [...choices, ...(doc?.prop && !choices.some(c => c.prop === doc.prop) ? [{ prop: doc.prop, words: doc.words, ...(doc.fallback ? { fallback: doc.fallback } : {}) }] : [])]
+  return { ...(/\.[jt]sx$/.test(component.source) ? { react: true as const, ...(drawsIcon(text, component.name) ? { icon: true as const } : {}), ...(unnamed(text, component.name) ? { unnamed: true as const } : {}) } : {}), ...(variants ? { variants: { prop: variants.prop, words: variants.words, fallback: variants.fallback } } : {}), ...(all.length ? { choices: all } : {}) }
+}
+
+/** React won't record it under its own name: it is another component's second name (const Form = FormProvider), or a function
+ *  nobody named (forwardRef((props) => …) without a displayName) */
+export function unnamed(text: string, name: string) {
+  const own = name.replace(/\W/g, ''), is = new RegExp('(?:const|let|var)\\s+' + own + '\\b[^=]*=\\s*([\\s\\S]{0,400})').exec(text)?.[1]
+  if (!own || is === undefined) return false
+  if (/^[A-Za-z_$][\w$.]*\s*(?:as\b[^\n;]*)?(?:;|\n|$)/.test(is)) return true
+  return /^(?:React\.)?(?:forwardRef|memo)\b/.test(is) && !/^[^(]*\(\s*(?:async\s+)?(?:function\s+[A-Za-z_$]|[A-Z]\w*\s*[),])/.test(is) && !new RegExp('\\b' + own + '\\.displayName\\s*=').test(text)
+}
+
+/** Whether what the component draws is an icon: its first element is an svg, or one of an icon library's */
+function drawsIcon(text: string, name: string) {
+  const own = text.slice(Math.max(0, text.search(new RegExp('(?:function|const|class)\\s+' + name.replace(/\W/g, '') + '\\b'))))
+  const root = /(?:return|=>)\s*\(?\s*<([\w.]+)/.exec(own)?.[1] ?? ''
+  return root === 'svg' || /icon/i.test(root) || (/^[A-Z]\w*$/.test(root) && new RegExp('import\\s*(?:type\\s*)?\\{[^}]*\\b' + root + '\\b[^}]*\\}\\s*from\\s*[\'"][^\'"]*(?:lucide|icon|phosphor|tabler)', 'i').test(text))
 }
 
 /** A component's own file, when it is code Declar may read */
@@ -726,7 +761,7 @@ export function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: 
   const builtIn: Record<string, string> = { button: 'button, [role="button"], .btn, .button', input: 'input:not([type="hidden"]), textarea', select: 'select, [role="combobox"]', card: '[class*="card"]', badge: '[class*="badge"], [class*="tag"], [class*="chip"]', toggle: '[role="switch"], input[type="checkbox"]' }
   // A kind Declar knows is found by what it is; any other by what its own code puts on the page, else by its name
   const styled = styledClasses(sources(repo).filter(file => /\.(css|scss|less)$/i.test(file.path)).map(file => file.text))
-  const components = Object.values(after.components).map(c => ({ name: c.name, drawn: exportName(c), ...variantProbe(repo, c),
+  const components = Object.values(after.components).map(c => ({ name: c.name, drawn: exportName(c), ...variantProbe(repo, c, codeOfComponent(repo, c.source)),
     selector: (c.specimen && builtIn[c.specimen]) || selectorOf(c, codeOfComponent(repo, c.source), styled) || builtIn[c.name.toLowerCase()] || selectorByName(c.name) }))
   const findings = check(after, checked(repo)).findings.filter(f => f.kind === 'hard-coded')
   return {
@@ -735,7 +770,80 @@ export function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: 
   }
 }
 
-async function capture(repo: Repo, signal: AbortSignal, only?: string) {
+/** What a picture's component sits on, read at the picture's corner; undefined when it is one flat color, so nothing shows */
+const surfaceOf = (png: Buffer) => {
+  const image = readPng(png)
+  if (!image) return undefined
+  const { data, channels: step } = image
+  for (let i = step; i < data.length; i += step) if (Math.abs(data[i] - data[0]) + Math.abs(data[i + 1] - data[1]) + Math.abs(data[i + 2] - data[2]) > 6) return `rgb(${data[0]}, ${data[1]}, ${data[2]})`
+}
+/** Pages found only by links: a site with hundreds (posts, products) shows this many of them, and says how many it left out */
+const mostLinked = 40
+type Not = Pick<Capture, 'error' | 'why' | 'detail'>
+const importStep = (repo: Repo, step: Step) => { const run = importRun(repo)!; run.steps.push(step); save(repo, run) }
+
+/** What stands on a page instead of the page itself: a sign-in, another page, an error or nothing. Never kept under its name */
+async function whatElse(page: any, item: Capture, http: number, errors: string[], base: string, /** Declar read the app's pages in its code */ coded: boolean): Promise<Not | undefined> {
+  const at = new URL(page.url()), asked = new URL(item.path, base)
+  const seen: { password: boolean; fields: number; links: number; blank: boolean; lost: boolean; error?: string } = await page.evaluate(() => {
+    const shown = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden' }
+    const next = [...document.querySelectorAll('nextjs-portal')].map(p => p.shadowRoot?.querySelector('[data-nextjs-dialog]')).find(d => !!d)
+    const vite = document.querySelector('vite-error-overlay')?.shadowRoot?.querySelector('.message-body, .message')
+    const pack = document.querySelector('iframe#webpack-dev-server-client-overlay')
+    const said = (next?.querySelector('#nextjs__container_errors_desc, [data-nextjs-dialog-body]') ?? next ?? vite) as HTMLElement | null | undefined
+    return { password: [...document.querySelectorAll('input[type="password"]')].some(shown), fields: [...document.querySelectorAll('input:not([type="hidden"]), textarea, select')].filter(shown).length, links: [...document.querySelectorAll('a[href]')].filter(shown).length,
+      lost: /\b404\b|not found|doesn.t exist|does not exist/i.test(document.title + ' ' + document.body.innerText.slice(0, 600)),
+      blank: !document.body.innerText.trim() && ![...document.querySelectorAll('img, svg, canvas, video, iframe, input, button')].some(shown),
+      ...(next || vite || pack ? { error: (said?.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 4000) || 'An error covers the page' } : {}) }
+  })
+  // Before it is cut: a key cut in half isn't known as one
+  if (seen.error) seen.error = withoutSecrets(seen.error).slice(0, 300)
+  const path = (url: URL) => pagePath(url).replace(/\/$/, '') || '/', moved = at.origin !== asked.origin || path(at) !== path(asked)
+  // Sent to a sign-in, or shown one in the page's place. The first page may be the sign-in itself: then it is that screen
+  const sent = moved && (at.origin !== asked.origin || signInPath.test(path(at)) || seen.password)
+  const inPlace = !moved && !item.id.startsWith('p0-') && seen.password && seen.fields <= 3 && seen.links <= 5 && !ownPassword.test(path(asked))
+  const outside = at.origin !== asked.origin
+  if (outside || !signInPath.test(path(asked)) && (http === 401 || sent || inPlace)) return { why: 'signin', error: 'Needs a sign-in', ...(sent && !outside ? { detail: path(at) } : {}) }
+  // A link in the app that leads nowhere is the link's fault, not a page: the code has no page there, and it answers so
+  const nowhere = !item.from && !item.id.startsWith('p0-') && !seen.error && (http === 404 || (coded && (seen.blank || seen.lost)))
+  if (nowhere) return { why: 'link', error: 'This page isn’t there' }
+  if (seen.error || http >= 400) return http === 404 && !seen.error ? { why: 'error', error: 'This page isn’t there (404)', detail: 'It answers 404' } : { why: 'error', error: 'This page shows an error', detail: seen.error ?? errors[0] ?? 'It answers ' + http }
+  if (seen.blank) return errors.length ? { why: 'error', error: 'This page shows an error', detail: errors[0] } : { why: 'blank', error: 'This page is blank' }
+  // The first page may send you on: it is still the page you start at
+  if (moved && !item.id.startsWith('p0-')) return { why: 'opens', error: 'Opens ' + nameOf(path(at)) + ' instead', detail: path(at) }
+  return undefined
+}
+/** "Captured 17 of 18 pages": each page once, whatever the modes, or "Captured 18 pages" */
+export function capturedStep(run: Pick<ImportRun, 'captures'>): Step {
+  const paths = new Set(run.captures.map(c => c.path)), done = new Set(run.captures.filter(c => c.status === 'done').map(c => c.path))
+  // The reasons are in the reply and on each page's tile. With nothing captured the step has the reason, for the line that says so
+  const why = [...new Set(run.captures.filter(c => c.status === 'failed').map(c => c.why === 'signin' ? 'every page needs a sign-in' : c.error ?? ''))]
+  return { text: 'Captured ' + (done.size < paths.size ? done.size + ' of ' : '') + plural(paths.size, 'page'), value: done.size || why.length !== 1 ? '' : why[0], bad: done.size < paths.size }
+}
+
+/** A link's words aren't always its page's name ("Only in this browser", to /settings/data; "Login", to the dashboard at /app).
+ *  One that shares no word with the address or the page's own title and heading gives way to the heading, a short title, or the
+ *  address. A greeting isn't a name ("Good morning, Tom") */
+export function pageName(name: string, path: string, page: Pick<Marks, 'title' | 'heading'>, taken: string[]) {
+  const words = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 2)
+  const own = new Set([...words(nameOf(path)), ...words(page.heading ?? ''), ...words(page.title)])
+  if (words(name).some(w => own.has(w)) || !words(name).length) return name
+  const parts = page.title.split(/\s+[|·—–-]\s+/), title = parts.length > 1 && parts[0].split(' ').length < 3 ? parts[0] : undefined
+  return [page.heading, title, nameOf(path)].find((one): one is string => !!one && !/[,!?.:]|\d/.test(one) && !taken.includes(one)) ?? name
+}
+
+/** An address that only leads to another page of the app, which is on Screens itself, isn't a screen of its own */
+function tidy(repo: Repo) {
+  const run = importRun(repo)!, kept = new Set(run.captures.filter(c => c.why !== 'opens').map(c => c.path.replace(/\/$/, '')))
+  // A page under it (/app sends you to /app/home), or a link no page of the code stands for
+  const door = (c: Capture) => c.why === 'opens' && kept.has(c.detail!.replace(/\/$/, '')) && (!c.from || c.detail!.startsWith(c.path.replace(/\/$/, '') + '/'))
+  const doors = new Set(run.captures.filter(c => door(c) || (c.why === 'link' && !run.added?.some(page => page.path === c.path))).map(c => c.path))
+  const dead = run.captures.filter(c => c.why === 'link' && doors.has(c.path)).map(c => c.path)
+  if (doors.size) save(repo, { ...run, captures: run.captures.filter(c => !doors.has(c.path)), ...(dead.length ? { dead } : { dead: undefined }) })
+  if (dead.length) importStep(repo, { text: plural(dead.length, 'link') + (dead.length === 1 ? ' leads' : ' lead') + ' nowhere', value: dead.slice(0, 3).join(', ') + (dead.length > 3 ? ' and ' + (dead.length - 3) + ' more' : '') })
+}
+
+async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The person just signed in: only the pages that waited for it */ signedIn = false) {
   let run = importRun(repo)!
   const dir = captureDir(dataPath, repo)
   const { probe } = probeFor(repo, run)
@@ -746,45 +854,193 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
   try {
     instance = await browser(repo)
     const context = await instance.newContext({ viewport, deviceScaleFactor: 1 })
-    if (!only) {
+    // The pages that need it, and only those, open with the person's sign-in
+    const session = sessions.get(repo.id), member = session && sameApp(session, run.url!, !!active.get(repo.id)?.app) ? await instance.newContext({ viewport, deviceScaleFactor: 1,
+      // The app may be on another port this time, and its storage goes by the whole address
+      storageState: { cookies: session.state.cookies, origins: session.state.origins.map(o => ({ ...o, origin: new URL(run.url!).origin })) } }) : undefined
+    // Every page the app's code names, and the ones its links lead to; a page linked from another page counts too
+    const known = appPages(repo), home = new URL(run.url!)
+    let root = home.pathname.replace(/\/$/, '')
+    const addressOf = (path: string) => pagePath(new URL(root + (known.hash ? '/#' + path : path) || '/', home))
+    const inApp = (path: string) => { const at = path.startsWith(root + '/') || path === root ? path.slice(root.length) || '/' : path; return known.hash ? (/^\/?#(\/.*)/.exec(at)?.[1] ?? '/') : at.replace(/#.*$/, '') }
+    const given = new Map<string, string>()
+    /** The patterns whose value was first met while signed in: a page under one holds the same private value */
+    const theirsGiven = new Set<string>()
+    let linked = 0
+    /** A page joins Screens once, in both modes */
+    const join1 = (path: string, name: string, more: Partial<Capture> = {}, chosen = false) => {
+      // The address that is opened, not the page it stands for: its own part and a hash router's, each on its own
+      if (!chosen && (never.test(path.replace(/#.*$/, '')) || never.test(path.replace(/^[^#]*#?/, '')))) return
+      const now = importRun(repo)!
+      if (now.captures.some(c => c.path === path) || (now.removed ?? []).some(item => item.path === path)) return
+      let n = new Set(now.captures.map(c => c.path)).size
+      while (now.captures.some(c => c.id === 'p' + n + '-' + modeSlug(first))) n++
+      // Two pages of one name say where each belongs: "Schedule", then "Crew schedule"
+      const above = path.replace(/^\/?#/, '').split('/').filter(Boolean).at(-2)
+      if (above && now.captures.some(c => c.name === name)) name = nameOf(above) + ' ' + name.replace(/^\w(?=[a-z])/, c => c.toLowerCase())
+      const page: Capture = { id: 'p' + n + '-' + modeSlug(first), name, path, mode: first, status: 'waiting', ...more }
+      const after = now.captures.findIndex(c => c.mode !== first)
+      now.captures.splice(after < 0 ? now.captures.length : after, 0, page)
+      // Every page in Dark too, so no component card shows a Light picture in Dark (22 Dec)
+      if (dark && page.status === 'waiting') now.captures.push(besideOf(page, dark))
+      save(repo, now)
+    }
+    /** A page has its address now, so the line that asked for one goes */
+    const addressMet = (pattern: string) => {
+      const now = importRun(repo)!, kept = now.captures.filter(c => c.why !== 'address' || c.path !== addressOf(pattern))
+      if (kept.length < now.captures.length) { now.captures = kept; save(repo, now) }
+    }
+    const follow = (links: { path: string; title: string }[], /** Found on a page behind the person's sign-in */ inside = false) => {
+      if (only) return
+      for (const link of links) {
+        const at = inApp(link.path), page = pageAt(at, known.pages)
+        if (never.test(at) || pageAt(at, server) || pageAt(link.path, server) || pageAt(at.slice(languageOf(at).length), server)) continue
+        // Many addresses of one kind (/blog/one, /blog/two) are one screen: the first one stands for it
+        if (page && isPattern(page.path)) { if (!given.has(page.path)) { given.set(page.path, at); if (inside) theirsGiven.add(page.path)
+          addressMet(page.path)
+          join1(link.path, inside ? addressName(page.path) : link.title || nameOf(link.path), { from: page.file, ...(inside ? { known: page.path } : {}) }) } continue }
+        if (page) { join1(link.path, (!inside && link.title) || nameOf(link.path), { from: page.file }); continue }
+        if (importRun(repo)!.captures.some(c => c.path === link.path)) continue
+        if (inside) { theirs.add(link.path); continue }
+        if (coded) { stray.add(link.path); continue }
+        if (mayAct(at)) { if (!risky.includes(link.path)) risky.push(link.path); continue }
+        if (linked < mostLinked) { linked++; join1(link.path, link.title || nameOf(link.path)) } else over.add(link.path)
+      }
+    }
+    // Pages the code has whose address may do something when it opens (/orders/cancel): said, never opened
+    const over = new Set<string>(), risky: string[] = []
+    /** Links the code has no page for, and those met only while signed in: said, never opened. An address the server answers can act */
+    const stray = new Set<string>(), theirs = new Set<string>(), server = serverRoutes(repo)
+    /** The code says which addresses are pages, and it is this app's code: its links are among them */
+    let coded = importRun(repo)!.captures.some(c => c.from)
+    if (signedIn && dark) for (const c of importRun(repo)!.captures) if (c.status === 'waiting' && c.mode === first && !importRun(repo)!.captures.some(o => o.path === c.path && o.mode === dark)) { const now = importRun(repo)!; now.captures.push(besideOf(c, dark)); save(repo, now) }
+    if (!only && !signedIn) {
       const page = await context.newPage()
       await page.goto(run.url!, { waitUntil: 'load', timeout: 30000 })
       // An app that draws itself in the browser has no links yet when the page loads: settled first, as each capture is, or the
       // same app gave 1, 3 or 7 pages by chance
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
-      const found = await routes(page, run.url!, 7)
+      const found = await routes(page, run.url!, 500), landed = pagePath(new URL(page.url()))
       await page.close()
       run = importRun(repo)!
       // Capture ids name their files: a safe slug of the mode ("sds_light", "SDS Light" → sds-light), as the file route allows
       const off = new Set((run.removed ?? []).map(item => item.path))
-      run.captures = found.filter(route => !off.has(route.path)).map((route, index) => ({ id: 'p' + index + '-' + modeSlug(first), name: route.title || nameOf(route.path), path: route.path, mode: first, status: 'waiting' as const }))
-      // Pages added by address that no link reaches stay on Screens (D104)
-      for (const page of run.added ?? []) if (!run.captures.some(c => c.path === page.path)) run.captures.push({ id: 'p' + run.captures.length + '-' + modeSlug(first), name: page.name, path: page.path, mode: first, status: 'waiting' })
-      if (dark && found[0] && !off.has(found[0].path)) run.captures.push({ id: 'p0-' + modeSlug(dark), name: (found[0].title || nameOf(found[0].path)) + ', ' + dark, path: found[0].path, mode: dark, status: 'waiting' })
-      // Every other page in Dark too, so no component card shows a Light picture in Dark (22 Dec)
-      if (dark) for (const page of [...run.captures]) if (page.mode === first && !run.captures.some(c => c.path === page.path && c.mode === dark)) run.captures.push(besideOf(page, dark))
+      run.captures = off.has(found[0].path) ? [] : [{ id: 'p0-' + modeSlug(first), name: nameOf(found[0].path), path: found[0].path, mode: first, status: 'waiting' }]
+      if (dark && run.captures.length) run.captures.push({ ...besideOf(run.captures[0], dark), beside: undefined })
       save(repo, run)
-    }
-    for (const item of importRun(repo)!.captures) {
-      if (signal.aborted) break
-      if (only ? item.id !== only && !(item.beside && item.status === 'waiting') : item.status !== 'waiting') continue
-      update(repo, item.id, { status: 'capturing', error: undefined, compare: undefined })
-      try {
-        const file = item.id + '.png'
-        const marks = await shoot(context, new URL(item.path, run.url!).href, join(dir, file), item.mode !== first, probe)
-        update(repo, item.id, { status: 'done', file, marks, commit: headCommit(repo), at: new Date().toISOString(), pixels: pixelsOf(join(dir, file)) })
-      } catch (error) {
-        const message = (error as Error).message
-        update(repo, item.id, { status: 'failed', error: /Timeout/i.test(message) ? 'Still loading after 30s' : message.split('\n')[0].slice(0, 120) })
+      // The address the first page ended on gives its pattern a value (/en for /:lang), which the pages under it need
+      const language = languageOf(inApp(landed))
+      if (language && !pageAt(language, known.pages)) root += language
+      const at = inApp(landed), start = pageAt(at, known.pages)
+      if (start && isPattern(start.path)) given.set(start.path, at)
+      const titles = new Map(found.map(item => [item.path, item.title]))
+      for (const page of known.pages) {
+        const real = isPattern(page.path) ? filled(page.path, given) : page.path
+        if (never.test(page.path)) risky.push(page.path)
+        if (!real || never.test(real)) continue
+        const path = addressOf(real)
+        // The first page's own address, where it sends you
+        if (path === landed && landed !== found[0].path) continue
+        join1(path, titles.get(path) || nameOf(path), { from: page.file })
+      }
+      coded = known.pages.some(page => page.path !== '/' && !isPattern(page.path) && found.some(item => inApp(item.path).replace(/[?#].*$/, '').replace(/(.)\/$/, '$1') === page.path)) || (known.pages.length > 0 && (found.length === 1 || !!pageAt(at, known.pages)))
+      follow(found.slice(1).filter(item => item.path !== landed))
+      // Pages added by address that no link reaches stay on Screens (D104)
+      for (const page of run.added ?? []) {
+        const at = inApp(page.path), known1 = pageAt(at, known.pages)
+        if (known1 && isPattern(known1.path) && !given.has(known1.path)) given.set(known1.path, at)
+        join1(page.path, page.name, known1 ? { from: known1.file } : {}, true)
       }
     }
+    const named = (item: Capture, marks: Marks) => {
+      const now = importRun(repo)!
+      if ((now.added ?? []).some(one => one.path === item.path)) return
+      const name = pageName(item.name, item.path, marks, now.captures.filter(c => c.path !== item.path).map(c => c.name))
+      if (name === item.name) return
+      for (const c of now.captures) if (c.path === item.path) c.name = c.name.replace(item.name, () => name)
+      save(repo, now)
+    }
+    const albums = new Map<string, Album>()
+    const capturePage = async (item: Capture, context: any): Promise<void> => {
+      update(repo, item.id, { status: 'capturing', error: undefined, compare: undefined, why: undefined, detail: undefined })
+      const file = item.id + '.png', album = albums.get(item.mode) ?? new Album()
+      albums.set(item.mode, album)
+      try {
+        const address = new URL(item.path, run.url!)
+        if (address.origin !== home.origin) throw new Error('Not a page of this app')
+        const marks = await shoot(context, address.href, join(dir, file), item.mode !== first, probe, undefined, {
+          opened: async (page, http, errors) => { const not = await whatElse(page, item, http, errors, run.url!, known.pages.length > 0); if (not) throw Object.assign(new Error(not.error), { not }) },
+          taken: async (page, marks, found) => {
+            if (item.mode === first) follow(await routes(page, run.url!, 500).then(list => list.slice(1)), context === member || !!item.known)
+            for (const taken of await picturesOf(page, probe, found, album, dir, n => item.id + '-c' + n + '.png', surfaceOf)) {
+              const mark = marks.components.find(c => c.name === taken.name) ?? marks.components[marks.components.push({ name: taken.name, count: 0 }) - 1]
+              if (taken.pic) mark.pic = taken.pic
+              if (taken.choices) mark.choices = taken.choices
+            }
+          }
+        })
+        if (item.mode === first && context !== member && !item.known) named(item, marks)
+        const page = context === member ? pageAt(inApp(item.path), known.pages) : undefined
+        update(repo, item.id, { status: 'done', file, marks, member: context === member ? true : undefined,
+          // Its address may be the person's (/invoices/7731): the code's own, or a short name for one they typed. Any other was
+          // met before they signed in
+          known: item.known ? item.known : context !== member ? undefined : page ? (isPattern(page.path) ? page.path : undefined) : run.added?.some(one => one.path === item.path) ? '/signed-in/' + createHash('sha256').update(repo.id + item.path).digest('hex').slice(0, 8) : undefined, commit: headCommit(repo), at: new Date().toISOString(), pixels: pixelsOf(join(dir, file)) })
+      } catch (error) {
+        const message = (error as Error).message, not = (error as { not?: Not }).not
+        // As the person, only a page the code has, one they added or one they signed in for: any other link still waits for them
+        if (not?.why === 'signin' && member && context !== member && (item.from || session!.paths.has(item.path) || run.added?.some(page => page.path === item.path))) return capturePage(item, member)
+        if (not && item.mode === first) { const now = importRun(repo)!; save(repo, { ...now, captures: now.captures.filter(c => c.path !== item.path || c.mode === first || c.status === 'done') }) }
+        update(repo, item.id, { status: 'failed', member: context === member ? true : undefined, file: undefined, marks: undefined, pixels: undefined, ...(not ?? { error: /Timeout/i.test(message) ? 'Still loading after 30s' : context === member ? 'This page didn’t open' : message.split('\n')[0].slice(0, 120) }) })
+        // The sign-in it was sent to is a screen of the app too
+        if (not?.why === 'signin' && not.detail && item.mode === first) follow([{ path: not.detail, title: '' }])
+      }
+    }
+    // Two pages at a time: a dev server builds each page when it is first opened, and more at once made it slower
+    let open = 0
+    const line = async () => {
+      while (!signal.aborted) {
+        const all = importRun(repo)!.captures
+        // A page's Dark after its Light: a page that isn't there in Light has none
+        const item = all.find(c => c.status === 'waiting' && (!only || c.id === only || c.beside) && (c.mode === first || !all.some(o => o.path === c.path && o.mode === first && (o.status === 'waiting' || o.status === 'capturing'))))
+        // The other one may still find pages
+        if (!item) { if (!open) return; await new Promise(done => setTimeout(done, 200)); continue }
+        open++
+        try { await capturePage(item, signedIn && member ? member : context) } finally { open-- }
+      }
+    }
+    await Promise.all([line(), line()])
+    if (!only && !signal.aborted) {
+      // A page whose address holds a value: the addresses met on the way may give it now; the rest say what they need
+      for (const page of known.pages) if (isPattern(page.path) && !given.has(page.path) && !never.test(page.path)) {
+        const real = filled(page.path, given), path = addressOf(real ?? page.path)
+        if (real) addressMet(page.path)
+        const inside = !!real && [...theirsGiven].some(from => page.path.startsWith(from + '/'))
+        join1(path, real && !inside ? nameOf(real) : addressName(page.path), real ? { from: page.file, ...(inside ? { known: page.path } : {}) } : { from: page.file, status: 'failed', why: 'address', error: 'Needs a real address' })
+      }
+      await Promise.all([line(), line()])
+      tidy(repo)
+      if (risky.length) importStep(repo, { text: 'Didn’t open ' + plural(risky.length, 'page') + ' that may change something', value: risky.slice(0, 3).join(', ') + (risky.length > 3 ? '…' : '') })
+      if (stray.size) importStep(repo, { text: plural(stray.size, 'link') + (stray.size === 1 ? ' has' : ' have') + ' no page in your code', value: [...stray].slice(0, 3).join(', ') + (stray.size > 3 ? ' and ' + (stray.size - 3) + ' more' : '') })
+      // Counted only: such an address can hold the person's own data
+      if (theirs.size) importStep(repo, { text: 'Didn’t open ' + plural(theirs.size, 'link') + ' found while signed in', value: '' })
+      if (over.size) importStep(repo, { text: 'Stopped at ' + mostLinked + ' linked pages', value: over.size + ' left out' })
+    }
     run = importRun(repo)!
-    const pages = listed(run.captures), done = pages.filter(c => c.status === 'done').length
-    const failed = pages.filter(c => c.status === 'failed')
-    if (!only) run.steps.push({ text: 'Captured ' + done + ' of ' + plural(pages.length, 'page'), value: failed.length ? failed.map(c => c.name).join(', ') + ' failed' : '', bad: !!failed.length })
+    const pages = listed(run.captures), done = new Set(pages.filter(c => c.status === 'done').map(c => c.path)).size
+    if (signedIn) run.steps = run.steps.filter(step => !/^Captured .*pages?$/.test(step.text))
+    if (!only) run.steps.push(capturedStep(run))
+    // The conversation said how many pages waited for a sign-in: what came of it
+    const asked = signedIn && !signal.aborted && run.recapture ? threads(repo).find(item => item.id === run.recapture!.thread) : undefined
+    if (asked) {
+      const left = leftOut(run.captures, providerNames[asked.provider], skippedIn(run.steps).limit)
+      run.recapture!.line = afterSignIn(run.captures, run.steps)
+      asked.messages.push({ role: 'assistant', text: run.recapture!.line + (left?.then ? '\n\n' + left.then : ''), proposals: [],
+        ...(left?.request ? { next: [{ icon: 'copy', label: 'Copy request', action: 'copy:' + left.request }, { icon: 'arrows-clockwise', label: 'Check again', action: 'capture' }] } : {}) })
+      saveThread(repo, asked)
+    }
     // Capture again ends on one line in the conversation open when it began: how many screens, and how many look different
-    if (!only && run.recapture && !signal.aborted) {
-      const looks = pages.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) }).length
+    if (!only && !signedIn && run.recapture && !signal.aborted) {
+      const looks = new Set(pages.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) }).map(c => c.path)).size
       const why = run.steps.findLast(step => step.bad)?.value
       run.recapture.line = !done ? 'I couldn’t capture your app this time' + (why ? ': ' + why : '') + '. The screens from before are still here.'
         : !Object.keys(run.recapture.before).length ? 'Captured ' + plural(done, 'screen')
@@ -803,11 +1059,13 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
         const names = changed.map(c => c.name)
         const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]
         // The result only, with "Review <screen>": the commits and the why stay on the compare page (design answer 14 Dec 09:20, a)
-        const different = changed.length ? changed.length + ' of ' + plural(done, 'screen') + (changed.length === 1 ? ' looks' : ' look') + ' different: ' + list + '.' : 'None of ' + plural(done, 'screen') + ' looks different.'
+        const screens = new Set(changed.map(c => c.path)).size
+        const different = screens ? screens + ' of ' + plural(done, 'screen') + (screens === 1 ? ' looks' : ' look') + ' different: ' + list + '.' : 'None of ' + plural(done, 'screen') + ' looks different.'
         run.recapture.line = 'I captured your app again. ' + different
         // More than one screen waits (sc-review-big): what changed in a few words, the style files that changed, and Import from
         // code when they did (D091: it merges, never removes)
-        const fresh = run.captures.filter(c => review.states[c.id] === 'new'), gone = review.gone
+        // A page captured before and not reviewed yet is still New on Screens, but it wasn't found just now
+        const fresh = run.captures.filter(c => review.states[c.id] === 'new' && run.recapture!.before[c.path + '\n' + c.mode] === undefined), gone = review.gone
         const big = changed.length + fresh.length + gone.length > 1
         let styles = ''
         if (big && run.recapture.from) try {
@@ -817,7 +1075,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
           if (parts.length) styles = ' Your styles changed too: ' + (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts.at(-1) : parts[0]) + ', so your system may be behind your code.'
         } catch { /* not a commit this repo has: no style line */ }
         if (big) {
-          const said = [changed.length && plural(changed.length, 'screen') + (changed.length === 1 ? ' looks' : ' look') + ' different', fresh.length && 'I found ' + plural(fresh.length, 'new page'), gone.length && plural(gone.length, 'page') + (gone.length === 1 ? ' wasn’t' : ' weren’t') + ' found'].filter(Boolean) as string[]
+          const said = [screens && plural(screens, 'screen') + (screens === 1 ? ' looks' : ' look') + ' different', fresh.length && 'I found ' + plural(new Set(fresh.map(c => c.path)).size, 'new page'), gone.length && plural(gone.length, 'page') + (gone.length === 1 ? ' wasn’t' : ' weren’t') + ' found'].filter(Boolean) as string[]
           run.recapture.line = (run.recapture.behind ? 'Your app changed a lot since the last capture: ' + plural(run.recapture.behind, 'commit') + '. I captured it again. ' : 'I captured your app again. ')
             + (said.length > 1 ? said.slice(0, -1).join(', ') + ', and ' + said.at(-1) : said[0]).replace(/^\w/, c => c.toUpperCase()) + '.' + styles
         }
@@ -837,6 +1095,10 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
         message = { ...message, text: merged.text + (moved.length ? ' ' + run.recapture.line : names.length ? ' I captured it again: ' + list + (names.length === 1 ? ' looks' : ' look') + ' exactly as before.' : ''),
           ...(moved.length ? {} : { next: [{ icon: 'images', label: 'See the screens', action: 'open:screens' }] }) }
       }
+      // The pages it left out, each with its reason, and the request for the ones that show an error
+      const left = done ? leftOut(run.captures, providerNames[thread?.provider ?? getSettings().profile.provider], skippedIn(run.steps).limit) : undefined
+      if (left) message = { ...message, text: [message.text, [left.signin ? plural(left.signin, 'page') + (left.signin === 1 ? ' needs' : ' need') + ' a sign-in.' : '', left.then ?? ''].filter(Boolean).join(' ')].filter(Boolean).join('\n\n'),
+        ...(left.request && !message.next ? { next: [{ icon: 'copy', label: 'Copy request', action: 'copy:' + left.request }, { icon: 'arrows-clockwise', label: 'Check again', action: 'capture' }] } : {}) }
       if (thread) { thread.messages.push(message); saveThread(repo, thread) }
     }
   } catch (error) {
@@ -866,15 +1128,16 @@ async function compareScreens(repo: Repo, changed: Capture[], provider: Provider
   const dir = captureDir(dataPath, repo)
   for (const capture of changed) {
     if (!capture.file) continue
-    const entry = review.screens.find(item => item.path === capture.path && item.mode === capture.mode)
+    const entry = entryOf(review, capture)
     const before = readPng(baselineFile(repo, capture)), after = readPng(join(dir, capture.file))
     const box = before && after ? diffBox(before, after) : undefined
     let git: ReturnType<typeof changesSince> = { commits: [], files: [] }
     try { if (entry?.approved?.commit) git = changesSince(repo, entry.approved.commit) } catch { /* not a commit this repo has: no git facts */ }
-    const was = baselineFindings(repo, capture), now = (capture.marks?.findings ?? []).map(f => f.label)
+    const was = baselineFindings(repo, capture), theirs = capture.member || baselineMember(repo, capture), now = (capture.marks?.findings ?? []).map(f => f.label)
     const facts = { mode: capture.mode, ...git, gone: was ? was.filter(label => !now.includes(label)) : [], added: was ? now.filter(label => !was.includes(label)) : [] }
     let said: Said | undefined
-    if (box && before && after && seesImages(provider)) {
+    // A page behind the person's sign-in, now or when it was approved, isn't sent anywhere to be described: the facts alone
+    if (box && before && after && !theirs && seesImages(provider)) {
       try {
         const answer = await textTurn(repo, provider, changePrompt(facts), 'You describe what looks different on one screen of an app, for the person who approves it. Only what the pictures show.',
           [{ name: capture.id + '-before', png: crop(before, box) }, { name: capture.id + '-after', png: crop(after, box) }], describeLimit)
@@ -900,6 +1163,7 @@ export function update(repo: Repo, id: string, patch: Partial<Capture>) {
 /** Stop: ends the app and the capture; what's captured stays. */
 export function stopImport(repo: Repo) {
   const job = active.get(repo.id)
+  if (importRun(repo)?.signin) return endSignIn(repo)
   job?.abort.abort(); job?.app?.stop()
   const run = importRun(repo)
   if (!run || !job) return run
@@ -910,7 +1174,83 @@ export function stopImport(repo: Repo) {
 
 /** Capture one page again (Try again): starts the app again when Declar started it. */
 /** A page's Dark capture, beside its Light one */
-const besideOf = (page: Capture, dark: string): Capture => ({ id: page.id.replace(/^(p\d+)-.*$/, '$1-' + modeSlug(dark)), name: page.name + ', ' + dark, path: page.path, mode: dark, status: 'waiting', beside: true })
+const besideOf = (page: Capture, dark: string): Capture => ({ id: page.id.replace(/^(p\d+)-.*$/, '$1-' + modeSlug(dark)), name: page.name + ', ' + dark, path: page.path, mode: dark, status: 'waiting', beside: true, ...(page.known ? { known: page.known } : {}), ...(page.from ? { from: page.from } : {}) })
+
+// ---------- Pages behind a sign-in (D029, sc-app-screens-signin)
+// The person signs in themselves, in a window of its own. Declar reads nothing in that window: when they say they're in, it takes
+// the session the app gave the browser (its cookies and storage, as Playwright's storageState) for the pages that waited. That
+// session is held in memory, for this app's address only, and is gone when Declar closes: never in a file, a log or the run.
+const sessions = new Map<string, { origin: string; /** Declar started the app itself */ own: boolean; /** The pages the person signed in for: they saw them listed */ paths: Set<string>; state: State }>()
+/** The session is for the app the person signed in to: the same address, or the port Declar's own start of it got this time */
+export const sameApp = (session: { origin: string; own: boolean }, url: string, own: boolean) => new URL(url).origin === session.origin || (session.own && own && new URL(url).hostname === new URL(session.origin).hostname)
+const windows = new Map<string, { window: Browser; context: any }>()
+
+export function openSignIn(repo: Repo) {
+  if (active.has(repo.id)) throw new Error('Declar is already capturing.')
+  const run = importRun(repo), waiting = run?.captures.find(c => c.why === 'signin')
+  if (!run || !waiting) throw new Error('No page needs a sign-in.')
+  const abort = new AbortController(), dev = devScript(repo, run.script)
+  active.set(repo.id, { abort })
+  save(repo, { ...run, status: 'capturing', signin: 'opening' })
+  const failed = (error: unknown) => {
+    if (abort.signal.aborted) return
+    const now = importRun(repo)!
+    now.steps.push({ text: 'Couldn’t open the window to sign in', value: (error as Error).message.split('\n')[0].slice(0, 120), bad: true })
+    save(repo, now); void endSignIn(repo)
+  }
+  const open = async (url: string) => {
+    const window = await browser(repo, [], true)
+    if (abort.signal.aborted) { await window.close(); return }
+    const context = await window.newContext({ viewport: null })
+    windows.set(repo.id, { window, context })
+    const page = await context.newPage()
+    // Closed without a word: nothing changes, and the pages still wait
+    page.on('close', () => { if (windows.get(repo.id)?.window === window && !context.pages().length) endSignIn(repo) })
+    window.on('disconnected', () => { if (windows.get(repo.id)?.window === window) endSignIn(repo) })
+    await page.goto(new URL(waiting.path, url).href, { waitUntil: 'load', timeout: 30000 })
+    if (!abort.signal.aborted) save(repo, { ...importRun(repo)!, url, signin: 'open' })
+  }
+  const started = run.steps.some(step => step.text.startsWith('Started '))
+  void (started && dev ? startOwn(repo, dev, abort.signal).then(app => { const job = active.get(repo.id); if (!job || abort.signal.aborted) { app.stop(); return } job.app = app; return open(app.url) }) : open(run.url!)).catch(failed)
+  return importRun(repo)!
+}
+
+type State = { cookies: { domain: string }[]; origins: { origin: string }[] }
+/** Only what the app itself keeps: a sign-in through Google or GitHub leaves their cookies in the window, and those are dropped */
+export const ownState = (state: State, origin: string, host = new URL(origin).hostname): State => ({ cookies: state.cookies.filter(c => { const domain = c.domain.replace(/^\./, ''); return host === domain || host.endsWith('.' + domain) }), origins: state.origins.filter(o => o.origin === origin) })
+
+/** "I've signed in": the window closes and the pages that waited are captured */
+export async function signedIn(repo: Repo) {
+  const shown = windows.get(repo.id), job = active.get(repo.id), run = importRun(repo)
+  if (!shown || !job || run?.signin !== 'open') throw new Error('The window to sign in is closed. Open it again.')
+  windows.delete(repo.id)
+  const { origin } = new URL(run.url!)
+  try { sessions.set(repo.id, { origin, own: !!job.app, paths: new Set([...sessions.get(repo.id)?.paths ?? [], ...run.captures.filter(c => c.why === 'signin' || c.member).map(c => c.path)]), state: ownState(await shown.context.storageState({ indexedDB: true }), origin) }) } catch { endSignIn(repo); throw new Error('The window to sign in is closed. Open it again.') }
+  await shown.window.close().catch(() => undefined)
+  const now = importRun(repo)!
+  delete now.signin
+  // The time the run took leaves out the time the window was open, as Try again does
+  if (now.finished) now.started = new Date(Date.now() - (Date.parse(now.finished) - Date.parse(now.started))).toISOString()
+  for (const c of now.captures) if (c.why === 'signin') { c.status = 'waiting'; delete c.why; delete c.error; delete c.detail }
+  save(repo, now)
+  void capture(repo, job.abort.signal, undefined, true)
+  return importRun(repo)!
+}
+
+/** The window closed, or Stop: everything as it was before it opened */
+function endSignIn(repo: Repo) {
+  const shown = windows.get(repo.id), job = active.get(repo.id)
+  windows.delete(repo.id)
+  job?.abort.abort(); job?.app?.stop()
+  void shown?.window.close().catch(() => undefined)
+  active.delete(repo.id)
+  return asBefore(repo, importRun(repo)!)
+}
+function asBefore(repo: Repo, run: ImportRun) {
+  delete run.signin
+  run.status = 'done'
+  return save(repo, run)
+}
 
 export function retryCapture(repo: Repo, id: string) {
   if (active.has(repo.id)) throw new Error('Declar is already capturing.')
@@ -976,7 +1316,9 @@ export function addScreen(repo: Repo, address: string, name?: string) {
   const id = 'p' + n + '-' + modeSlug(mode)
   const page = { path, name: name?.trim() || nameOf(path) }, dark = modes.find(item => item !== mode && /dark/i.test(item))
   const light: Capture = { id, ...page, mode, status: 'waiting' }
-  save(repo, { ...run, added: [...(run.added ?? []).filter(item => item.path !== path), page], captures: [...run.captures, light, ...(dark ? [besideOf(light, dark)] : [])] })
+  // A real address of a page that waited for one takes its place: "/blog/[slug]"
+  const stands = (c: Capture) => c.why === 'address' && !!pageAt(path, [{ path: c.path, file: '' }])
+  save(repo, { ...run, added: [...(run.added ?? []).filter(item => item.path !== path), page], captures: [...run.captures.filter(c => !stands(c)), light, ...(dark ? [besideOf(light, dark)] : [])] })
   return retryCapture(repo, id)
 }
 

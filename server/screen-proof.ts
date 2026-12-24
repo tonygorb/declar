@@ -1,16 +1,17 @@
 // A part is only offered once the app itself showed that nothing moved (component cleanup, 23 Dec). In a temporary copy, with none
 // of the app's secrets and nothing of the person's account in reach, the app is checked and built with the change, then opened
 // before and after it: the same pages, the same markup, the same picture. The person's own folder is only read.
+import { tmpdir } from 'node:os'
 import { constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync, copyFileSync, symlinkSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
-import { spawn } from 'node:child_process'
+import { spawn, execFile, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { dirname, isAbsolute, join, posix } from 'node:path'
+import { dirname, isAbsolute, join, posix, sep } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
 import type { PartAsk, PartProof } from '../shared/part-change.ts'
 import { browser, captureDir, devScript, freePort, routes, startApp, type Running } from './capture.ts'
 import { diffBox, readPng } from './compare.ts'
-import { endsWithDeclar, launch, stopTree, which } from './platform.ts'
+import { endsWithDeclar, launch, stopTree, which, ownFolder, windows } from './platform.ts'
 import { box, canBox, fontDoor, type Box } from './box.ts'
 import { repoFiles } from './adopt.ts'
 import { keepParts, makePart, pagesDrawing, readParts, type MadePart } from './parts.ts'
@@ -33,8 +34,15 @@ export function placeIn(dir: string, file: string, text: string | undefined) {
 }
 const caches = /(^|\/)(\.cache|\.vite|\.vite-temp|\.next|\.turbo)$/
 
+/** Whether a file of the project may be in a copy as it is: a file and no link, and not one that holds secrets */
+export const mayCopy = (repo: Repo, file: string) => (!secret.test(file) || example.test(file)) && !!lstatSync(join(repo.path, file), { throwIfNoEntry: false })?.isFile() && realpathSync(join(repo.path, file)).startsWith(realpathSync(repo.path) + sep)
+
 /** The app as Git would take it, uncommitted edits included, with its installed packages; no secrets, no history, no remote */
-async function copyApp(repo: Repo, dir: string) {
+export async function copyApp(repo: Repo, dir: string) {
+  copySources(repo, dir)
+  await copyPackages(repo, dir)
+}
+export function copySources(repo: Repo, dir: string) {
   const files = gitSync(repo.path, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean)
   for (const file of new Set(files)) {
     if (secret.test(file) && !example.test(file)) continue
@@ -45,17 +53,31 @@ async function copyApp(repo: Repo, dir: string) {
     mkdirSync(dirname(to), { recursive: true })
     copyFileSync(from, to, constants.COPYFILE_FICLONE)
   }
-  // Packages are copied, never linked: what the app writes among them stays in the copy
-  for (const at of new Set(['', ...repoFiles(repo, ['package.json', '**/package.json']).map(f => posix.dirname(f)).map(d => d === '.' ? '' : d)])) {
-    const from = join(repo.path, at, 'node_modules')
-    if (!existsSync(from) || lstatSync(from).isSymbolicLink()) continue
+}
+/** The app's folders with packages of their own */
+export const packageFolders = (repo: Repo) => [...new Set(['', ...repoFiles(repo, ['package.json', '**/package.json']).map(f => posix.dirname(f)).map(d => d === '.' ? '' : d)])].filter(at => lstatSync(join(repo.path, at, 'node_modules'), { throwIfNoEntry: false })?.isDirectory())
+/** Packages are copied, never linked: what the app writes among them stays in the copy */
+export async function copyPackages(repo: Repo, dir: string) {
+  for (const at of packageFolders(repo)) {
+    const from = join(repo.path, at, 'node_modules'), to = join(dir, at, 'node_modules')
+    // A Mac's own cp makes the same copy in less than half the time; what a copy leaves out is then taken away
+    if (process.platform === 'darwin' && !existsSync(to)) {
+      mkdirSync(dirname(to), { recursive: true })
+      const done = await new Promise<boolean>(done => execFile('/bin/cp', ['-cR', from, to], error => done(!error)))
+      if (done) {
+        const left = await new Promise<string>((done, fail) => execFile('/usr/bin/find', [to, '(', '-type', 'd', '(', ...['.cache', '.vite', '.vite-temp', '.next', '.turbo'].flatMap((n, i) => [...(i ? ['-o'] : []), '-name', n]), ')', '-print0', '-prune', ')', '-o', '(', '-type', 'l', '-lname', '/*', '-print0', ')'], { maxBuffer: 50_000_000 }, (error, out) => error ? fail(error) : done(out)))
+        for (const path of left.split('\0').filter(Boolean)) rmSync(path, { recursive: true, force: true })
+        continue
+      }
+      rmSync(to, { recursive: true, force: true })
+    }
     await cp(from, join(dir, at, 'node_modules'), { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true,
       filter: path => { if (caches.test(path)) return false; const s = lstatSync(path); return !s.isSymbolicLink() || !isAbsolute(readlinkSync(path)) } })
   }
 }
 
 /** What a program in the copy sees of this computer: how to run, and an empty home. No key, no token, no sign-in */
-function bareEnv(home: string): Record<string, string> {
+export function bareEnv(home: string): Record<string, string> {
   const keep = /^(PATH|LANG|LC_\w+|TERM|TMPDIR|TEMP|TMP|SHELL|SystemRoot|SYSTEMROOT|ComSpec|COMSPEC|PATHEXT|windir|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE)$/
   // startApp adds these to its own; a key set to undefined isn't passed on
   const out = Object.fromEntries(Object.keys(process.env).map(key => [key, keep.test(key) ? process.env[key] : undefined])) as Record<string, string>
@@ -78,13 +100,27 @@ function run(file: string, args: string[], cwd: string, env: Record<string, stri
     child.once('error', () => end(1)); child.once('close', code => end(code ?? 1))
   })
 }
+/** Ends what still runs from a copy whose Declar is gone: only a program that names that copy's own folder, which no other has */
+function endLeft(name: string) {
+  if (windows) return
+  const said = spawnSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: 20_000_000 }).stdout ?? '', own = name.replace(/-(home|box)$/, '')
+  for (const line of said.split('\n')) { const m = /^\s*(\d+)\s+(.*)$/.exec(line); if (m && Number(m[1]) !== process.pid && m[2].includes(sep + 'runtime' + sep + own)) try { process.kill(Number(m[1]), 'SIGKILL') } catch { /* gone already */ } }
+}
 /** Copies a Declar that was closed in the middle of a check left behind: their names start with the number of the program that made them */
 export function clearLeft(runtime: string) {
   for (const name of existsSync(runtime) ? readdirSync(runtime) : []) {
     const pid = Number(/^parts-(\d+)-[\da-f]{8}-/.exec(name)?.[1])
     if (!pid) continue
     try { process.kill(pid, 0); continue } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') continue }
+    endLeft(name)
     try { rmSync(join(runtime, name), { recursive: true, force: true }) } catch { /* the next check tries again */ }
+  }
+  // Off a Mac a copy's temporary folder lies in the system's (server/live.ts). Only this person's own are taken away
+  for (const name of process.platform === 'darwin' ? [] : readdirSync(tmpdir())) {
+    const pid = Number(/^declar-parts-(\d+)-\w{6}$/.exec(name)?.[1]), at = join(tmpdir(), name)
+    if (!pid) continue
+    try { process.kill(pid, 0); continue } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') continue }
+    try { const it = lstatSync(at); if (it.isDirectory() && (!process.getuid || it.uid === process.getuid())) rmSync(at, { recursive: true, force: true }) } catch { /* the next one tries again */ }
   }
 }
 // ---------- The kinds of apps a component is made in
@@ -307,14 +343,14 @@ async function inCopy<T>(repo: Repo, root: string, signal: AbortSignal, step: St
   const stopped = () => { if (signal.aborted) throw new Error('Stopped') }
   try {
     clearLeft(join(dataPath, 'runtime'))
-    mkdirSync(dir, { recursive: true }); mkdirSync(home, { recursive: true })
+    for (const at of [dataPath, join(dataPath, 'runtime'), dir, home]) ownFolder(at)
     const how = howItRuns(repo, root)
     if (!how) throw new Unproven('I couldn’t run your app')
     step('Building a copy of your app')
     await copyApp(repo, dir)
     stopped()
     const copy: Repo = { ...repo, path: join(dir, root) }, tmp = join(home, 'tmp')
-    mkdirSync(tmp, { recursive: true })
+    ownFolder(tmp)
     door = await fontDoor()
     const env = { ...bareEnv(home), ...door.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp }
     // Next's helpers call each other over ports of their own; nothing else needs one

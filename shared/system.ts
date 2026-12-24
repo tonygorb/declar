@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { hasRef, mergeDocuments, resolvePointers } from './pointers.ts'
-import { howChanged, mergeToken } from './reimport.ts'
+import { howChanged, keepDescription, mergeToken } from './reimport.ts'
 import { alias, color, isAlias, referencesIn, tokenTypes, typographyParts, valueSchemas, valueText, type TokenType } from './tokens.ts'
 
 const id = z.string().min(1).max(160).regex(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/)
@@ -747,7 +747,7 @@ export function importPlan(result: Imported, system: System): ImportPlan {
     const before = Object.hasOwn(system.tokens, id) ? system.tokens[id] : undefined
     // Re-import merges, never loses (D072 PRD section 2): extensions by key, no type downgrade, a rounded value is the same value
     const incomingToken = before ? mergeToken(before, token) : token
-    if (before && before.type !== incomingToken.type) { plan.clashes.push({ key: id, from: before.type, to: token }); continue }
+    if (before && before.type !== incomingToken.type) { plan.clashes.push({ key: id, from: before.type, to: keepDescription(before, token) }); continue }
     // Values in modes the source doesn't write stay as they were
     const kept = before?.modes ? Object.fromEntries(Object.entries(before.modes).filter(([mode]) => !(incomingToken.modes && mode in incomingToken.modes))) : {}
     const value = (Object.keys(kept).length ? { ...incomingToken, modes: { ...kept, ...incomingToken.modes } } : incomingToken) as Token
@@ -767,7 +767,7 @@ export function importPlan(result: Imported, system: System): ImportPlan {
   }
   // D072: values kept as written and the groups' own words come in too; nothing in the source is left out
   const kept: Change[] = [
-    ...Object.entries(result.unread ?? {}).filter(([id, value]) => !same(system.unread?.[id], value)).map(([id, value]) => ({ kind: 'unread' as const, id, value })),
+    ...Object.entries(result.unread ?? {}).map(([id, value]) => [id, keepDescription(system.unread?.[id], value)] as const).filter(([id, value]) => !same(system.unread?.[id], value)).map(([id, value]) => ({ kind: 'unread' as const, id, value })),
     ...Object.entries(result.groups ?? {}).filter(([id, value]) => !same(system.groups?.[id], value)).map(([id, value]) => ({ kind: 'group' as const, id, value })),
     ...Object.entries(result.settings ?? {}).filter(([id, value]) => !same(system.settings?.[id], value)).map(([id, value]) => ({ kind: 'setting' as const, id, value }))]
   const order = orderAfter(result, system)

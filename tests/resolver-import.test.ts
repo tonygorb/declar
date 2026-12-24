@@ -86,7 +86,7 @@ test('Carbon, whole: 556 tokens (244 palette, 312 theme) in the dialog, the step
   const run = startImport(repo)
   assert.deepEqual(run.steps.map(step => [step.text, step.value]), [['Read packages/themes/tokens/themes.resolver.json', '556 tokens'], ['Found 4 themes in themes.resolver.json, each one a mode', '312 values']])
   const proposal = store.workspace(repo).proposals.find(item => item.id === run.proposal)!
-  assert.deepEqual(importCounts(proposal.changes), { tokens: 556, kept: 0, total: 556, modes: 4 })
+  assert.deepEqual(importCounts(proposal.changes), { tokens: 556, kept: 0, total: 556, modes: 4, components: 0 })
   // The overview counts the system the change makes
   const made = codeSystem(repo)!.system
   assert.equal(Object.keys(made.tokens).length, 556)

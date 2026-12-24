@@ -26,9 +26,9 @@ export type Compare = {
 }
 
 // ---------- PNG, as Playwright writes it: 8 bits a channel, not interlaced
-export function readPng(file: string): Image | undefined {
+export function readPng(file: string | Buffer): Image | undefined {
   let png: Buffer
-  try { png = readFileSync(file) } catch { return undefined }
+  try { png = typeof file === 'string' ? readFileSync(file) : file } catch { return undefined }
   let width = 0, height = 0, depth = 0, color = 0, interlace = 0
   const idat: Buffer[] = []
   for (let at = 8; at + 8 <= png.length;) {

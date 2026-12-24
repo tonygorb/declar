@@ -14,7 +14,7 @@ import { browser, captureDir, devScript, shoot, freePort, startApp, viewport, ty
 import { diffBox, readPng, type Box, type ChangedFile } from './compare.ts'
 import { formatLike } from './format.ts'
 import { importRun, pixelsOf, probeFor, update, type Capture, type ImportRun } from './adopt.ts'
-import { readReview } from './review.ts'
+import { entryOf, knownAs, readReview } from './review.ts'
 import { codeEdits, putCode, dataPath, gitSync, proposalsOf, readSource, readSystem, systemFile } from './store.ts'
 
 /** A screen's redo: the draft it made and its preview capture, or why it couldn't run */
@@ -29,7 +29,7 @@ export type Redo = {
 /** What Declar adds to the agent's turn: the rejection, as data, and what to do with it */
 export function redoBrief(capture: Capture, note: string, spot?: { x: number; y: number }) {
   return [
-    'The person rejected the screen ' + capture.name + ' (' + capture.path + ', ' + capture.mode + ') on Screens, with this note' + (spot ? ', pinned at ' + Math.round(spot.x * 100) + '% across and ' + Math.round(spot.y * 100) + '% down the screen' : '') + ': ' + JSON.stringify(note),
+    'The person rejected the screen ' + capture.name + ' (' + knownAs(capture) + ', ' + capture.mode + ') on Screens, with this note' + (spot ? ', pinned at ' + Math.round(spot.x * 100) + '% across and ' + Math.round(spot.y * 100) + '% down the screen' : '') + ': ' + JSON.stringify(note),
     'Fix the rejection first: draft one pending change that fixes what the note says, with the smallest edit to the app’s code or tokens that does it. Read the code to find where.',
     'Begin your reply with "Fixing your rejection first." then say in one or two sentences what the draft changes and where. Declar captures the draft in a copy of your app itself; never say you captured or tested it, and never send the person to Changes: they review it on the screen. Write nothing while you work: one short answer at the end.',
     'End your answer with one last line, exactly: Before: <a few words on what the note says is wrong on the screen> · After: <a few words on what the draft makes it look like>. Sentence case, no full stop.'
@@ -151,7 +151,7 @@ export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, em
   if (!run || !capture) return failRedo(repo, id, answer, 'This capture is gone. Capture again.')
   const proposal = proposalsOf(repo).find(item => item.id === answer.proposals?.at(-1) && item.status === 'pending')
   if (!proposal) return failRedo(repo, id, answer, 'no change was drafted')
-  const note = readReview(repo).screens.find(item => item.path === capture.path && item.mode === capture.mode)?.rejected?.note ?? ''
+  const note = entryOf(readReview(repo), capture)?.rejected?.note ?? ''
   const redo: Redo = { at: new Date().toISOString(), proposal: proposal.id, files: draftFiles(repo, proposal),
     why: (note ? note.replace(/\s*$/, '').replace(/([^.!?])$/, '$1.') + ' ' : '') + 'Declar drafted a fix: ' + proposal.rationale.trim() + ' It was captured in a copy of your app; Approve applies it to your app.',
     // The captions say the state each picture shows (sc-review-redo: "Dark · the Surface card blends in"), never a commit title
@@ -162,6 +162,8 @@ export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, em
   if (said.before && said.after) Object.assign(redo, { before: capture.mode + ' · ' + said.before, after: capture.mode + ' · ' + said.after })
   emit({ type: 'activity', text: 'Capturing the draft in a preview' })
   try {
+    // The preview copy isn't signed in: its picture would be the sign-in page under this page's name
+    if (capture.member) throw new Error('this page needs a sign-in')
     const shot = await previewDraft(repo, run, capture, proposal, signal)
     const dir = captureDir(dataPath, repo)
     const was = capture.file ? readPng(join(dir, capture.file)) : undefined, now = readPng(join(dir, shot.file))
