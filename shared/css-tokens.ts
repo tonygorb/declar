@@ -254,6 +254,8 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   const perMode = new Map<string, Map<string, { type: string; value: unknown }>>()
   const unread: { name: string; mode: string; text: string; none: boolean }[] = []
   let first = ''
+  // The names :root or @theme gives every theme
+  const shared = new Set<string>()
   // A bare HSL triple ("0 0% 98%") is a color where something the app loads wraps its variable, hsl(var(--sidebar-background)):
   // shadcn's sidebar colors live only in that form, and the first run listed them as "15 values Declar couldn't read" (test
   // round 6, Priya). Read exactly as that wrapper reads them; a triple nothing wraps stays unread. With Tailwind 3 the wrapper is
@@ -288,6 +290,7 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
     for (const declaration of splitTop(body, ';')) {
       const match = /^(--[\w-]+)\s*:\s*([\s\S]+)$/.exec(declaration)
       if (!match || options.skip?.includes(match[1])) continue
+      if (isRoot) shared.add(tokenKey(match[1]))
       const page = !rule && !modeOf(selector)
       const said = shown(match[1], match[2].trim(), page ? sides?.base ?? 'light' : sides?.of(mode) ?? 'light', page), raw = readValue(said)
       const found = !('issue' in raw) ? raw : wrapped.has(match[1]) && triple.test(said) ? readValue('hsl(' + said + ')') : wrappedRgb.has(match[1]) && rgbTriple.test(said) ? readValue('rgb(' + said + ')') : raw
@@ -304,6 +307,7 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
     const values = perMode.get(first) ?? new Map()
     perMode.set(first, values)
     for (const [name, written] of owned) {
+      shared.add(tokenKey(name))
       if (values.has(tokenKey(name))) continue
       const value = shown(name, written, sides?.base ?? 'light', true)
       const raw = readValue(value)
@@ -348,11 +352,13 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   if (first === 'Default' && root && themes.length > 1) {
     const agrees = (mode: string) => [...perMode.get(mode)!].every(([key, found]) => !root.has(key) || JSON.stringify(root.get(key)) === JSON.stringify(found))
     const base = [...perMode.get(themes[0])!.keys()].some(key => !root.has(key) && themes.every(mode => perMode.get(mode)!.has(key))) ? themes.find(agrees) : undefined
-    if (base) {
-      // A name another theme doesn't set stays out: as the first mode's value it would count, and be exported, for that theme too
-      const own = [...perMode.get(base)!].filter(([key]) => root.has(key) || themes.every(mode => perMode.get(mode)!.has(key)) || !issues.push(key + ' has a ' + base + ' value but no value in every other theme.'))
-      perMode.set(base, new Map([...root, ...own])); perMode.delete('Default'); first = base
-    }
+    if (base) { perMode.set(base, new Map([...root, ...perMode.get(base)!])); perMode.delete('Default'); first = base }
+  }
+  // A name only the first theme's own block sets stays out: as the first mode's value it would count, and be exported, for the others too
+  const sets = (mode: string, key: string) => perMode.get(mode)!.has(key) || unread.some(item => item.mode === mode && tokenKey(item.name) === key)
+  for (const key of [...perMode.get(first)?.keys() ?? []]) if (!shared.has(key) && [...perMode.keys()].some(mode => !sets(mode, key))) {
+    perMode.get(first)!.delete(key)
+    issues.push(key + ' has a ' + first + ' value but no value in every other theme.')
   }
   // A type style whose letter spacing lives in its own em variable takes it in px, at its own size.
   for (const [typeVar, trackVar] of Object.entries(options.letterSpacing ?? {})) {

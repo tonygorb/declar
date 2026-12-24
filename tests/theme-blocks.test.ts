@@ -47,6 +47,14 @@ test('A color only the light block sets is left out and noted, so Dark never get
   assert.doesNotMatch(exportSystem.css({ version: 2, name: 'App', description: '', modes: ['Light', 'Dark'], tokens, components: {}, guidelines: {} }), /halo/)
 })
 
+test('With no :root block, a color only the light block sets is left out too, and one whose Dark value can’t be read stays', () => {
+  const some = '[data-theme="light"] { --page: #ffffff; --halo: #dddddd; --wide: #eeeeee }\n[data-theme="dark"] { --page: #101010; --wide: paint(checker) }'
+  assert.deepEqual([read(some).modes, read(some).names], [['Light', 'Dark'], ['page', 'wide']])
+  // Light written for :root as well is every theme's value, so its own names stay
+  assert.deepEqual(read(some.replace('[data-theme="light"]', ':root, [data-theme="light"]')).names, ['halo', 'page', 'wide'])
+  assert.deepEqual(read('@theme { --color-halo: #dddddd }\n.light { --page: #ffffff }\n.dark { --page: #101010 }').names, ['color.halo', 'page'])
+})
+
 test('A :root that repeats the dark theme makes Dark the first mode, and one with a look of its own stays Default', () => {
   const same = read(':root { --page: #101010; --gap: 8px }\n[data-theme="light"] { --page: #ffffff; --ink: #111111 }\n[data-theme="dark"] { --page: #101010; --ink: #f2f2f2 }')
   assert.deepEqual([same.modes, same.names], [['Dark', 'Light'], ['gap', 'ink', 'page']])
