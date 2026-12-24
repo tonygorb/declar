@@ -1,6 +1,6 @@
 // Components (Storybook's docs pattern, D024) and Guidelines (a reading page), read from system.components and system.guidelines.
 import { CodeBlock, Copy, Highlighted } from './code-block.tsx'
-import { ControlField, LiveBoard, LiveMain, LiveMode, LiveTile, codeOf, darkMode, keyOf, useLive, type Ask, type LiveState, type Props, type Said } from './live.tsx'
+import { ControlField, LiveBoard, LiveMain, LiveMode, LiveRow, LiveTile, codeOf, darkMode, keyOf, useLive, type Ask, type LiveState, type Props, type Said } from './live.tsx'
 import type { LiveDoc, Value } from '../../server/live-doc.ts'
 import { request } from '../api.ts'
 import { FindIt } from './check.tsx'
@@ -114,6 +114,7 @@ export function Specimen({ system, kind, mode, name, variant, lost }: { system: 
 // ---------- Components
 /** They open in the mode Declar is shown in, as Preview does: a phone has no picker, so Dark would show Light pictures */
 export const shownIn = (modes: string[]) => modes.find(m => m.toLowerCase() === (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')) ?? modes[0] ?? ''
+export const fixAsk = (name: string) => 'Fix ' + name + ' so it can be shown live.'
 export function Components(p: AreaProps) {
   const { workspace } = p
   const { system } = workspace
@@ -135,25 +136,30 @@ export function Components(p: AreaProps) {
   // With no picture and no drawing there is nothing to show in a mode: the count alone, no picker (sc-components-not-captured)
   const inMode = modes.length > 1 && (onScreens !== undefined ? all.length > 0 : all.some(([, item]) => drawn(item.specimen)))
   // The components in the code the Overview counts, while the system has none (journey sims round 5, F4)
-  const live = useLive(workspace), running = live?.state === 'ready' && !!live.tiles, frame = running ? live.tiles : undefined
+  const live = useLive(workspace), running = live?.state === 'ready' && !!live.tiles, read = !!live && !running, frame = running ? live.tiles : undefined
   const unread = std?.unread, none = !all.length && !std?.components.length && !!unread
   // While the captures load, a tile waits: it showed for a moment as if the component had no picture
   const loading = p.run === undefined && !!workspace.app
-  const line = running ? [plural(all.length, 'component'), 'drawn from your code', json && !p.compact ? 'found through components.json' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : [none ? '' : plural(all.length, 'component'), !all.length && std?.componentsFrom && std.components.length ? std.components.length + ' in ' + std.componentsFrom : '', onScreens !== undefined ? onScreens + ' on your screens' : '', inMode && !p.compact ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const fix = running ? all.filter(([id]) => live.components[id]?.cant?.fix).length : 0
+  const line = read ? [plural(all.length, 'component'), 'read from your code', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : running ? [plural(all.length, 'component'), fix ? fix + (fix === 1 ? ' needs a fix' : ' need a fix') : 'drawn from your code', json && !fix && !p.compact ? 'found through components.json' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : [none ? '' : plural(all.length, 'component'), !all.length && std?.componentsFrom && std.components.length ? std.components.length + ' in ' + std.componentsFrom : '', onScreens !== undefined ? onScreens + ' on your screens' : '', inMode && !p.compact ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const caption = (c: FoundComponent) => (c.variants || c.sizes ? [c.variants ? plural(c.variants, 'variant') : '', c.sizes ? plural(c.sizes, 'size') : ''].filter(Boolean).join(', ') : plural(c.parts, 'part')) + ' · imported in ' + plural(c.importedIn, 'file')
   // The ones with a picture come first (sc-components-some-pictures)
-  if (!running) shown.sort((a, b) => Number(!usages.get(a[0])?.first) - Number(!usages.get(b[0])?.first))
+  if (!live) shown.sort((a, b) => Number(!usages.get(a[0])?.first) - Number(!usages.get(b[0])?.first))
+  const about = (id: string, item: { name: string; source: string }) => <>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <><Icon name="warning" size={14} />Source file missing</> : found?.has(item.source) ? caption(found.get(item.source)!) : usages.get(id)?.count ? usedLine(usages.get(id)!) : item.source}</>
+  // Both tries failed: why, and a fix to ask for where one could help (design cp-one-cant; a phone shows the reason until its frame is approved)
+  const Cant = ({ id, name }: { id: string; name: string }) => { const cant = live!.components[id].cant!; return <div className={cx(json ? 't' : 'stage', 'none', 'ltile')}><b>Can’t be shown yet</b><span>{cant.say}</span>{cant.fix && p.onAsk && !p.readOnly && !p.compact && <button className="d-btn primary" onClick={event => { event.preventDefault(); event.stopPropagation(); p.onAsk!(fixAsk(name), ['component:' + id]) }}>Ask Declar to fix</button>}</div> }
   // With none, no mode to show them in: "0 components" and no picker (sc-components-empty, build questions 16 Dec 23:00)
   return <Frame p={p}>{p.bar}
-    <PageHeadShim title="Components" line={line} acts={running ? <LiveMode modes={modes} mode={mode} setMode={setMode} /> : inMode ? <ModePick modes={modes} mode={mode} setMode={setMode} /> : undefined}
+    <PageHeadShim title="Components" line={line} acts={running ? <LiveMode modes={modes} mode={mode} setMode={setMode} /> : inMode && !read ? <ModePick modes={modes} mode={mode} setMode={setMode} /> : undefined}
       tools={all.length ? <Toolbar placeholder="Search components" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('component:new')} add="Add component" /> : undefined} />
-    <div className="body">{!running && onScreens === undefined && p.onCapture && all.length > 0 && <div className="behind"><Icon name="app-window" size={16} /><span>No pictures until your app’s screens are captured.</span><span className="sp" />
-        <button className="d-btn primary" disabled={p.run?.status === 'starting' || p.run?.status === 'capturing'} onClick={p.onCapture}>Capture screens</button></div>}{!running && behind > 0 && p.signIn?.(plural(behind, 'component') + (behind === 1 ? ' isn’t' : ' aren’t') + ' on the pages Declar could open.')}{json && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
-      ? running ? <LiveBoard repo={workspace.repo.id} address={frame} dark={darkMode(mode)} max={p.compact ? .7 : 1}><div className={json ? 'clist' : 'ctiles'}>{shown.map(([id, item]) => json ? <a key={id} href={href({ ...p.route, view: id, entry: undefined })}>
-        <LiveTile className="t" id={id} width={live.components[id]?.width} ask={live.components[id]?.frame ? { name: id } : undefined} />
-        <b title={item.name}>{item.name}</b><small>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <><Icon name="warning" size={14} />Source file missing</> : found!.has(item.source) ? caption(found!.get(item.source)!) : usages.get(id)?.count ? usedLine(usages.get(id)!) : item.source}</small></a>
+    <div className="body">{read && all.length > 0 && <LiveRow live={live} />}{!live && onScreens === undefined && p.onCapture && all.length > 0 && <div className="behind"><Icon name="app-window" size={16} /><span>No pictures until your app’s screens are captured.</span><span className="sp" />
+        <button className="d-btn primary" disabled={p.run?.status === 'starting' || p.run?.status === 'capturing'} onClick={p.onCapture}>Capture screens</button></div>}{!live && behind > 0 && p.signIn?.(plural(behind, 'component') + (behind === 1 ? ' isn’t' : ' aren’t') + ' on the pages Declar could open.')}{json && !read && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
+      ? read ? <div className="crows">{shown.map(([id, item]) => <a key={id} href={href({ ...p.route, view: id, entry: undefined })}><b title={item.name}>{item.name}</b><small>{about(id, item)}</small><Icon name="caret-right" size={12} /></a>)}</div>
+      : running ? <LiveBoard repo={workspace.repo.id} address={frame} dark={darkMode(mode)} max={p.compact ? .7 : 1}><div className={json ? 'clist' : 'ctiles'}>{shown.map(([id, item]) => json ? <a key={id} href={href({ ...p.route, view: id, entry: undefined })}>
+        {live.components[id]?.cant ? <Cant id={id} name={item.name} /> : <LiveTile className="t" id={id} width={live.components[id]?.width} ask={live.components[id]?.frame ? { name: id } : undefined} />}
+        <b title={item.name}>{item.name}</b><small>{about(id, item)}</small></a>
         : <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
-        <LiveTile className="stage" id={id} width={live.components[id]?.width} ask={live.components[id]?.frame ? { name: id } : undefined} />
+        {live.components[id]?.cant ? <Cant id={id} name={item.name} /> : <LiveTile className="stage" id={id} width={live.components[id]?.width} ask={live.components[id]?.frame ? { name: id } : undefined} />}
         <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(found!.get(item.source)!)}</small> : usages.get(id)?.count ? <small className="un">{usedLine(usages.get(id)!)}</small> : <small>{item.source}</small>}</div></a>)}</div></LiveBoard>
       : <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
         {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : loading ? <div className="stage none" /> : onScreens !== undefined || !drawn(item.specimen) ? <div className="stage none"><NoPicture lost={onScreens !== undefined && noPicture(item.name, usages.get(id), std?.components.find(c => c.name === item.name))} /></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}

@@ -2,21 +2,24 @@
 // itself the first time: the person is told that Declar runs a copy of the app and that their agent writes an example for each
 // component, and says yes once per project. After that only new or changed components get an example.
 import { createHash } from 'node:crypto'
-import { posix } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join, posix } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
 import { providerNames } from '../shared/workspace.ts'
 import { applyChanges, type System } from '../shared/system.ts'
 import { importRun, repoFiles } from './adopt.ts'
 import { canBox } from './box.ts'
+import { managerOf } from './capture.ts'
+import { withoutSecrets } from '../shared/left-out.ts'
 import { textTurn } from './composer.ts'
 import { allDrawn, appOf, exampleInstructions, examplePrompt, keepExamples, keptExamples, failedExample, packagesOf, takeExamples, wantedExamples } from './examples.ts'
-import { type Door, frameAt, kindOf, NotLive, openDoor, runCopy, type Copy } from './live.ts'
+import { type Door, frameAt, kindOf, NotLive, openDoor, runCopy, type Copy, type Stuck } from './live.ts'
 import { liveDoc } from './live-doc.ts'
 import { getSettings, readData, readSystem, writeData, workspace } from './store.ts'
 
 const hashOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 8)
 const eachTurn = 10, atOnce = 5, turnMs = 10 * 60_000, idleMs = 10 * 60_000
-type Run = { repo: string; state: 'starting' | 'ready' | 'failed'; why?: string; detail?: string; writing: boolean; /** What went wrong while examples were written: the components that have one still show */ trouble?: string; copy?: Copy; stop: AbortController; asked: number }
+type Run = { repo: string; state: 'starting' | 'ready' | 'failed'; why?: string; stuck?: Stuck; detail?: string; writing: boolean; /** What went wrong while examples were written: the components that have one still show */ trouble?: string; copy?: Copy; stop: AbortController; asked: number }
 let door: Door | undefined, now: Run | undefined
 
 /** The system's components, with the ones an import has found and the person hasn't approved yet: theirs show in the import too */
@@ -38,15 +41,36 @@ const rootOf = (repo: Repo) => appRoot(repo, Object.values(componentsNow(repo).c
 export async function openLive(page: () => string) { door ??= await openDoor(page); return door.origin }
 export const liveOrigin = () => door?.origin
 
+const installLine = (repo: Repo) => { let pkg = {}; try { pkg = JSON.parse(readFileSync(join(repo.path, 'package.json'), 'utf8')) } catch { /* npm then */ } return managerOf(repo, pkg) + ' install' }
+/** What the person's own agent is asked when the copy doesn't start. It never asks for a sign-in to be switched off */
+export function startRequest(stuck: Stuck | undefined, detail?: string) {
+  const said = detail ? withoutSecrets(detail).trim().slice(-800) : ''
+  return (stuck === 'signin'
+    ? 'Declar shows this app’s components in a copy of the app that runs without its keys and without anyone signed in. In that copy every address is sent to another page first, like a sign-in, so it can’t open its own page at /declar-live.\n\nFind what sends /declar-live away, such as middleware, and make it leave that one address alone in development only. Don’t turn off or weaken the sign-in for any page of the app.'
+    : 'Declar shows this app’s components in a copy of the app that runs without its keys (.env files aren’t copied). The copy didn’t start.' + (said ? ' It said:\n' + said : '') + '\n\nFind the cause and fix it in the code, so the dev server starts and opens a page without those keys. Keep what the app does. Don’t hide the error, and don’t turn off or weaken the sign-in or any other check.\nIf the cause is a setting this computer doesn’t have, like a key or a database address, don’t make one up. Tell me its name and where to add it.')
+    + '\nWhen you’re done, start the dev server once, check that it opens, and tell me what was wrong.'
+}
+/** Why one can't be shown, in the few words its tile has room for (design, 24 Dec 11:45Z), and whether a fix could help */
+export function shortly(why: string): { say: string; fix: boolean } {
+  if (/^nothing to draw/i.test(why)) return { say: 'It has nothing to draw', fix: false }
+  if (/must be used within|\bprovider\b|\bcontext\b|\bstore\b/i.test(why)) return { say: 'It needs something only your app sets up', fix: true }
+  if (/\b(data|database|server|fetch\w*|api|quer(y|ies)|session)\b/i.test(why) && !/^The example/.test(why)) return { say: 'It needs data from your app’s server', fix: true }
+  if (/^(The example|The agent|It drew nothing|There is no example)/.test(why)) return { say: 'I couldn’t write an example for it', fix: true }
+  return /error|undefined|null|not a function|Cannot|kept the page busy|can’t be built|Its code didn’t load|Invalid/i.test(why) ? { say: 'It stopped with an error', fix: true } : { say: 'I couldn’t write an example for it', fix: true }
+}
+
 export function liveState(repo: Repo) {
   const run = now?.repo === repo.id ? now : undefined, kept = keptExamples(repo), wanted = wantedExamples(repo, componentsNow(repo))
   if (run) run.asked = Date.now()
   return {
     state: run?.state ?? 'off' as const, agreed: agreed(repo), shut: canBox(), agent: providerNames[getSettings().profile.provider],
-    ...(run?.why ? { why: run.why } : {}), ...(run?.detail ? { detail: run.detail } : {}), ...(run?.trouble ? { trouble: run.trouble } : {}),
+    why: run?.why, stuck: run?.why ? run.stuck : undefined, detail: run?.detail, trouble: run?.trouble,
+    install: run?.why && run.stuck === 'packages' ? installLine(repo) : undefined,
+    /** For the person's own agent, where a change in the app could help */
+    request: run?.why && (run.stuck === 'start' || run.stuck === 'signin') ? startRequest(run.stuck, run.detail) : undefined,
     /** One frame that draws many, each where Declar's page says */ ...(run?.state === 'ready' && door ? { tiles: frameAt(door, { tiles: true }) } : {}),
     writing: !!run?.writing, waiting: wanted.map(w => w.id),
-    components: Object.fromEntries([...Object.entries(kept.not).map(([id, n]) => [id, { why: n.why }]), ...Object.entries(kept.made).map(([id, e]) => [id, { v: hashOf(e.code), takes: !!e.takes, ...(e.more?.length ? { more: e.more.map(m => m.title) } : {}), ...(e.width ? { width: e.width } : {}), ...(run?.state === 'ready' && door ? { frame: frameAt(door, { name: id }) } : {}) }])]) as Record<string, { why?: string; /** Changes when its example does */ v?: string; takes?: boolean; more?: string[]; width?: number; frame?: string }>
+    components: Object.fromEntries([...Object.entries(kept.not).map(([id, n]) => [id, { why: n.why, ...(n.last ? { cant: shortly(n.why) } : {}) }]), ...Object.entries(kept.made).map(([id, e]) => [id, { v: hashOf(e.code), takes: !!e.takes, ...(e.more?.length ? { more: e.more.map(m => m.title) } : {}), ...(e.width ? { width: e.width } : {}), ...(run?.state === 'ready' && door ? { frame: frameAt(door, { name: id }) } : {}) }])]) as Record<string, { why?: string; /** Both tries failed: what its tile says */ cant?: { say: string; fix: boolean }; /** Changes when its example does */ v?: string; takes?: boolean; more?: string[]; width?: number; frame?: string }>
   }
 }
 
@@ -79,6 +103,7 @@ async function begin(repo: Repo, run: Run) {
   } catch (error) {
     if (run.stop.signal.aborted) return
     run.state = 'failed'
+    run.stuck = error instanceof NotLive ? error.stuck : 'start'
     run.why = error instanceof NotLive ? error.message : 'the copy of your app didn’t start'
     run.detail = (error as { detail?: string }).detail ?? (error instanceof NotLive ? undefined : (error as Error).message)
     run.stop.abort()

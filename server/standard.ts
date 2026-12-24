@@ -10,6 +10,7 @@ import { resolveIn } from './loaded.ts'
 import { installedTheme, lockedTailwind, tailwind3, tailwindConfigs } from './tailwind.ts'
 import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
 import { notInstalled } from './capture.ts'
+import { choicesOf } from './props.ts'
 import { heldFor, nothingSaid, valuesFor } from './value-turn.ts'
 import { colorsWithStays } from './coverage.ts'
 import type { HeldValues } from '../shared/color-roles.ts'
@@ -123,7 +124,7 @@ export function componentsOf(repo: Repo, files: { path: string; text: string }[]
     seen.add(name)
     const text = readFileSync(join(repo.path, file), 'utf8')
     const exported = inFiles === undefined ? exportsOf(text) : exportsOf(text).filter(other => other.startsWith(name))
-    const keysOf = (group: string) => { const m = new RegExp(group + ':\\s*\\{([\\s\\S]*?)\\n\\s{6}\\}').exec(text); return m ? [...m[1].matchAll(/^\s{8}["']?([\w-]+)["']?\s*:/gm)].length : 0 }
+    const looks = choicesOf(text, name), keysOf = (group: string) => looks.find(c => c.prop === group)?.words.length ?? 0
     const variants = keysOf('variant'), sizes = keysOf('size')
     // A file name is the repo's text, not a pattern: escaped before it joins one
     const base = file.replace(/^.*\//, '').replace(/\.[jt]sx$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -149,8 +150,10 @@ function detailOf(text: string, name: string, files: { path: string; text: strin
   if (!tags.length) return {}
   const defaults = /defaultVariants:\s*\{([^}]*)\}/.exec(text)?.[1] ?? ''
   const fallback = (group: string) => new RegExp(group + ':\\s*["\']([\\w-]+)["\']').exec(defaults)?.[1]
+  const looks = choicesOf(text, name)
   const pick = (group: string) => {
-    const keys = groupOf(text, group)
+    // Of a file with several parts, only the looks this one reads
+    const own = looks.find(c => c.prop === group)?.words, keys = own ? groupOf(text, group).filter(k => own.includes(k.key)) : []
     if (!keys.length) return undefined
     const literal = new Map<string, number>(), cond = new Map<string, number>()
     let unset = 0

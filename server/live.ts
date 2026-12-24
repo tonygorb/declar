@@ -20,7 +20,12 @@ import { dataPath } from './store.ts'
 
 type Node = { type: string; start: number; end: number; [key: string]: any }
 /** Why the app's components can't be shown live, as the end of "because …" */
-export class NotLive extends Error {}
+export class NotLive extends Error {
+  /** What can be done about it: install, have the app fixed, or nothing */
+  stuck: Stuck
+  constructor(message: string, stuck: Stuck = 'start') { super(message); this.stuck = stuck }
+}
+export type Stuck = 'start' | 'packages' | 'signin' | 'other'
 const textAt = (repo: Repo, file: string) => { try { return readFileSync(join(repo.path, file), 'utf8') } catch { return undefined } }
 const stamp = (path: string) => { const s = statSync(path, { throwIfNoEntry: false }); return s ? s.mtimeMs + ' ' + s.size : '' }
 const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js']
@@ -32,8 +37,8 @@ export function kindOf(repo: Repo, root: string): Kind {
   const packages = packagesOf(repo, root)
   const major = (name: string) => { for (const at of [root, '']) try { return Number(/^\d+/.exec(JSON.parse(readFileSync(join(repo.path, at, 'node_modules', name, 'package.json'), 'utf8')).version)![0]) } catch { /* not here */ } return 0 }
   const name = (['next', 'react-scripts', 'vite'] as const).find(name => packages.has(name))
-  if (!name) throw new NotLive('I can only show components live in React apps made with Next.js, Vite or Create React App for now')
-  if (!major(name) || !major('react')) throw new NotLive('your app’s packages aren’t installed yet')
+  if (!name) throw new NotLive('I can only show components live in React apps made with Next.js, Vite or Create React App for now', 'other')
+  if (!major(name) || !major('react')) throw new NotLive('your app’s packages aren’t installed yet', 'packages')
   return { name, major: major(name), react: major('react') }
 }
 
@@ -299,7 +304,7 @@ export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<st
     const app = ['src/app', 'app'].find(f => existsSync(join(repo.path, root, f))), pages = ['src/pages', 'pages'].find(f => existsSync(join(repo.path, root, f)))
     // The layout that draws <html>: at the top, or in a group of its own, (site)/layout
     const layout = app && repoFiles(repo, ['*.tsx', '*.jsx', '*.js'], 1_000_000).filter(f => f.startsWith(own(app) + '/') && /^(\([^)]*\)\/)*layout\.\w+$/.test(f.slice(own(app).length + 1))).sort((a, b) => a.length - b.length).find(f => /<html\b/.test(textAt(repo, f) ?? ''))
-    if (!layout && !pages) throw new NotLive('I couldn’t find the layout your app’s pages share')
+    if (!layout && !pages) throw new NotLive('I couldn’t find the layout your app’s pages share', 'other')
     let page: string
     if (layout) {
       const all = repoFiles(repo, ['*.tsx', '*.jsx', '*.ts', '*.js'], 1_000_000)
@@ -327,10 +332,10 @@ export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<st
     return { files, page: base + '/declar-live', base, dist: /\bdistDir:\s*(['"])([\w./-]+)\1/.exec(settings)?.[2] ?? '.next' }
   }
   const html = kind.name === 'vite' ? textAt(repo, own('index.html')) : ''
-  if (html === undefined) throw new NotLive('I couldn’t find the page your app starts from')
+  if (html === undefined) throw new NotLive('I couldn’t find the page your app starts from', 'other')
   const src = kind.name === 'vite' ? [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/g)].map(m => m[1]).filter(s => !/^(https?:)?\/\//.test(s)).at(-1) : undefined
   const entry = src ? there([src.replace(/^\.?\//, ''), 'src/' + src.replace(/^\.?\//, '')]) : there(['src/index.tsx', 'src/index.jsx', 'src/index.ts', 'src/index.js'])
-  if (!entry) throw new NotLive('I couldn’t find the file your app starts from')
+  if (!entry) throw new NotLive('I couldn’t find the file your app starts from', 'other')
   put({})
   const styles = sheetsFrom(repo, entry).map(s => 'import ' + JSON.stringify(s.startsWith('package:') ? s.slice(8) : from(entry, s)) + ';\n').join('')
   const el = 'document.getElementById("root") || document.body.appendChild(document.createElement("div"))'
@@ -546,7 +551,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     const start = kind.name === 'next' ? [bin('next/dist/bin/next'), 'dev', ...(/--(webpack|turbopack|turbo)\b/.exec(line)?.slice(0, 1) ?? []), '--port', String(port), '--hostname', '127.0.0.1']
       : kind.name === 'vite' ? [bin('vite/bin/vite.js'), ...(line.match(/--(?:config|mode)[ =][\w./-]+/g) ?? []).flatMap(a => a.split(/[ =]/)), '--port', String(port), '--strictPort', '--host', '127.0.0.1']
         : [bin('react-scripts/bin/react-scripts.js'), 'start']
-    if (!start[0]) throw new NotLive('your app’s packages aren’t installed yet')
+    if (!start[0]) throw new NotLive('your app’s packages aren’t installed yet', 'packages')
     fonts = await fontDoor()
     const env = { ...bareEnv(home), ...fonts.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, PORT: String(port), HOST: '127.0.0.1', BROWSER: 'none', FORCE_COLOR: '0' }
     let run = { file: process.execPath, args: start as string[] }
@@ -576,7 +581,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
       if (signal.aborted) throw new Error('Stopped')
       // Next takes a moment to see that a file is gone
       if (status >= 500 && !ended) { if (leaveOut()) { status = 0; leftAt = Date.now() } else if (Date.now() - leftAt < 8000) status = 0 }
-      if (ended || Date.now() > until || status >= 300) throw Object.assign(new NotLive(status >= 300 && status < 400 ? 'your app sends every page somewhere else first, like a sign-in' : refusedFolder(tmp, output) ?? 'the copy of your app didn’t start'), { detail: reason(output) ?? output.slice(-1500), status })
+      if (ended || Date.now() > until || status >= 300) throw Object.assign(new NotLive(status >= 300 && status < 400 ? 'your app sends every page somewhere else first, like a sign-in' : refusedFolder(tmp, output) ?? 'the copy of your app didn’t start', status >= 300 && status < 400 ? 'signin' : 'start'), { detail: reason(output) ?? output.slice(-1500), status })
       status = await page()
       if (!status) await new Promise(done => setTimeout(done, 200))
     }

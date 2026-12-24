@@ -7,6 +7,7 @@ import type { liveState } from '../../server/live-run.ts'
 import type { Control, LiveDoc, Piece, Value } from '../../server/live-doc.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
+import { Copy } from './code-block.tsx'
 import { Icon } from './icons.tsx'
 import { cx, useCompact } from './shell.tsx'
 import './live.css'
@@ -18,9 +19,9 @@ export type Ask = { name: string; props?: Props; parts?: Record<string, Props>; 
 export type Said = { drawn?: { width: number; height: number; empty: boolean; /** Still empty after a while */ settled?: boolean }; failed?: string; states?: string[]; opens?: boolean; own?: boolean; box?: { x: number; y: number; w: number; h: number } }
 
 // ---------- The copy that runs them: it starts by itself once the person has said yes, and only for a page that shows components
-export function useLive(workspace: Workspace): LiveState | undefined {
+export function useLive(workspace: Workspace): LiveState & { start: (yes?: boolean) => void } | undefined {
   const { repo, revision } = workspace, on = repo.id !== 'example' && !workspace.library && workspace.initialized && Object.keys(workspace.system.components).length > 0
-  const [state, setState] = useState<{ repo: string; live: LiveState }>()
+  const [state, setState] = useState<{ repo: string; live: LiveState }>(), [asked, ask] = useState(0)
   useEffect(() => {
     if (!on) return
     let current = true, timer = 0, started = false
@@ -41,10 +42,25 @@ export function useLive(workspace: Workspace): LiveState | undefined {
     }
     void look()
     return () => { current = false; clearTimeout(timer) }
-  }, [repo.id, revision, on])
-  return on && state?.repo === repo.id ? state.live : undefined
+  }, [repo.id, revision, on, asked])
+  // The person's yes, said once per project; or another try after the app didn't start
+  const start = useCallback((yes = false) => { void request<LiveState>('/api/workspace/' + repo.id + '/live-start', yes ? { yes: true, ...(state?.live.shut ? {} : { open: true }) } : {}).then(live => setState({ repo: repo.id, live }), () => undefined).then(() => ask(n => n + 1)) }, [repo.id, state?.live.shut])
+  return useMemo(() => on && state?.repo === repo.id ? { ...state.live, start } : undefined, [on, state, repo.id, start])
 }
 export const darkMode = (mode: string) => /dark|night|black/i.test(mode)
+
+/** The one row over the plain list while nothing runs: the question, the wait, or why the app didn't start (design cp-before,
+ *  cp-list-starting, cp-wont-start) */
+export function LiveRow({ live }: { live: LiveState & { start: (yes?: boolean) => void } }) {
+  if (live.state === 'starting' || live.state === 'off' && live.agreed) return <div className="behind lask" role="status"><span className="d-dots"><i /><i /><i /><i /></span><span>Starting a copy of your app to show these live.</span></div>
+  if (live.state === 'off') return <div className="behind lask"><Icon name="app-window" size={16} /><span>These are read from your code. To draw them, Declar has to run a copy of your app. {live.agent} writes an example of each, using your plan.{!live.shut && ' On this computer the copy isn’t closed off. It runs like your app does when you start it yourself, but without your keys.'}</span>
+    <div className="btns"><button className="d-btn primary" onClick={() => live.start(true)}>Show them live</button></div></div>
+  const again = (first: boolean) => <button className={cx('d-btn', first && 'primary')} onClick={() => live.start()}>Check again</button>
+  return <div className="behind lask"><Icon name="app-window" size={16} /><span>{live.stuck === 'packages' ? 'Your app’s packages aren’t installed yet. Run ' + live.install + ' in its folder, then try again.'
+    : live.stuck === 'other' ? 'I can’t show components live in this app yet. It works in most React apps made with Next.js or Vite.'
+      : (live.stuck === 'signin' ? 'Your app sends every page to its sign-in, so its components can’t run. ' : 'Your app didn’t start, so these can’t be shown live. ') + live.agent + ' may be able to fix this in your code.'}</span>
+    {live.stuck !== 'other' && <div className="btns">{live.request && <Copy text={live.request} className="d-btn primary">Copy request</Copy>}{again(!live.request)}</div>}</div>
+}
 
 /** The address of a frame, with what it is asked to draw */
 const framed = (address: string, ask: object) => address.replace(/#.*$/, '') + '#' + encodeURIComponent(JSON.stringify(ask))
