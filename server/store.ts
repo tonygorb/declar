@@ -268,7 +268,7 @@ function approvedText(repo: Repo, raw: string) {
   try { approved = readFileSync(approvedFile(repo), 'utf8') } catch { noteApproved(repo, raw); return undefined }
   if (approved === raw) return undefined
   let committed: string | undefined
-  try { committed = execFileSync('git', ['show', '--no-ext-diff', '--no-textconv', 'HEAD:' + systemFile], { cwd: repo.path, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }) } catch { committed = undefined }
+  try { const read = safeGit(repo.path, ['show', 'HEAD:' + systemFile]); committed = execFileSync('git', read.args, { cwd: repo.path, env: read.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }) } catch { committed = undefined }
   // Git for Windows checks files out with CRLF line ends: the same text all the same
   if (committed !== undefined && lf(committed) === lf(raw)) { noteApproved(repo, raw); return undefined }
   return approved

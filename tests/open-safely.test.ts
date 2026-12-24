@@ -2,7 +2,7 @@
 import './fixtures/safe-env.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -33,6 +33,17 @@ test('A folder’s own Git config starts no program while Declar reads it', { sk
     assert.match(gitSync(dir, 'log', '--format=%s'), /i/)
     assert.equal(gitSync(dir, 'show', 'HEAD:a.css'), 'a{}')
     assert.match(await command('git', ['status', '--porcelain'], dir), /a\.css/)
+    assert.equal(existsSync(ran), false)
+    // A hook that runs when the list of files is written again, and a missing part the folder says to fetch with a program of its own
+    writeFileSync(join(dir, '.git/hooks/post-index-change'), '#!/bin/sh\ntouch "' + ran + '"\n', { mode: 0o755 })
+    const ssh = join(dir, 'ssh.sh'); writeFileSync(ssh, '#!/bin/sh\ntouch "' + ran + '"\nexit 1\n', { mode: 0o755 })
+    const blob = execFileSync('git', ['rev-parse', 'HEAD:a.css'], { cwd: dir, encoding: 'utf8' }).trim()
+    writeFileSync(join(dir, '.git/config'), ['[core]', 'repositoryformatversion = 1', 'sshCommand = ' + ssh, '[extensions]', 'partialClone = origin', '[remote "origin"]', 'url = ssh://nowhere.invalid/x', 'promisor = true', 'partialclonefilter = blob:none', ''].join('\n'))
+    rmSync(join(dir, '.git/objects', blob.slice(0, 2), blob.slice(2)))
+    try { execFileSync('git', ['show', 'HEAD:a.css'], { cwd: dir, stdio: 'pipe', timeout: 20000 }) } catch { /* nothing there */ }
+    assert.ok(existsSync(ran)); rmSync(ran)
+    utimesSync(join(dir, '.gitattributes'), new Date(), new Date(Date.now() - 5000))
+    for (const args of [['show', 'HEAD:a.css'], ['status', '--porcelain'], ['diff', '--no-color', 'HEAD', '--', '.']]) { try { gitSync(dir, ...args) } catch { /* it can't be read, and nothing ran */ } try { await command('git', args, dir) } catch { /* the same */ } }
     assert.equal(existsSync(ran), false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
