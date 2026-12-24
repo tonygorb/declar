@@ -124,7 +124,7 @@ test('where a menu stands is a choice when the app sets it and its package lists
   assert.deepEqual(doc('"start" | "center" | "end"', ''), [], 'the app never sets it')
   assert.deepEqual(doc('string', 'align="end"'), [], 'its types don’t list the words')
 })
-test('a person’s “Ask Declar to fix” is one more try, with what went wrong, and an old “no example” is asked for again', () => {
+test('a person’s “Ask Declar to fix” is one more try, with what went wrong, and no component’s own words bring another', () => {
   const { repo, system } = made({ 'src/components/button.tsx': button }, { button: ['Button', 'src/components/button.tsx'] }), of = wantedExamples(repo, system)[0].of
   keepExamples(repo, () => ({ made: {}, not: { button: { why: 'It drew nothing.', of, last: true } } }))
   assert.deepEqual(wantedExamples(repo, system), [])
@@ -132,8 +132,7 @@ test('a person’s “Ask Declar to fix” is one more try, with what went wrong
   assert.deepEqual(wantedExamples(repo, system)[0].again, { why: 'It drew nothing.', asked: true })
   failedExample(repo, 'button', 'It drew nothing.')
   keepExamples(repo, had => had); assert.equal(keptExamples(repo).not.button.asked, true)
-  keepExamples(repo, () => ({ made: {}, not: { button: { why: 'There is no example for it.', of, last: true } } }))
-  assert.deepEqual(wantedExamples(repo, system).map(w => w.again), [undefined])
+  for (const why of ['There is no example for it.', 'It drew nothing.', '']) { keepExamples(repo, () => ({ made: {}, not: { button: { why, of, last: true, asked: true } } })); assert.deepEqual(wantedExamples(repo, system), [], why) }
 })
 test('the import card offers the components with the screens only where a closed copy can start', () => {
   const { repo } = made({ 'src/a.tsx': 'export const a = 1' }, {})

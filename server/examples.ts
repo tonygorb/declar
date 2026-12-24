@@ -15,12 +15,7 @@ import { readData, writeData } from './store.ts'
 type Node = { type: string; start: number; end: number; [key: string]: any }
 export type Example = { code: string; /** The component's file when it was written: another one asks for a new example */ of: string; /** It takes the component's own props */ takes?: true; /** The window it needs to show at all */ width?: number; /** The agent's second try */ again?: true; /** A person asked for it once more */ asked?: true; /** More of its parts, each held open in a small example of its own */ more?: { title: string; code: string }[] }
 export type Kept = { made: Record<string, Example>; /** Why one can't be drawn, as the agent or Declar found */ not: Record<string, { why: string; of: string; /** Tried twice: the person is told, and the agent isn't asked again until the component changes */ last?: true; /** A person asked for one more try, and it failed too */ asked?: true; /** The example that failed */ code?: string }> }
-export const keptExamples = (repo: Repo): Kept => {
-  const kept = readData<Kept>(repo, 'examples.json', { made: {}, not: {} })
-  // Said for a while by a page that was older than the example: never why a component can't be drawn
-  return { ...kept, not: Object.fromEntries(Object.entries(kept.not).filter(([, n]) => n.why !== noExample)) }
-}
-const noExample = 'There is no example for it.'
+export const keptExamples = (repo: Repo): Kept => readData(repo, 'examples.json', { made: {}, not: {} })
 /** Which example a component has now, its other parts with it. A page that holds another one is out of date */
 export function versionsOf(all: Record<string, { code: string }>) {
   const texts: Record<string, string[]> = {}
