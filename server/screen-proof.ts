@@ -5,7 +5,7 @@ import { constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
 import { cp } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { dirname, isAbsolute, join, posix } from 'node:path'
+import { dirname, isAbsolute, join, posix, sep } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
 import type { PartAsk, PartProof } from '../shared/part-change.ts'
 import { browser, captureDir, devScript, freePort, routes, startApp, type Running } from './capture.ts'
@@ -32,6 +32,9 @@ export function placeIn(dir: string, file: string, text: string | undefined) {
   if (text !== undefined) { mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, text, { flag: 'wx' }) }
 }
 const caches = /(^|\/)(\.cache|\.vite|\.vite-temp|\.next|\.turbo)$/
+
+/** Whether a file of the project may be in a copy as it is: a file and no link, and not one that holds secrets */
+export const mayCopy = (repo: Repo, file: string) => (!secret.test(file) || example.test(file)) && !!lstatSync(join(repo.path, file), { throwIfNoEntry: false })?.isFile() && realpathSync(join(repo.path, file)).startsWith(realpathSync(repo.path) + sep)
 
 /** The app as Git would take it, uncommitted edits included, with its installed packages; no secrets, no history, no remote */
 export async function copyApp(repo: Repo, dir: string) {

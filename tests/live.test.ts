@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { request } from 'node:http'
 import { after, test } from 'node:test'
-import { checkExample } from '../server/examples.ts'
-import { bareLayout, servedBy, wrapperOf } from '../server/live.ts'
+import { checkExample, textOf } from '../server/examples.ts'
+import { bareLayout, openDoor, servedBy, wrapperOf } from '../server/live.ts'
 
 const app = { root: '', files: ['src/components/Counter.tsx', 'src/actions.ts'], packages: new Set(['react', 'lucide-react', 'babel-plugin-preval']), typed: true, text: (f: string) => f === 'src/actions.ts' ? '"use server"; export const go = 1' : '' }
 const check = (text: string, name = 'Counter') => checkExample(text, name, app, 'src/declar-live')
@@ -13,7 +14,7 @@ const end = ' export default function X() { return <p>x</p> }'
 
 test('an example brings in the app’s own files and packages, by paths that work from where it lies', () => {
   assert.deepEqual(check(`import { Counter } from "/src/components/Counter"; // a note\nexport default function Example(props) { return <Counter label="a" {...props} /> }`),
-    { code: '"use client";\nimport { Counter } from "../components/Counter"; \nexport default function Example(props) { return <Counter label="a" {...props} /> }', takes: true })
+    { code: '"use client";\nimport { Counter } from "../components/Counter";  \nexport default function Example(props) { return <Counter label="a" {...props} /> }', takes: true })
   assert.match(check(`import { Counter } from '../components/Counter'; import { X as Y } from 'lucide-react';` + end).code, /"\.\.\/components\/Counter"/)
   assert.equal(check(`"use client"; import { Counter } from '../components/Counter'; export default function X() { return <div title="fetch">process.env and node:fs are only words. {({ process: 1 }).process}<Counter /></div> }`).takes, undefined)
 })
@@ -21,8 +22,12 @@ test('an example that reaches past the page is refused', () => {
   const bad = [`import fs from 'fs';` + end, `import { readFileSync } from 'node:fs';` + end, `const m = await import('node:child_process');` + end, `const n = 'node:' + 'fs'; const m = import(n);` + end, `const f = require('fs');` + end,
     `const f = globalThis['req' + 'uire'];` + end, `const all = import.meta.glob('/**/.env');` + end, `import p from '/etc/passwd?raw';` + end, `import e from '../../.env?raw';` + end, `import e from '../../../other/file';` + end, `import x from 'https://esm.sh/lodash';` + end, `import x from '!!raw-loader!/src/components/Counter';` + end,
     `import x from '/src/components/Counter' with { turbopackLoader: 'raw-loader' };` + end, `import lodash from 'lodash';` + end, `import { cookies } from 'next/headers';` + end, `import 'server-only';` + end, `import { db } from '@/lib/db';` + end, `import { go } from '/src/actions';` + end,
-    `export * from 'node:os';` + end, `export async function getServerSideProps() {}` + end, `"use server";` + end, `async function go() { 'use server' }` + end, `const x = process.env.SECRET;` + end, `const x = new Function('return 1')();` + end, `const x = eval('1');` + end, `fetch('/api/delete');` + end, 'Sure! Here it is.', 'const x = 1']
+    `export * from 'node:os';` + end, `export async function getServerSideProps() {}` + end, `"use server";` + end, `async function go() { 'use server' }` + end, `const x = process.env.SECRET;` + end, `const x = new Function('return 1')();` + end, `const x = eval('1');` + end, `fetch('/api/delete');` + end, 'Sure! Here it is.', 'const x = 1',
+    `import x = require('fs');` + end, `let x: import('node:fs').Stats;` + end, `export = 1;`, `X.y = 1;` + end]
   for (const text of bad) assert.throws(() => check(text), Error, text)
+  // Taking a note out may not join two words or two lines into something else
+  assert.match(check('const a = 1 /* x\n */ const b = 2;' + end).code, /1 \n const b/)
+  assert.match(check('const a = typeof/**/window;' + end).code, /typeof window/)
   // A compiler can be told to run a file by a note in it
   assert.doesNotMatch(check('// @preval\n/* @jsxImportSource evil */' + end).code, /preval|evil/)
 })
@@ -34,16 +39,35 @@ test('the door gives out files that are there, and never asks the app about any 
   const copy = join(dir, 'copy'), vite = servedBy('vite', copy, copy, '', ''), next = servedBy('next', copy, copy, '/shop', '.next'), cra = servedBy('react-scripts', copy, copy, '', '')
   assert.deepEqual(vite(at('/src/a.tsx?t=17')), { make: '/src/a.tsx?t=17' })
   assert.deepEqual(vite(at('/logo.svg?data=secret')), { read: join(copy, 'public/logo.svg') })
-  for (const path of ['/trap/image.svg?d=x', '/api/logout.svg', '/src/a.tsx?d=secret', '/.env', '/.env?raw', '/src/link.js', '/@fs' + join(dir, 'secret.js'), '/%2e%2e/secret.js', '/src/%00']) assert.equal(vite(at(path)), undefined, path)
+  for (const path of ['/trap/image.svg?d=x', '/api/logout.svg', '/src/a.tsx?d=secret', '/.env', '/.env?raw', '/src/link.js', '/@fs' + join(dir, 'secret.js'), '/%2e%2e/secret.js', '/src/%00', '/@id//etc/passwd', '/@id/../secret.js', '/@id/./.env', '/@id/react?raw']) assert.equal(vite(at(path)), undefined, path)
   assert.deepEqual(next(at('/shop/_next/static/chunks/a.js')), { read: join(copy, '.next/dev/static/chunks/a.js') })
   assert.deepEqual(next(at('/_next/image?url=%2Flogo.svg&w=64&q=75')), { read: join(copy, 'public/logo.svg') })
   for (const path of ['/api/logout.svg', '/src/a.tsx', '/_next/static/gone.js', '/_next/static/../../../.env', '/_next/image?url=https%3A%2F%2Fevil.test%2Fa.png', '/_next/data/x.json']) assert.equal(next(at(path)), undefined, path)
   assert.deepEqual(cra(at('/static/js/bundle.js?x=secret')), { make: '/static/js/bundle.js' })
   assert.equal(cra(at('/api/logout.svg')), undefined)
 })
+test('only a component’s code goes to the agent: nothing outside the app, hidden, or of another kind', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'declar-text-'))), repo = { path: join(dir, 'app') } as Parameters<typeof textOf>[0]
+  after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const f of ['app/src/a.tsx', 'app/.env', 'app/.git/x.js', 'app/keys.json', 'secret.js']) { mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), 'x') }
+  symlinkSync(join(dir, 'secret.js'), join(dir, 'app/src/link.js'))
+  assert.equal(textOf(repo, 'src/a.tsx'), 'x')
+  for (const f of ['.env', '.git/x.js', 'keys.json', '../secret.js', 'src/link.js', join(dir, 'secret.js'), 'src']) assert.equal(textOf(repo, f), undefined, f)
+})
+test('the door answers only to its own made-up name', async () => {
+  const door = await openDoor(() => 'http://127.0.0.1:1'), dir = realpathSync(mkdtempSync(join(tmpdir(), 'declar-name-'))), file = join(dir, 'a.js'), port = +new URL(door.origin).port
+  after(() => { door.close(); rmSync(dir, { recursive: true, force: true }) })
+  writeFileSync(file, 'x')
+  door.to = { port: 1, page: '/', serves: () => ({ read: file }) }
+  const ask = (host: string) => new Promise<number | undefined>(done => request({ host: '127.0.0.1', port, path: '/a.js', headers: { host, 'sec-fetch-dest': 'script' } }, res => { res.resume(); done(res.statusCode) }).end())
+  assert.equal(await ask(door.origin.slice(7)), 200)
+  for (const host of ['127.0.0.1:' + port, 'localhost:' + port, 'x.localhost:' + port]) assert.equal(await ask(host), 403, host)
+})
 test('a root layout keeps its fonts and classes, and loses its menus and providers', () => {
   assert.equal(bareLayout(`const f = Inter(); export default function L({ children }) { return (<Clerk><html className={f.variable}><body className="bg"><Nav /><main>{children}</main></body></html></Clerk>) }`),
     `const f = Inter(); export default function L({ children }) { return (<html className={f.variable}><body className="bg">{children}</body></html>) }`)
+  assert.equal(bareLayout(`import { Inter } from 'next/font/google'; import { Nav } from './nav'; export default function L({ children }) { return <html className={Inter}><body><Nav />{children}</body></html> }`, () => ['./nav.css']),
+    `import { Inter } from 'next/font/google'; import "./nav.css"; export default function L({ children }) { return <html className={Inter}><body>{children}</body></html> }`)
   assert.equal(bareLayout(`export default function L({ children }) { return <Shell>{children}</Shell> }`), undefined)
 })
 test('the class an app’s rules sit under is found only when most do', () => {

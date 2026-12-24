@@ -3,7 +3,7 @@
 // server. Between the frame and the copy stands a door that passes the app's scripts, styles, fonts and pictures, and nothing else.
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, join, posix, sep } from 'node:path'
 import { parse } from '@babel/parser'
@@ -14,7 +14,7 @@ import { devScript, freePort, reason } from './capture.ts'
 import { folderIn, packagesOf, type Example } from './examples.ts'
 import { resolveIn } from './loaded.ts'
 import { endsWithDeclar, stopTree } from './platform.ts'
-import { bareEnv, clearLeft, copyApp, placeIn } from './screen-proof.ts'
+import { bareEnv, clearLeft, copyApp, mayCopy, placeIn } from './screen-proof.ts'
 import { dataPath } from './store.ts'
 
 type Node = { type: string; start: number; end: number; [key: string]: any }
@@ -70,7 +70,7 @@ export function wrapperOf(css: string[]) {
 
 /** A root layout with only the page left inside its body: its fonts, classes and styles stay, its menus and providers go. Undefined
  *  when its body isn't written in it */
-export function bareLayout(text: string): string | undefined {
+export function bareLayout(text: string, /** The stylesheets a file that is no longer drawn brought with it */ sheets: (from: string) => string[] = () => []): string | undefined {
   let ast: Node
   try { ast = parse(text, { sourceType: 'module', plugins: ['typescript', 'jsx'] }) as unknown as Node } catch { return undefined }
   let html: Node | undefined, body: Node | undefined, outer: Node | undefined, kids: Node | undefined
@@ -84,7 +84,14 @@ export function bareLayout(text: string): string | undefined {
   visit(ast.program)
   if (!html || !body?.closingElement || !kids || !outer) return undefined
   const inside = text.slice(html.start, body.openingElement.end) + text.slice(kids.start, kids.end) + text.slice(body.closingElement.start, html.end)
-  return text.slice(0, outer.start) + inside + text.slice(outer.end)
+  let out = text.slice(0, outer.start) + inside + text.slice(outer.end)
+  // What only the menus and providers used isn't loaded either; the styles it brought stay
+  for (const node of (ast.program.body as Node[]).filter(n => n.type === 'ImportDeclaration' && n.specifiers.length && n.importKind !== 'type').reverse()) {
+    const rest = out.slice(0, node.start) + out.slice(node.end)
+    if (node.specifiers.some((s: Node) => new RegExp('(?<![\\w$])' + s.local.name.replace(/\$/g, '\\$') + '(?![\\w$])').test(rest))) continue
+    out = out.slice(0, node.start) + sheets(node.source.value).map(s => 'import ' + JSON.stringify(s) + ';').join(' ') + out.slice(node.end)
+  }
+  return out
 }
 
 /** Draws the one component the address names, and does what Declar's page tells it. Plain JavaScript, so it runs in any of these apps */
@@ -94,6 +101,9 @@ const made = {${imports}};
 const options = ${JSON.stringify(options)};
 const tell = said => window.parent.postMessage({ declar: said }, "*");
 const asked = () => { try { return JSON.parse(decodeURIComponent(location.hash.slice(1))) } catch { return {} } };
+// Only words, numbers and yes or no, under a prop's plain name
+const plain = props => Object.fromEntries(Object.entries(props && typeof props === "object" ? props : {}).filter(([name, value]) => /^[a-z][A-Za-z0-9]*$/.test(name) && !/^(dangerously|on[A-Z]|ref$|key$|style$|src[A-Z]|href$|formAction$|action$)/.test(name) && ["string", "number", "boolean"].includes(typeof value)));
+const closed = window.origin === "null" && window.parent !== window;
 const why = error => String(error && error.message || error).slice(0, 300);
 class Edge extends React.Component {
   constructor(own) { super(own); this.state = { failed: false } }
@@ -114,7 +124,7 @@ export default function Stage() {
   React.useEffect(() => {
     const hear = event => { if (event.source === window.parent && event.data && event.data.declar) set(had => ({ ...had, ...event.data.declar, name: had.name })) };
     window.addEventListener("message", hear);
-    if (made[now.name]) made[now.name]().then(m => load(() => m.default), error => tell({ failed: why(error) })); else tell({ failed: "There is no example for it." });
+    if (closed && Object.hasOwn(made, now.name)) made[now.name]().then(m => load(() => m.default), error => tell({ failed: why(error) })); else tell({ failed: "There is no example for it." });
     return () => window.removeEventListener("message", hear);
   }, []);
   React.useEffect(() => {
@@ -123,7 +133,7 @@ export default function Stage() {
     const watch = new ResizeObserver(size); watch.observe(at.current); size();
     return () => watch.disconnect();
   }, [Example]);
-  const inside = React.createElement("div", { ref: at, "data-declar-live": "", style: { padding: 24, boxSizing: "border-box" } }, Example && React.createElement(Edge, null, React.createElement(Example, now.props || {})));
+  const inside = React.createElement("div", { ref: at, "data-declar-live": "", style: { padding: 24, boxSizing: "border-box" } }, Example && React.createElement(Edge, null, React.createElement(Example, plain(now.props))));
   return options.wrap ? React.createElement("div", { className: options.wrap, style: { minHeight: 0, height: "auto" } }, inside) : inside;
 }
 `
@@ -147,7 +157,8 @@ export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<st
     // The layout that draws <html>: at the top, or in a group of its own, (site)/layout
     const layout = repoFiles(repo, ['*.tsx', '*.jsx', '*.js'], 1_000_000).filter(f => f.startsWith(own(app) + '/') && /^(\([^)]*\)\/)*layout\.\w+$/.test(f.slice(own(app).length + 1))).sort((a, b) => a.length - b.length).find(f => /<html\b/.test(textAt(repo, f) ?? ''))
     if (!layout) throw new NotLive('I couldn’t find the layout your app’s pages share')
-    const bare = bareLayout(textAt(repo, layout)!)
+    const all = repoFiles(repo, ['*.tsx', '*.jsx', '*.ts', '*.js'], 1_000_000)
+    const bare = bareLayout(textAt(repo, layout)!, name => { const found = /^[.@~#/]/.test(name) ? resolveIn(layout, name, all, endings) : []; return found.length === 1 ? sheetsFrom(repo, found[0]).map(f => f.startsWith('package:') ? f.slice(8) : from(layout, f)) : [] })
     if (bare) files.set(layout, bare)
     put(bare ? {} : { hide: true })
     const page = posix.dirname(layout) + '/declar-live/page' + end
@@ -187,7 +198,8 @@ for(const n of['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','W
 window.WebSocket=class extends EventTarget{static CONNECTING=0;static OPEN=1;static CLOSING=2;static CLOSED=3;readyState=0;bufferedAmount=0;binaryType='blob';constructor(url){super();this.url=String(url);setTimeout(()=>{this.readyState=1;const e=new Event('open');this.onopen?.(e);this.dispatchEvent(e)},0)}send(){}close(){this.readyState=3}};
 const make2=document.createElement;document.createElement=function(name,...rest){const el=make2.call(this,name,...rest);if(String(name).toLowerCase()==='link')el.crossOrigin='anonymous';return el};
 addEventListener('click',e=>{if(e.target?.closest?.('a[href]'))e.preventDefault()},true);
-addEventListener('submit',e=>e.preventDefault())})()`
+addEventListener('submit',e=>e.preventDefault());
+addEventListener('error',e=>{if(e.target?.tagName==='SCRIPT'&&e.target.type==='module')parent.postMessage({declar:{failed:'Its code didn’t load.'}},'*')},true)})()`
 const rules = (own: string, parent: string) => `default-src 'none'; script-src ${own} 'unsafe-inline' 'unsafe-eval'; style-src ${own} 'unsafe-inline'; font-src ${own} data:; img-src ${own} data: blob:; media-src ${own} data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors ${parent}; sandbox allow-scripts`
 const parts = new Set(['script', 'style', 'font', 'image', 'video', 'audio'])
 const types: Record<string, string> = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', ico: 'image/x-icon', json: 'application/json', mp4: 'video/mp4', webm: 'video/webm' }
@@ -216,19 +228,19 @@ export function servedBy(kind: Kind['name'], dir: string, cwd: string, base: str
     const words = address.search.slice(1).split('&').filter(Boolean)
     if (words.some(w => !viteWords.test(w))) return undefined
     const file = path.startsWith('/@fs/') ? within(path.slice(4)) : within(join(cwd, path))
-    return file || /^\/@(vite\/(client|env)|react-refresh)$/.test(path) || /^\/@id\/(__x00__)?[\w@./:-]{1,120}$/.test(path) ? { make: address.pathname + address.search } : undefined
+    return file || /^\/@(vite\/(client|env)|react-refresh)$/.test(path) || /^\/@id\/(__x00__)?@?\w[\w.-]{0,60}([/:]@?\w[\w.-]{0,60}){0,8}$/.test(path) && !words.some(w => /^(raw|url|inline)/.test(w)) ? { make: address.pathname + address.search } : undefined
   }
 }
-export type Door = { port: number; to?: { port: number; page: string; serves: ReturnType<typeof servedBy> }; /** What it turned away, the latest last */ refused: string[]; /** Called before the page is served: the copy is brought up to date */ before?: () => Promise<void>; seen: number; close: () => void }
+export type Door = { /** Its name is made up anew each time Declar starts, so no other page or program that is open can guess where to read the app's code */ origin: string; to?: { port: number; page: string; serves: ReturnType<typeof servedBy> }; /** What it turned away, the latest last */ refused: string[]; /** Called before the page is served: the copy is brought up to date */ before?: () => Promise<void>; seen: number; close: () => void }
 /** One door for as long as Declar runs, so Declar's own page can name it as the only address it may frame. `parent` is that page's */
 export function openDoor(parent: () => string): Promise<Door> {
   return new Promise((done, fail) => {
-    const door: Door = { port: 0, refused: [], seen: 0, close: () => { server.close(); server.closeAllConnections() } }
+    const door: Door = { origin: '', refused: [], seen: 0, close: () => { server.close(); server.closeAllConnections() } }
     const answer = async (req: IncomingMessage, res: ServerResponse) => {
-      const own = 'http://127.0.0.1:' + door.port, url = new URL(req.url || '/', own), kind = String(req.headers['sec-fetch-dest'] ?? ''), to = door.to
+      const own = door.origin, url = new URL(req.url || '/', own), kind = String(req.headers['sec-fetch-dest'] ?? ''), to = door.to
       const page = kind === 'iframe' && url.pathname === to?.page
       const what = to && !page && parts.has(kind) ? to.serves(url) : undefined
-      if (!to || req.headers.host !== '127.0.0.1:' + door.port || req.method !== 'GET' || !page && !what) {
+      if (!to || req.headers.host !== own.slice(7) || req.method !== 'GET' || !page && !what) {
         door.refused = [...door.refused.slice(-99), req.method + ' ' + kind + ' ' + url.pathname]
         return res.writeHead(403).end()
       }
@@ -253,17 +265,39 @@ export function openDoor(parent: () => string): Promise<Door> {
     const server = createServer((req, res) => void answer(req, res).catch(() => res.destroy()))
     server.on('upgrade', (req, socket) => { door.refused = [...door.refused.slice(-99), 'socket ' + req.url]; socket.destroy() })
     server.once('error', fail)
-    server.listen(0, '127.0.0.1', () => { door.port = (server.address() as { port: number }).port; done(door) })
+    server.listen(0, '127.0.0.1', () => { door.origin = 'http://' + randomBytes(16).toString('hex') + '.localhost:' + (server.address() as { port: number }).port; done(door) })
   })
 }
 /** Where a component is live: the frame's address. Its sandbox is allow-scripts and nothing more */
-export const frameAt = (door: Door, ask: { name: string; props?: Record<string, unknown>; dark?: boolean }) => 'http://127.0.0.1:' + door.port + (door.to?.page ?? '/') + '#' + encodeURIComponent(JSON.stringify(ask))
+export const frameAt = (door: Door, ask: { name: string; props?: Record<string, unknown>; dark?: boolean }) => door.origin + (door.to?.page ?? '/') + '#' + encodeURIComponent(JSON.stringify(ask))
+
+/** Vite makes an app's packages ready while the first page asks for them, and then tells the page to load again over a socket the
+ *  frame doesn't have. So everything the page needs is asked for once before anyone sees it, until none of it is out of date */
+async function warm(port: number, page: string, signal: AbortSignal) {
+  const get = (path: string) => new Promise<{ status: number; text: string }>(done => { const ask = request({ host: '127.0.0.1', port, path, headers: { accept: '*/*' }, timeout: 30_000 }, res => { let text = ''; res.setEncoding('utf8'); res.on('data', d => { text += d }); res.on('end', () => done({ status: res.statusCode ?? 0, text })) }); ask.on('error', () => done({ status: 0, text: '' })); ask.on('timeout', () => ask.destroy()); ask.end() })
+  for (let round = 0, last = ''; round < 10; round++) {
+    const seen = new Set<string>([page]), queue = [page], ready = new Set<string>()
+    let old = false
+    const work = async () => { while (queue.length && !signal.aborted && seen.size < 5000) {
+      const got = await get(queue.pop()!)
+      if (got.status === 504) old = true
+      for (const m of got.text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\bsrc=)["'](\/[^"'\s]+)["']/g)) { if (!seen.has(m[1])) { seen.add(m[1]); queue.push(m[1]) } if (/[?&]v=/.test(m[1])) ready.add(m[1]) }
+    } }
+    // One after another at first: the page alone, then all it names
+    await work()
+    const now = [...ready].sort().join()
+    if (signal.aborted || !old && now === last) return
+    last = now
+    await new Promise(done => setTimeout(done, 150))
+  }
+}
 
 // ---------- The copy
 export type Copy = { url: string; kind: Kind['name']; /** Only a Mac shuts the copy itself in */ shut: boolean; output: () => string; stop: () => void }
 /** Runs a copy of the app that opens on its components. It has none of the app's secrets and nothing of the person's account; on a
  *  Mac it is also shut in (server/box.ts). Only what the app's kind is started with runs, never a script of the app's own */
-export async function runCopy(repo: Repo, root: string, examples: () => Record<string, Example>, door: Door, signal: AbortSignal): Promise<Copy> {
+export async function runCopy(repo: Repo, root: string, examples: () => Record<string, Example>, door: Door, signal: AbortSignal, /** The person was told that this computer can't close the copy off, and said yes */ unlocked = false): Promise<Copy> {
+  if (!canBox() && !unlocked) throw new NotLive('this computer can’t close the copy off')
   const kind = kindOf(repo, root), id = 'parts-' + process.pid + '-' + randomUUID(), dir = join(dataPath, 'runtime', id), home = dir + '-home', walls = dir + '-box'
   let child: ChildProcess | undefined, fonts: Awaited<ReturnType<typeof fontDoor>> | undefined, output = '', over = false
   const stop = () => {
@@ -284,7 +318,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     await copyApp(repo, dir)
     if (signal.aborted) throw new Error('Stopped')
     let put = new Map<string, string>()
-    const place = (files: Map<string, string>) => { for (const [file, text] of files) if (put.get(file) !== text) placeIn(dir, file, text); for (const file of put.keys()) if (!files.has(file)) placeIn(dir, file, textAt(repo, file)); put = files }
+    const place = (files: Map<string, string>) => { for (const [file, text] of files) if (put.get(file) !== text) placeIn(dir, file, text); for (const file of put.keys()) if (!files.has(file)) placeIn(dir, file, mayCopy(repo, file) ? textAt(repo, file) : undefined); put = files }
     place(set.files)
     const cwd = join(dir, root), bin = (path: string) => [join(cwd, 'node_modules', path), join(dir, 'node_modules', path)].find(existsSync)
     const line = devScript({ ...repo, path: join(repo.path, root) })?.line ?? ''
@@ -310,6 +344,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
       status = await page()
       if (!status) await new Promise(done => setTimeout(done, 200))
     }
+    if (kind.name === 'vite') await warm(port, set.page, signal)
     // The person goes on working: what changed in the project since is brought over before a component is shown
     const stamps = () => new Map(repoFiles(repo, ['*'], 1_000_000).map(f => [f, stamp(join(repo.path, f))]))
     let had = stamps()
@@ -319,7 +354,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
       const changed = [...now].filter(([f, at]) => had.get(f) !== at).map(([f]) => f), gone = [...had.keys()].filter(f => !now.has(f))
       had = now
       const next = setFor(repo, root, kind, examples())
-      for (const f of changed) if (!next.files.has(f)) { const text = textAt(repo, f); if (text !== undefined && /\.(m?[jt]sx?|css|s[ac]ss|less|json|html|svg)$/.test(f)) placeIn(dir, f, text) }
+      for (const f of changed) if (!next.files.has(f) && mayCopy(repo, f)) { const text = textAt(repo, f); if (text !== undefined && /\.(m?[jt]sx?|css|s[ac]ss|less|json|html|svg)$/.test(f)) placeIn(dir, f, text) }
       for (const f of gone) placeIn(dir, f, undefined)
       place(next.files)
     }

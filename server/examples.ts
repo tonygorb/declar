@@ -4,8 +4,8 @@
 // and it can bring in only the app's own files and the packages the app already has.
 import { createHash } from 'node:crypto'
 import { isBuiltin } from 'node:module'
-import { existsSync, readFileSync } from 'node:fs'
-import { join, posix } from 'node:path'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { join, posix, resolve, sep } from 'node:path'
 import { parse } from '@babel/parser'
 import type { Repo } from '../shared/workspace.ts'
 import { exportName, type System } from '../shared/system.ts'
@@ -21,7 +21,14 @@ export const keepExamples = (repo: Repo, revise: (kept: Kept) => Kept) => writeD
 const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js']
 const code = ['*.tsx', '*.jsx', '*.ts', '*.js', '*.mjs']
 const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
-const textOf = (repo: Repo, file: string) => { try { return readFileSync(join(repo.path, file), 'utf8') } catch { return undefined } }
+/** A source file of the app. Never one a name or a link leads to outside it, a hidden one, or one that isn't code: the text goes to an agent */
+export function textOf(repo: Repo, file: string) {
+  try {
+    const root = realpathSync(repo.path), at = realpathSync(resolve(root, file)), inside = at.slice(root.length + 1)
+    if (!at.startsWith(root + sep) || !statSync(at).isFile() || inside.split(sep).some(part => part.startsWith('.')) || !/\.(m?[jt]sx?|cjs|cts)$/.test(inside)) return undefined
+    return readFileSync(at, 'utf8')
+  } catch { return undefined }
+}
 /** Packages that only work on a server, or that run code while the app is built */
 const serverOnly = /^(server-only|next\/(headers|server|cache|after|og)|react-dom\/server.*|fs-extra|child_process|.*\.macro|.*\/macro)$/
 
@@ -46,11 +53,11 @@ export function packagesOf(repo: Repo, root: string) {
 
 /** An example as it may run, or an error that says why not. `folder` is where it will lie in the copy; its imports name the app's
  *  files from the app's own folder (/src/components/button), so no alias has to be guessed */
-export function checkExample(text: string, name: string, app: { root: string; files: string[]; packages: Set<string>; typed: boolean; text?: (file: string) => string | undefined }, folder: string): { code: string; takes?: true } {
+export function checkExample(text: string, name: string, app: { root: string; files: string[]; packages: Set<string>; typed: boolean; text?: (file: string) => string | undefined }, folder: string, /** Set for the second look, at the text that will run */ last = false): { code: string; takes?: true } {
   if (text.length > 20_000) throw new Error('The example is too long.')
   let ast: Node
   try { ast = parse(text, { sourceType: 'module', plugins: [...(app.typed ? ['typescript' as const] : []), 'jsx'] }) as unknown as Node } catch (error) { throw new Error('The example isn’t code that can run: ' + (error as Error).message) }
-  const edits: { start: number; end: number; text: string }[] = (ast.comments as Node[] ?? []).map(c => ({ start: c.start, end: c.end, text: '' }))
+  const edits: { start: number; end: number; text: string }[] = (ast.comments as Node[] ?? []).map(c => ({ start: c.start, end: c.end, text: /[\n\r\u2028\u2029]/.test(c.value) ? '\n' : ' ' }))
   const program = ast.program as Node
   if ((program.directives as Node[]).some(d => d.value.value !== 'use client')) throw new Error('The example may not hold code for the server.')
   for (const d of program.directives as Node[]) edits.push({ start: d.start, end: d.end, text: '' })
@@ -58,6 +65,7 @@ export function checkExample(text: string, name: string, app: { root: string; fi
   for (const node of program.body as Node[]) {
     if (node.type === 'ExportDefaultDeclaration') main++
     else if (/^Export/.test(node.type)) throw new Error('The example has one default export and no other.')
+    else if (!/^(ImportDeclaration|VariableDeclaration|FunctionDeclaration|ClassDeclaration|EmptyStatement|TSTypeAliasDeclaration|TSInterfaceDeclaration)$/.test(node.type)) throw new Error('The example holds more than its imports and its function.')
     if (node.type !== 'ImportDeclaration') continue
     const written = node.source.value as string
     // Beside where the example lies, or from the app's folder: the same file either way
@@ -78,7 +86,7 @@ export function checkExample(text: string, name: string, app: { root: string; fi
   }
   if (main !== 1) throw new Error('The example has no default export.')
   const visit = (node: Node) => {
-    if (node.type === 'Import' || node.type === 'ImportExpression') throw new Error('The example may only import at its top.')
+    if (/^(Import|ImportExpression|TSImport\w*|TSExternalModuleReference|TSExportAssignment)$/.test(node.type)) throw new Error('The example may only import at its top.')
     if (node.type === 'MetaProperty' && node.meta.name === 'import') throw new Error('The example may not use import.meta.')
     if (node.type === 'Identifier' && /^(require|process|module|globalThis|__dirname|__filename|eval|Function|fetch|XMLHttpRequest|WebSocket|EventSource|Worker|SharedWorker|importScripts)$/.test(node.name)) throw new Error('The example may not use ' + node.name + '.')
     // A property or an object's key of that name is only a word
@@ -89,7 +97,10 @@ export function checkExample(text: string, name: string, app: { root: string; fi
   visit(program)
   let out = text
   for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end)
-  return { code: '"use client";\n' + out.replace(/^[\s;]+/, ''), ...(takes ? { takes: true as const } : {}) }
+  const code = '"use client";\n' + out.replace(/^[\s;]+/, '')
+  // What was taken out or put in could change how the rest reads, so what will run is read once more, and has to stay as it is
+  if (!last && checkExample(code, name, app, folder, true).code !== code) throw new Error('The example reads differently once its notes are taken out.')
+  return { code, ...(takes ? { takes: true as const } : {}) }
 }
 
 export type Wanted = { id: string; name: string; file: string; of: string; text: string; uses: { file: string; line: number; text: string }[]; example: string }
