@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { check, checkSteps, declarations, fixAllDraft, fixFor, joinSteps, unsteppedAreas, type CheckStep } from '../shared/check.ts'
 import { cssToResolver } from '../shared/css-tokens.ts'
 import { applyChanges, importTokens, validateSystem, emptySystem, type System } from '../shared/system.ts'
@@ -106,7 +107,7 @@ test('unused and duplicate tokens, each with the change that fixes it', () => {
 
 // The starter's spacing is space.*; a stylesheet that reads the system's variables at runtime gets them suggested
 test('Declar’s own repo: 12px written out where space.3 fits in src/styles.css', () => {
-  const repoRoot = new URL('..', import.meta.url).pathname
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url))
   const system = JSON.parse(readFileSync(join(repoRoot, '.declar/system.json'), 'utf8'))
   const result = check(validateSystem(system), [{ path: 'src/styles.css', text: readFileSync(join(repoRoot, 'src/styles.css'), 'utf8') + '\n.uses-system { gap: var(--space-2); }\n' }])
   const twelve = result.findings.find(f => f.kind === 'hard-coded' && f.literal === '12px' && f.area === 'Spacing')!
@@ -199,7 +200,7 @@ test('the steps together find what one run finds, contrast across modes included
   const joined = stepped(system, files)
   assert.deepEqual(joined, check(system, files))
   assert.equal(joined.findings.find(f => f.token === 'muted.foreground')!.title, 'Muted text too faint')
-  const repoRoot = new URL('..', import.meta.url).pathname
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url))
   const own = validateSystem(JSON.parse(readFileSync(join(repoRoot, '.declar/system.json'), 'utf8')))
   const css = [{ path: 'src/styles.css', text: readFileSync(join(repoRoot, 'src/styles.css'), 'utf8') }]
   assert.deepEqual(stepped(own, css), check(own, css))
@@ -427,7 +428,7 @@ test('a tokens file leads over a stylesheet made from it: its values win', () =>
   adopt.stopImport(repo)
 })
 
-test('Import from code: packages not installed are installed first, after asking; a dev script that fails keeps its output', async () => {
+test('Import from code: packages not installed are installed first, after asking; a dev script that fails keeps its output', { skip: process.platform === 'win32' && 'its stand-in is a Mac and Linux shell script' }, async () => {
   const { managerOf } = await import('../server/capture.ts')
   // A stand-in package manager: install makes node_modules (or fails when asked to); run prints what a missing vite prints
   const bin = join(root, 'bin-pnpm')
@@ -440,7 +441,7 @@ fi
 echo "> sds@0.1.0 app:dev"; echo "sh: vite: command not found" >&2; exit 127
 `, { mode: 0o755 })
   const path = process.env.PATH
-  process.env.PATH = bin + ':' + path
+  process.env.PATH = bin + delimiter + path
   try {
     const dir = join(root, 'sds-install')
     mkdirSync(join(dir, 'app'), { recursive: true })

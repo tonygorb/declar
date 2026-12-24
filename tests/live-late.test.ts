@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'declar-live-late-')))
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'declar-live-late-')))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 after(() => rmSync(root, { recursive: true, force: true }))
 const { openDoor, runCopy } = await import('../server/live.ts'), { versionsOf } = await import('../server/examples.ts'), { getRepo } = await import('../server/store.ts')

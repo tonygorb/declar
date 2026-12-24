@@ -19,7 +19,7 @@ const serve = async (cwd: string) => {
   return port
 }
 
-test('a held port is this app only when its process runs in this repo', async () => {
+test('a held port is this app only when its process runs in this repo', { skip: process.platform === 'win32' && 'Windows has no lsof, so Declar can’t tell whose the port is' }, async () => {
   const mine = join(root, 'mine'), other = join(root, 'other')
   mkdirSync(join(mine, 'web'), { recursive: true }); mkdirSync(other)
   const repo = { id: 'x', name: 'mine', path: mine, branch: 'main' } as never

@@ -65,7 +65,7 @@ export function source(at = version) {
   const read = (file: string) => Object.values(JSON.parse(readFileSync(file, 'utf8')) as Record<string, Doc>)
   const themeDocs = Object.fromEntries(themes.map(theme => [theme, read(join(docsDir, 'functional/themes', theme + '.json'))]))
   // Every other documented file: one value in every theme
-  const files = readdirSync(docsDir, { recursive: true }).map(String).filter(file => file.endsWith('.json') && !file.startsWith('functional/themes')).sort()
+  const files = readdirSync(docsDir, { recursive: true }).map(file => String(file).replaceAll('\\', '/')).filter(file => file.endsWith('.json') && !file.startsWith('functional/themes')).sort()
   const plain = files.flatMap(file => read(join(docsDir, file)))
   // size-fine and size-coarse give the same names for fine and coarse pointers, each file wrapped in its own `@media` in
   // dist/css: a second Resolver modifier, "pointer", beside the themes (D075; build questions, D072 lossless sources).

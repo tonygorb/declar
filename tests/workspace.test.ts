@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -118,7 +118,7 @@ test('GitHub retry uses the pushed branch without touching unrelated staged edit
   writeFileSync(join(fixtures, 'gh'), '#!/bin/sh\ncase "$1 $2" in "api user") printf "tester\\n";; "repo view") printf "main\\n";; "pr list") :;; "pr create") if [ ! -e "$DECLAR_TEST_FAIL" ]; then touch "$DECLAR_TEST_FAIL"; exit 1; fi; printf "https://github.com/declar-fixture/test/pull/1\\n";; *) exit 1;; esac\n', { mode: 0o755 })
   process.env.DECLAR_TEST_GIT = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
   process.env.DECLAR_TEST_FAIL = failOnce
-  process.env.PATH = fixtures + ':' + priorPath
+  process.env.PATH = fixtures + delimiter + priorPath
   try {
     const head = git(a.path, 'rev-parse', 'HEAD')
     const preview = await previewPublish(a)
@@ -144,7 +144,7 @@ test('composer stops a run and preserves the original prompt for retry', async (
   mkdirSync(bin)
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 })
   const priorPath = process.env.PATH
-  process.env.PATH = bin + ':' + priorPath
+  process.env.PATH = bin + delimiter + priorPath
   const seen: string[] = []
   try {
     await compose(a, { provider: 'claude', text: 'Find the button.' }, event => {

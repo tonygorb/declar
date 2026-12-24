@@ -453,7 +453,7 @@ export function linkApp(repo: Repo, app: string) {
 }
 /** Disconnect: removes the app's .declar/link.json and nothing else (sc-connect-app-cases) */
 export function unlinkApp(repo: Repo, app: string) {
-  const path = existsSync(app) ? realpathSync(app) : app
+  const path = existsSync(app) ? realpathSync.native(app) : app
   if (existsSync(path)) unpin(repo, path)
   unlink(repo, path)
 }

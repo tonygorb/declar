@@ -7,7 +7,7 @@ import { test } from 'node:test'
 
 // A scratch home and data folder: the store reads them when it loads
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'declar-rename-')))
-process.env.HOME = join(root, 'home')
+process.env.HOME = process.env.USERPROFILE = join(root, 'home')
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 
 test('a rename in place sends the name alone, and the description and contrast stay as they are (sc-projects-rename)', async () => {

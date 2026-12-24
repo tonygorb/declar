@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 
 // Clone from GitHub (frame clone-github) runs on a scripted gh: no network, nothing created on GitHub
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'declar-clone-')))
-process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
+process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + delimiter + process.env.PATH
 process.env.FAKE_GH_DIR = join(root, 'gh')
-process.env.HOME = join(root, 'home')
+process.env.HOME = process.env.USERPROFILE = join(root, 'home')
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 mkdirSync(join(root, 'home', 'Projects'), { recursive: true })
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -80,7 +80,7 @@ test('a pasted github.com link finds that repo, and one you can’t push to says
 
 test('a clone makes ~/Projects when it isn’t there yet', async () => {
   const home = process.env.HOME
-  process.env.HOME = join(root, 'bare-home')
+  process.env.HOME = process.env.USERPROFILE = join(root, 'bare-home')
   mkdirSync(process.env.HOME, { recursive: true })
   try {
     const place = clonePlace('tester/site').path
@@ -105,7 +105,7 @@ test('the list reads each owner once, all at once, and runs no git per repo on t
   writeFileSync(join(root, 'gh', 'state.json'), JSON.stringify({ next: 1, prs: [], orgs: ['zeta', 'acme'], delayMs: 600, repos: [
     { nameWithOwner: 'tester/app', isPrivate: true }, ...Array.from({ length: 12 }, (_, i) => ({ nameWithOwner: 'acme/many-' + i, isPrivate: false })), { nameWithOwner: 'zeta/web', isPrivate: true }] }))
   const path = process.env.PATH
-  process.env.PATH = bin + ':' + path
+  process.env.PATH = bin + delimiter + path
   writeFileSync(join(root, 'gh', 'calls.jsonl'), ''); writeFileSync(join(root, 'gh', 'spans.jsonl'), '')
   const found = await githubRepos()
   process.env.PATH = path

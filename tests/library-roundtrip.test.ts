@@ -63,7 +63,7 @@ test('Primer in full: its package round-trips with 0 differences in all 14 theme
 // Primer's docs, file by file, as the package publishes them
 function primerDocs() {
   const docs = join(fetchPackage('@primer/primitives', primer.version).root, 'dist/docs')
-  return readdirSync(docs, { recursive: true }).map(String).filter(file => file.endsWith('.json') && (!file.startsWith('functional/themes/') || file.endsWith('/light.json')))
+  return readdirSync(docs, { recursive: true }).map(file => String(file).replaceAll('\\', '/')).filter(file => file.endsWith('.json') && (!file.startsWith('functional/themes/') || file.endsWith('/light.json')))
     .map(file => ({ file, entries: Object.entries(JSON.parse(readFileSync(join(docs, file), 'utf8')) as Record<string, { path: string[]; value: unknown; original: { $value: unknown } }>) }))
 }
 

@@ -277,7 +277,7 @@ test('that empty line never outlives the next thing Declar does, and never costs
   assert.ok(now().equals(applied), 'a failed Undo leaves what was applied, exact')
   // Closing Declar in that moment
   start(); const script = 'process.env.DECLAR_DATA_DIR=' + JSON.stringify(join(dir, 'data')) + ';const s=await import(' + JSON.stringify(new URL('../server/store.ts', import.meta.url).href) + ');s.putCode(new Map([[' + JSON.stringify(path) + ',"x{}"],[' + JSON.stringify(page) + ',"new"]]));'
-  for (const end of ['process.exit()', 'process.kill(process.pid,"SIGTERM");await new Promise(r=>setTimeout(r,1000))']) {
+  for (const end of ['process.exit()', ...process.platform === 'win32' ? [] : ['process.kill(process.pid,"SIGTERM");await new Promise(r=>setTimeout(r,1000))']]) {
     try { execFileSync(process.execPath, ['--input-type=module', '-e', script + end], { stdio: 'pipe' }) } catch { /* a signal's own code */ }
     assert.equal(readFileSync(path, 'utf8'), 'x{}', 'closed at once: ' + end)
   }

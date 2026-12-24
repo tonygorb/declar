@@ -81,7 +81,7 @@ test('first run: a pasted ~ path is the home folder’s, and initials skip leadi
   assert.throws(() => store.getRepo('~/declar-no-such-folder-' + Date.now()), /Choose an existing Git repository folder/)
   // A home of the test's own, so nothing is made in the real one
   const home = process.env.HOME
-  process.env.HOME = join(root, 'home')
+  process.env.HOME = process.env.USERPROFILE = join(root, 'home')
   try {
     const inHome = join(homedir(), 'app')
     mkdirSync(inHome, { recursive: true })

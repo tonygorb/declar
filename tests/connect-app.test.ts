@@ -4,14 +4,14 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-connect-app-'))
-process.env.HOME = join(root, 'home')
+process.env.HOME = process.env.USERPROFILE = join(root, 'home')
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.FAKE_GH_DIR = join(root, 'gh')
 mkdirSync(process.env.HOME, { recursive: true })
@@ -19,7 +19,7 @@ const bin = join(root, 'bin')
 mkdirSync(bin, { recursive: true })
 writeFileSync(join(bin, 'grok'), '#!/bin/sh\nf=.grok/config.toml\nif [ "$2" = add ]; then mkdir -p .grok; printf \'[mcp_servers.%s]\\ncommand = "%s"\\nargs = [\\n    "mcp",\\n    "--repo",\\n    "%s",\\n]\\n\' "$3" "$7" "${10}" >> "$f"; fi\nif [ "$2" = remove ]; then : > "$f"; fi\n')
 chmodSync(join(bin, 'grok'), 0o755)
-process.env.PATH = bin + ':' + fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
+process.env.PATH = bin + delimiter + fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + delimiter + process.env.PATH
 const store = await import('../server/store.ts')
 const { createBlank } = await import('../server/blank.ts')
 const agents = await import('../server/agents.ts')

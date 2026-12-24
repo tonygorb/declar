@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, realpathSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 
 // Start blank (D056): a system in its own folder, then an app's agent pointed at it. A fake home keeps the declar command out of ~.
 const root = mkdtempSync(join(tmpdir(), 'declar-blank-'))
-process.env.HOME = join(root, 'home')
+process.env.HOME = process.env.USERPROFILE = join(root, 'home')
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 mkdirSync(process.env.HOME, { recursive: true })
 // A fake `grok` that writes ./.grok/config.toml the way `grok mcp add --scope project` does
@@ -14,7 +14,7 @@ const bin = join(root, 'bin')
 mkdirSync(bin, { recursive: true })
 writeFileSync(join(bin, 'grok'), '#!/bin/sh\nf=.grok/config.toml\nif [ "$2" = add ]; then mkdir -p .grok; printf \'[mcp_servers.%s]\\ncommand = "%s"\\nargs = [\\n    "mcp",\\n    "--repo",\\n    "%s",\\n]\\n\' "$3" "$7" "${10}" >> "$f"; fi\nif [ "$2" = remove ]; then : > "$f"; fi\n')
 chmodSync(join(bin, 'grok'), 0o755)
-process.env.PATH = bin + ':' + process.env.PATH
+process.env.PATH = bin + delimiter + process.env.PATH
 const { createBlank, createFolder } = await import('../server/blank.ts')
 const agents = await import('../server/agents.ts')
 const { threads } = await import('../server/store.ts')
@@ -60,7 +60,7 @@ test('Start from references drafts into a new folder: Git, no system yet, and no
 
 test('Start blank makes ~/Projects when it isn’t there yet (first-run stress test, 13 Dec)', () => {
   const home = process.env.HOME
-  process.env.HOME = join(root, 'bare-home')
+  process.env.HOME = process.env.USERPROFILE = join(root, 'bare-home')
   mkdirSync(process.env.HOME, { recursive: true })
   try {
     assert.ok(!existsSync(join(process.env.HOME, 'Projects')))

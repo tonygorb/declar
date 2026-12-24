@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 import { contrastPairs, ratioText } from '../shared/contrast.ts'
@@ -12,7 +12,7 @@ import { applyChanges } from '../shared/system.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-fix-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
-process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
+process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + delimiter + process.env.PATH
 const store = await import('../server/store.ts')
 const { compose } = await import('../server/composer.ts')
 after(() => rmSync(root, { recursive: true, force: true }))

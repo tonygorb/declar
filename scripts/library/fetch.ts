@@ -29,7 +29,7 @@ export function fetchPackage(name: string, version: string) {
   }
   if (!existsSync(join(root, 'package.json'))) {
     mkdirSync(folder, { recursive: true })
-    execFileSync('npm', ['pack', name + '@' + version, '--pack-destination', folder, '--silent'], { stdio: 'pipe' })
+    execFileSync('npm', ['pack', name + '@' + version, '--pack-destination', folder, '--silent'], { stdio: 'pipe', shell: process.platform === 'win32' })
     const archive = readdirSync(folder).find(file => file.endsWith('.tgz'))!
     execFileSync('tar', ['xzf', join(folder, archive), '-C', folder])
   }

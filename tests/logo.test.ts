@@ -39,7 +39,7 @@ test('no other copy of a logo is drawn in the source', () => {
   const walk = (dir: string) => { for (const name of readdirSync(dir)) { const path = join(dir, name); if (statSync(path).isDirectory()) walk(path); else if (/\.(tsx?|css|html|svg)$/.test(name)) files.push(path) } }
   walk(join(root, 'src'))
   const holders = files.filter(path => { const text = readFileSync(path, 'utf8'); return text.includes(logoPath.slice(0, 24)) || text.includes(wordPath.slice(0, 24)) || text.includes('feTurbulence') })
-  assert.deepEqual(holders.map(path => path.slice(root.length)), ['src/app/hub/logo.ts'])
+  assert.deepEqual(holders.map(path => path.slice(root.length).replaceAll('\\', '/')), ['src/app/hub/logo.ts'])
 })
 
 test('every D drawn in the source is the D013 path, and no older mark is left', () => {

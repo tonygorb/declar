@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-references-test-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 // The scripted agent (tests/fixtures): no model, but the real composer, MCP server and store
-process.env.PATH = join(import.meta.dirname, 'fixtures', 'bin') + ':' + process.env.PATH
+process.env.PATH = join(import.meta.dirname, 'fixtures', 'bin') + delimiter + process.env.PATH
 const store = await import('../server/store.ts')
 const library = await import('../server/library.ts')
 const { compose } = await import('../server/composer.ts')

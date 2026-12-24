@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-reliability-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
-process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
+process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + delimiter + process.env.PATH
 process.env.FAKE_CLAUDE_STEP_MS = '400'
 const store = await import('../server/store.ts')
 const { compose, stopRun } = await import('../server/composer.ts')

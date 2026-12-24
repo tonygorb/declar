@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-js-import-'))
@@ -131,7 +131,7 @@ test('Screens skipped before the install: nothing came in, with Install it; Inst
   writeFileSync(join(ready, 'lib', 'index.js'), tokens)
   writeFileSync(join(bin, 'npm'), '#!/bin/sh\nmkdir -p node_modules/@fluentui && cp -R ' + ready + ' node_modules/@fluentui/tokens\n', { mode: 0o755 })
   const path = process.env.PATH
-  process.env.PATH = bin + ':' + path
+  process.env.PATH = bin + delimiter + path
   try {
     answerImport(repo, { choice: 'install' })
     for (let i = 0; i < 50 && importRun(repo)?.status !== 'done'; i++) await new Promise(next => setTimeout(next, 100))

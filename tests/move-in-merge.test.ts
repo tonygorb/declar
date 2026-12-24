@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-move-merge-'))
-process.env.HOME = join(root, 'home')
+process.env.HOME = process.env.USERPROFILE = join(root, 'home')
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 mkdirSync(process.env.HOME, { recursive: true })
 const store = await import('../server/store.ts')

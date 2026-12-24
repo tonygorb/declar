@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -10,7 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 // A fake home and data folder, and a fake `codex` that edits $CODEX_HOME/config.toml the way `codex mcp add` does
 const root = mkdtempSync(join(tmpdir(), 'declar-agents-'))
-process.env.HOME = join(root, 'home')
+process.env.HOME = process.env.USERPROFILE = join(root, 'home')
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.CODEX_HOME = join(root, 'home', '.codex')
 const bin = join(root, 'bin')
@@ -23,7 +23,7 @@ if [ "$2" = remove ]; then : > "$f"; fi
 `)
 chmodSync(join(bin, 'codex'), 0o755)
 // The stand-in claude and grok (tests/fixtures/bin) write their settings under this fake home, never a real one (D106)
-process.env.PATH = join(process.env.HOME, '.local', 'bin') + ':' + bin + ':' + fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
+process.env.PATH = join(process.env.HOME, '.local', 'bin') + delimiter + bin + delimiter + fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + delimiter + process.env.PATH
 const store = await import('../server/store.ts')
 const agents = await import('../server/agents.ts')
 const cli = fileURLToPath(new URL('../server/cli.ts', import.meta.url))
@@ -37,7 +37,7 @@ store.initSystem(repo, { mode: 'starter' })
 after(() => rmSync(root, { recursive: true, force: true }))
 const state = (id: string) => agents.agentsStatus(repo, tools).agents.find(agent => agent.id === id)!
 
-test('the declar command is a script with this Node’s absolute path', () => {
+test('the declar command is a script with this Node’s absolute path', { skip: process.platform === 'win32' && 'Windows writes its own command, tried in platform.test.ts' }, () => {
   assert.equal(agents.commandState().installed, false)
   agents.installCommand()
   const script = readFileSync(agents.commandPath(), 'utf8')
@@ -47,7 +47,7 @@ test('the declar command is a script with this Node’s absolute path', () => {
   assert.equal(agents.commandState().installed, true)
 })
 
-test('Connect runs grok mcp add in its user scope, for every project (D106), and Disconnect takes it out', () => {
+test('Connect runs grok mcp add in its user scope, for every project (D106), and Disconnect takes it out', { skip: process.platform === 'win32' && 'Windows writes its own command, tried in platform.test.ts' }, () => {
   assert.equal(state('grok').state, 'off')
   assert.equal(state('grok').how, 'Adds Declar to Grok Build, for every project')
   assert.equal(state('grok').manual, 'grok mcp add declar \\\n  -- ~/.local/bin/declar mcp')
@@ -118,7 +118,7 @@ test('Declar’s own conversation is not an outside agent', async () => {
   assert.equal(state('claude-code').recent, 0)
 })
 
-test('Claude Code and Codex get Declar in their user settings, each as its own tool writes it, and no repo is touched (D106)', () => {
+test('Claude Code and Codex get Declar in their user settings, each as its own tool writes it, and no repo is touched (D106)', { skip: process.platform === 'win32' && 'Windows writes its own command, tried in platform.test.ts' }, () => {
   assert.equal(agents.connectAgent(repo, 'claude-code', tools).agents[0].state, 'waiting')
   const claude = JSON.parse(readFileSync(join(process.env.HOME!, '.claude.json'), 'utf8')).mcpServers.declar
   // The script's full path: an agent opened from the Dock has no ~/.local/bin in its PATH, so a bare `declar` never starts
@@ -207,7 +207,7 @@ test('a folder whose .declar/link.json pins a system reads that system at the pi
   assert.ok('reason' in missing && /can’t find it there/.test(missing.reason))
 })
 
-test('an old Codex entry pinned to one repo asks to be set up again by hand (D083)', () => {
+test('an old Codex entry pinned to one repo asks to be set up again by hand (D083)', { skip: process.platform === 'win32' && 'Windows writes its own command, tried in platform.test.ts' }, () => {
   const file = join(process.env.CODEX_HOME!, 'config.toml')
   writeFileSync(file, '[mcp_servers.declar]\ncommand = "declar"\nargs = ["mcp", "--repo", "' + join(process.env.HOME!, 'old') + '"]\n')
   const codex = state('codex')
@@ -224,7 +224,7 @@ test('Outside agents lists Claude Desktop under Claude Code and OpenCode after G
   assert.equal(agents.agentOf('opencode'), 'opencode')
 })
 
-test('Claude Desktop: Connect merges Declar, by the declar script’s absolute path, into its config; Disconnect cuts out only that (16 Dec 16:35)', () => {
+test('Claude Desktop: Connect merges Declar, by the declar script’s absolute path, into its config; Disconnect cuts out only that (16 Dec 16:35)', { skip: process.platform === 'win32' && 'Windows writes its own command, tried in platform.test.ts' }, () => {
   const file = agents.desktopConfig()
   const before = '{\n  "globalShortcut": "Alt+Space",\n  "mcpServers": {\n    "notes": { "command": "/usr/local/bin/notes", "args": [] }\n  }\n}\n'
   mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, before)
@@ -252,7 +252,7 @@ test('Claude Desktop: Connect merges Declar, by the declar script’s absolute p
   } finally { chmodSync(file, 0o644); rmSync(join(process.env.HOME!, 'Library'), { recursive: true, force: true }) }
 })
 
-test('OpenCode: Connect runs opencode mcp add --global; Disconnect cuts Declar’s entry out of its settings, comments and all else kept', () => {
+test('OpenCode: Connect runs opencode mcp add --global; Disconnect cuts Declar’s entry out of its settings, comments and all else kept', { skip: process.platform === 'win32' && 'Windows writes its own command, tried in platform.test.ts' }, () => {
   const off = agents.agentsStatus(undefined, tools).agents.find(a => a.id === 'opencode')!
   assert.equal(off.how, 'Adds Declar to OpenCode, for every project')
   assert.equal(off.manual, 'opencode mcp add declar --global \\\n  -- ~/.local/bin/declar mcp')
@@ -272,7 +272,7 @@ test('OpenCode: Connect runs opencode mcp add --global; Disconnect cuts Declar�
   rmSync(join(process.env.HOME!, '.config', 'opencode'), { recursive: true })
 })
 
-test('a settings file Declar can’t write fails before anything is written, in the words the design draws (sc-connect-agent-cases)', () => {
+test('a settings file Declar can’t write fails before anything is written, in the words the design draws (sc-connect-agent-cases)', { skip: process.platform === 'win32' && 'Windows writes its own command, tried in platform.test.ts' }, () => {
   const file = join(process.env.HOME!, '.claude.json')
   writeFileSync(file, '{}\n'); chmodSync(file, 0o444)
   try {

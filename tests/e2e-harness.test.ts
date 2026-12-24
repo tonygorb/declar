@@ -6,12 +6,13 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 // @ts-expect-error a plain script module, no types
 import { freePort } from '../scripts/e2e-port.mjs'
 
 // The end-to-end runs' own cleanup (stress run, 17 Dec: killed and failed runs left 28 Declar servers behind on ports that
 // later runs guessed, and their pages reached the old servers)
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 const scratch = mkdtempSync(join(tmpdir(), 'declar-e2e-harness-'))
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
 const run = (args: string[]) => new Promise<{ code: number; out: string }>(done =>
@@ -21,7 +22,7 @@ const waitGone = async (pid: number) => { for (let i = 0; i < 50 && alive(pid); 
 /** A script that starts a long-lived child (a stand-in server), writes its pid, then ends as asked */
 function script(name: string, end: string, safeEnv: boolean) {
   const file = join(scratch, name + '.mjs'), pidFile = join(scratch, name + '.pid')
-  writeFileSync(file, (safeEnv ? "import '" + join(root, 'tests/fixtures/safe-env.mjs') + "'\n" : '') +
+  writeFileSync(file, (safeEnv ? "import '" + pathToFileURL(join(root, 'tests/fixtures/safe-env.mjs')) + "'\n" : '') +
     "import { spawn } from 'node:child_process'\nimport { writeFileSync } from 'node:fs'\n" +
     "const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })\n" +
     'writeFileSync(' + JSON.stringify(pidFile) + ', String(child.pid))\n' + end + '\n')

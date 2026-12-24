@@ -683,7 +683,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     for (const at of [dataPath, runtime, dir, home, walls]) ownFolder(at)
     // The app's tools refuse a temporary folder below one that others can change, and a home folder can be such a one on Linux (umask
     // 002). The system's own is made for this. On a Mac the copy is closed off, and may write only in its own folders
-    tmp = process.platform === 'darwin' ? join(home, 'tmp') : mkdtempSync(join(realpathSync(tmpdir()), 'declar-parts-' + process.pid + '-'))
+    tmp = process.platform === 'darwin' ? join(home, 'tmp') : mkdtempSync(join(realpathSync.native(tmpdir()), 'declar-parts-' + process.pid + '-'))
     ownFolder(tmp)
     const pack = join(runtime, 'packages-' + repo.id), stampNow = packagesStamp(repo)
     if (takePackages(pack, repo, dir, stampNow)) await copySources(repo, dir); else await copyApp(repo, dir)

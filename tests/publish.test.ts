@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 import type { Token } from '../shared/system.ts'
@@ -11,7 +11,7 @@ import type { Token } from '../shared/system.ts'
 const root = mkdtempSync(join(tmpdir(), 'declar-publish-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.FAKE_GH_DIR = join(root, 'gh')
-process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
+process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + delimiter + process.env.PATH
 const store = await import('../server/store.ts')
 const { previewPublish, publish, tokensLine, updateFromMain, updateFromMainInThread, pullRequestState, markReady } = await import('../server/publish.ts')
 after(() => rmSync(root, { recursive: true, force: true }))

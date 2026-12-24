@@ -7,18 +7,18 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-gh-'))
-process.env.HOME = join(root, 'home')
+process.env.HOME = process.env.USERPROFILE = join(root, 'home')
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.FAKE_GH_DIR = join(root, 'fake-gh')
 process.env.DECLAR_OPEN_LOG = join(root, 'opened.txt')
 mkdirSync(process.env.HOME, { recursive: true })
 const fixtures = fileURLToPath(new URL('./fixtures', import.meta.url))
-process.env.PATH = join(fixtures, 'bin') + ':' + process.env.PATH
+process.env.PATH = join(fixtures, 'bin') + delimiter + process.env.PATH
 const gh = await import('../server/gh.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
@@ -47,20 +47,20 @@ test('keeps a download only when its SHA-256 is the one listed for that exact na
 })
 
 test('takes gh only from where GitHub’s release puts it, as a plain file inside the unpacked folder', () => {
-  const dir = join(root, 'unpacked'), name = 'gh_2.63.0_linux_amd64.tar.gz'
+  const exe = process.platform === 'win32' ? 'gh.exe' : 'gh', dir = join(root, 'unpacked'), name = 'gh_2.63.0_linux_amd64.tar.gz'
   mkdirSync(join(dir, 'gh_2.63.0_linux_amd64', 'bin'), { recursive: true })
   assert.equal(gh.binaryIn(dir, name), undefined)
-  writeFileSync(join(dir, 'gh_2.63.0_linux_amd64', 'bin', 'gh'), '#!/bin/sh\n')
-  assert.equal(gh.binaryIn(dir, name), join(dir, 'gh_2.63.0_linux_amd64', 'bin', 'gh'))
+  writeFileSync(join(dir, 'gh_2.63.0_linux_amd64', 'bin', exe), '#!/bin/sh\n')
+  assert.equal(gh.binaryIn(dir, name), join(dir, 'gh_2.63.0_linux_amd64', 'bin', exe))
   assert.equal(gh.binaryIn(dir, '../gh_2.63.0_linux_amd64.tar.gz'), undefined)
   // A link out of the folder is refused
   const out = join(root, 'linked'), outside = join(root, 'outside-gh')
   writeFileSync(outside, '#!/bin/sh\n'); mkdirSync(join(out, 'gh_2.63.0_linux_amd64', 'bin'), { recursive: true })
-  symlinkSync(outside, join(out, 'gh_2.63.0_linux_amd64', 'bin', 'gh'))
+  symlinkSync(outside, join(out, 'gh_2.63.0_linux_amd64', 'bin', exe))
   assert.equal(gh.binaryIn(out, name), undefined)
 })
 
-test('installs the release into Declar’s folder, and refuses one whose checksum doesn’t match', async () => {
+test('installs the release into Declar’s folder, and refuses one whose checksum doesn’t match', { skip: process.platform === 'win32' && 'Windows has no zip command' }, async () => {
   assert.ok(os && cpu, 'a platform GitHub ships gh for')
   const top = 'gh_9.9.9_' + os + '_' + cpu, archive = top + (os === 'linux' ? '.tar.gz' : '.zip')
   const build = join(root, 'release')

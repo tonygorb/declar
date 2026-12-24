@@ -37,7 +37,7 @@ test('An address named by a dev script that found its port taken is not the app 
 })
 
 // react-scripts 5 says its address only when nothing in the app has a warning (WebpackDevServerUtils.js)
-test('Create React App with warnings is opened on the port it was given', async () => {
+test('Create React App with warnings is opened on the port it was given', { skip: process.platform === 'win32' && 'its stand-in is a Mac and Linux shell script' }, async () => {
   const path = join(root, 'cra'), dev = { manager: 'npm' as const, script: 'start', command: 'npm run start', line: 'react-scripts start' }
   mkdirSync(join(path, 'node_modules/.bin'), { recursive: true }); execFileSync('git', ['init', '-q', path])
   writeFileSync(join(path, 'package.json'), JSON.stringify({ scripts: { start: 'react-scripts start' } }))

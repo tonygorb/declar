@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 import type { PartOrigin } from '../shared/part-change.ts'
@@ -12,7 +12,7 @@ import type { PartOrigin } from '../shared/part-change.ts'
 const root = mkdtempSync(join(tmpdir(), 'declar-parts-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.FAKE_GH_DIR = join(root, 'gh')
-process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
+process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + delimiter + process.env.PATH
 const store = await import('../server/store.ts')
 const { leftOut, aboutLine, partsForAgent, draftPart, answerPart, followPart, decidedPart } = await import('../server/part-turn.ts')
 const { canBox } = await import('../server/box.ts')

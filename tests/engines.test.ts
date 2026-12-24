@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 
 // Grok Build and OpenCode in the composer, end to end with scripted stand-ins for their CLIs (tests/fixtures/bin): no model, but
@@ -10,7 +10,7 @@ import { after, test } from 'node:test'
 const root = mkdtempSync(join(tmpdir(), 'declar-engines-test-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.FAKE_AGENT_LOG = join(root, 'runs.jsonl')
-process.env.PATH = join(import.meta.dirname, 'fixtures', 'bin') + ':' + process.env.PATH
+process.env.PATH = join(import.meta.dirname, 'fixtures', 'bin') + delimiter + process.env.PATH
 const store = await import('../server/store.ts')
 const { compose, connections, pickAgent } = await import('../server/composer.ts')
 
