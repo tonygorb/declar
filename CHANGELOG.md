@@ -15,4 +15,4 @@ The first beta of Declar, a local web app for your app's design system. Run `npx
 - **Connect your agents.** Connect Claude Code, Codex, Grok Build or OpenCode once in Settings. They search, read and export the system and draft changes, and can't apply or publish.
 - **Every screen size.** Desktop, tablet and phone.
 
-Beta: expect rough edges. Built and tested on a Mac. It also installs and runs on Linux, with less testing. It hasn't been tested on Windows yet. Declar is AGPL-3.0.
+Beta: expect rough edges. Declar is built on a Mac and tested most there. Its automatic tests also pass on Windows and Linux, but few people have used it there yet. Declar is AGPL-3.0.
