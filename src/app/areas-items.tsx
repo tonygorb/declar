@@ -125,6 +125,8 @@ export function Components(p: AreaProps) {
   // D118 (sc-std-components): an app whose components.json names its components folder says so, and each tile counts its
   // variants or parts and the files that import it
   const std = useStandard(workspace)
+  // Drawn somewhere, but on no page Declar could open: a page behind a sign-in may show them
+  const behind = onScreens === undefined ? 0 : all.filter(([id, item]) => noPicture(usages.get(id), std?.components.find(c => c.file === item.source || c.name === item.name)) === true).length
   const found = std?.componentsFrom ? new Map(std.components.map(c => [c.file, c])) : undefined
   const json = !!found && all.some(([, item]) => found.has(item.source))
   // With no picture and no drawing there is nothing to show in a mode: the count alone, no picker (sc-components-not-captured)
@@ -142,7 +144,7 @@ export function Components(p: AreaProps) {
     <PageHeadShim title="Components" line={line} acts={inMode ? <ModePick modes={modes} mode={mode} setMode={setMode} /> : undefined}
       tools={all.length ? <Toolbar placeholder="Search components" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('component:new')} add="Add component" /> : undefined} />
     <div className="body">{onScreens === undefined && p.onCapture && all.length > 0 && <div className="behind"><Icon name="app-window" size={16} /><span>No pictures until your app’s screens are captured.</span><span className="sp" />
-        <button className="d-btn primary" disabled={p.run?.status === 'starting' || p.run?.status === 'capturing'} onClick={p.onCapture}>Capture screens</button></div>}{json && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
+        <button className="d-btn primary" disabled={p.run?.status === 'starting' || p.run?.status === 'capturing'} onClick={p.onCapture}>Capture screens</button></div>}{behind > 0 && p.signIn?.(plural(behind, 'component') + (behind === 1 ? ' isn’t' : ' aren’t') + ' on the pages Declar could open.')}{json && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
       ? <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
         {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : loading ? <div className="stage none" /> : onScreens !== undefined || !drawn(item.specimen) ? <div className="stage none"><NoPicture lost={onScreens !== undefined && noPicture(usages.get(id), std?.components.find(c => c.name === item.name))} /></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}
         <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(found!.get(item.source)!)}</small> : usages.get(id)?.count ? <small className="un">{usedLine(usages.get(id)!)}</small> : <small>{item.source}</small>}</div></a>)}</div>

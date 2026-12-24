@@ -10,7 +10,7 @@ import { chooseFolder, folderInfo, localRepos } from './folders.ts'
 import { blankPlace, createBlank, createFolder } from './blank.ts'
 import { pdfPage, readPdf } from './pdf.ts'
 import { clonePlace, cloneRepo, githubOwnerRepos, githubOwners, githubRepos, githubRepo } from './github.ts'
-import { addScreen, adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, removeScreen, restoreScreen, retryCapture, scan, startImport, stopImport, update as setCapture } from './adopt.ts'
+import { addScreen, adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, removeScreen, restoreScreen, openSignIn, retryCapture, scan, signedIn, startImport, stopImport, update as setCapture } from './adopt.ts'
 import type { Area } from '../shared/check.ts'
 import { standardOf } from './standard.ts'
 import { checkAfterImport, codeOf, draftCodeTokens, fixAll, fixFinding, keepSizes, lastCheck, noteDecision, runCheckLive, stopCheck } from './check.ts'
@@ -326,6 +326,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'screen-remove') return json(res, removeScreen(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
         if (action === 'screen-restore') return json(res, restoreScreen(repo, z.object({ path: z.string().min(1).max(2048) }).parse(payload).path))
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
+        if (action === 'import-signin') return json(res, z.object({ done: z.boolean().optional() }).parse(payload ?? {}).done ? await signedIn(repo) : openSignIn(repo))
         if (action === 'import-again') { const input = z.object({ thread: z.uuid().optional(), behind: z.boolean().optional() }).parse(payload ?? {}); return json(res, captureAgain(repo, input.thread, input.behind)) }
         if (action === 'screen-apply') {
           // Approve and apply on a redo (sc-review-redo): the draft is applied, its preview capture becomes the baseline, and the

@@ -191,8 +191,8 @@ async function waitFor(url: string, signal: AbortSignal) {
 // Declar ships playwright-core (no browser download) and drives a Chromium the computer already has: Google Chrome, then
 // Microsoft Edge, both real Chromium, so a capture renders as the app does there. A Playwright install (Declar's own browsers,
 // or the repo's Playwright, often there for tests) is the next choice. Only with none of these does Declar say what to install.
-type Browser = { newContext: (options: object) => Promise<any>; close: () => Promise<void> }
-export async function browser(repo: Repo, args: string[] = []): Promise<Browser> {
+export type Browser = { newContext: (options: object) => Promise<any>; close: () => Promise<void>; on: (event: 'disconnected', then: () => void) => unknown }
+export async function browser(repo: Repo, args: string[] = [], /** A window for the person to use, in place of one nobody sees */ window = false): Promise<Browser> {
   const tries: { place: string; name: string; channel?: string; executablePath?: string }[] = [
     { place: import.meta.url, name: 'playwright-core', channel: 'chrome' },
     { place: import.meta.url, name: 'playwright-core', channel: 'msedge' },
@@ -208,7 +208,7 @@ export async function browser(repo: Repo, args: string[] = []): Promise<Browser>
     const module = await import(pathToFileURL(path).href)
     const chromium = module.chromium ?? module.default?.chromium
     if (!chromium) continue
-    try { return await chromium.launch({ headless: true, args, ...(item.channel ? { channel: item.channel } : {}), ...(item.executablePath ? { executablePath: item.executablePath } : {}) }) } catch (error) {
+    try { return await chromium.launch({ headless: !window, args, ...(item.channel ? { channel: item.channel } : {}), ...(item.executablePath ? { executablePath: item.executablePath } : {}) }) } catch (error) {
       if (item.channel) continue
       const message = (error as Error).message
       if (!/Executable doesn.t exist|install/i.test(message)) lastError = message.split('\n')[0]

@@ -20,7 +20,7 @@ import { href } from './route.ts'
 import { AppliedBar, ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
-import { Empty } from './states.tsx'
+import { Banner, Empty } from './states.tsx'
 import { WorkStage } from './references.tsx'
 
 export type ImportDetail = {
@@ -41,6 +41,7 @@ export const importApi = {
   remove: (id: string, capture: string) => request<{ run: ImportRun; name: string; path: string }>(scope(id) + '/screen-remove', { id: capture }),
   restore: (id: string, path: string) => request<ImportRun>(scope(id) + '/screen-restore', { path }),
   again: (id: string, thread?: string, behind?: boolean) => request<ImportRun>(scope(id) + '/import-again', { ...(thread ? { thread } : {}), ...(behind ? { behind } : {}) }),
+  signIn: (id: string, done?: boolean) => request<ImportRun>(scope(id) + '/import-signin', done ? { done } : {}),
   question: (id: string, question: string, answer: string) => request<ImportRun>(scope(id) + '/import-question', { id: question, answer }),
   scan: (id: string) => request<{ file?: string; tokens: number; colors: number; dev?: string }>(scope(id) + '/scan')
 }
@@ -102,6 +103,7 @@ export function useImport(workspace: Workspace | undefined, show: (thread: Threa
     answer: (input: Parameters<typeof importApi.answer>[1]) => repo && act(importApi.answer(repo, input)),
     stop: () => repo && act(importApi.stop(repo)),
     retry: (capture: string) => repo && act(importApi.retry(repo, capture)),
+    signIn: (done?: boolean) => repo && act(importApi.signIn(repo, done)),
     again: (thread?: string, behind?: boolean) => repo && act(importApi.again(repo, thread, behind)),
     question: (id: string, answer: string) => repo && act(importApi.question(repo, id, answer).then(refresh)),
     open
@@ -234,7 +236,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
         {question && !answered.length && asking}
       </> : <Steps steps={run.steps} />}
       {cards}
-      {busy(run) && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.status === 'starting' ? (run.install ? 'Running ' + run.install : 'Starting ' + run.command) : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</span></div>}
+      {busy(run) && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.signin ? 'Waiting for you to sign in' : run.status === 'starting' ? (run.install ? 'Running ' + run.install : 'Starting ' + run.command) : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</span></div>}
     </div>
     {ended && answered.map(q => <div className="d-you" key={q.id}>{q.options.find(o => o.id === q.answer)!.label}.</div>)}
     {ended && answered.length > 0 && question && <div className="d-turn">{asking}</div>}
@@ -370,6 +372,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
       {waits > 1 && !waiting && !busy(run) && <div className="behind many"><Icon name="stack" size={16} /><div className="tx"><b>Most of your app changed</b>
         <small>Approve all keeps the new captures as the baseline{goneCount ? ' and removes the ' + goneCount + ' not found' : ''}.</small></div><span className="sp" />
         <button className="d-btn primary" disabled={approving} onClick={() => { setApproving(true); void reviewApi.approveAll(repo).then(() => state.load()).finally(() => setApproving(false)) }}>Approve all</button></div>}
+      <SignInRow state={state} />
       {/* An app whose system came in another way still captures its screens: Capture screens starts a capture-only run that asks first (journey sims round 1, S4) */}
       {!run ? workspace.app
           ? <div className="d-empty"><Icon name="app-window" /><span>No screens captured yet. Declar starts your app with its dev script, opens each page and shows it here. It asks before it runs anything.</span><span className="sp" /><button className="d-btn on-window" onClick={() => void onAgain()}>Capture screens</button></div>
@@ -390,6 +393,18 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
     {adding && run && <AddScreen repo={repo} run={run} close={() => setAdding(false)} onAdded={state.load} />}
     <FloatBar seg={run && !waiting && run.captures.length ? ['All', ...(reviewed ? ['In review', 'Approved', 'Rejected'] : ['With findings']), ...(failed ? ['Not captured'] : [])] : undefined} on={filter} onSeg={setFilter} checks={checks ?? (run && !waiting && run.captures.length ? findingsLine(total) : undefined)} />
   </>
+}
+
+/** Pages behind a sign-in (sc-app-screens-some-signin, sc-app-screens-signin): the row that offers the window, then the banner
+ *  while it is open. `also` is what Components says first (sc-components-behind-signin) */
+export function SignInRow({ state, also }: { state: ImportState; also?: string }) {
+  const { run } = state, pages = pagesIn(run?.captures ?? []).filter(c => c.why === 'signin').length
+  if (!run || !pages) return null
+  if (run.signin) return <Banner icon="lock-simple" text={(pages === 1 ? 'This page needs' : 'These pages need') + ' a sign-in. Sign in in the window Declar opened; it never sees your password.'} action="I’ve signed in" busy={run.signin !== 'open'} onAction={() => void state.signIn(true)} />
+  if (busy(run) || run.status === 'asking' || run.status === 'wont-start') return null
+  const need = plural(pages, 'page') + (pages === 1 ? ' needs' : ' need') + ' a sign-in.'
+  return <div className="behind"><Icon name="lock-simple" size={16} /><span>{also ? also + ' ' + need : need + ' Declar opens your app in its own window, and never sees your password.'}</span><span className="sp" />
+    <button className="d-btn primary" onClick={() => void state.signIn()}>Sign in</button></div>
 }
 
 // ---------- One capture, marked with what it uses: components numbered, findings lettered (D031)

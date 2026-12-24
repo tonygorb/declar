@@ -22,6 +22,8 @@ export type AreaProps = {
   run?: ImportRun | null
   /** Captures the app's screens (Components without pictures); none for a system with no app, or while the captures load */
   onCapture?: () => void
+  /** The sign-in row, while pages wait for one (sc-components-behind-signin); what Components says first goes in */
+  signIn?: (also?: string) => ReactNode
   /** The last Check, for a component whose source file is gone (its finding on the tile and the page) */
   check?: CheckState
   /** A finding handed to Declar in the conversation (Find it) */

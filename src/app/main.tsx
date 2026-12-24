@@ -14,7 +14,7 @@ import type { HomeState } from '../../server/home.ts'
 import { PreviewPage } from './preview.tsx'
 import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
-import { ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, screensCard, useImport } from './adopt.tsx'
+import { ImportProposal, ImportThread, ScreenPage, ScreensPage, SignInRow, importApi, screensCard, useImport } from './adopt.tsx'
 import { CodeImportDialog } from './code-import.tsx'
 import { CheckPage, CodeChange, FindingRows, shownFindings, busyNote, checkApi, isCodeChange, useCheck } from './check.tsx'
 import { readableAsk } from '../../shared/check.ts'
@@ -876,6 +876,7 @@ function App() {
       }
       else if (isAreaPage(area)) page = <AreaPage workspace={workspace} run={imports.run} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onPicture={file => void onPicture(file)} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh}
         checks={areaChecks} onCapture={workspace.app && imports.run !== undefined ? capturePage : undefined}
+        signIn={also => <SignInRow state={imports} also={also} />}
         check={checker} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} />
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>
       if (watch.problem) page = <><div className="d-pbar" /><CouldntOpen message={watch.problem} onRetry={() => { watch.retry(); void refresh() }} /></>

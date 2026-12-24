@@ -33,7 +33,7 @@ import { choicesOf, componentDoc } from './props.ts'
 import { addressName, leftOut, withoutSecrets } from '../shared/left-out.ts'
 import { Album, picturesOf } from './pictures.ts'
 import { appPages, filled, isPattern, languageOf, never, ownPassword, pageAt, signInPath } from './pages.ts'
-import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Marks, type Probe, type Running } from './capture.ts'
+import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Browser, type Marks, type Probe, type Running } from './capture.ts'
 import { baselineFile, baselineFindings, headCommit, nameOf, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
 import { textTurn } from './composer.ts'
@@ -364,7 +364,7 @@ export type Capture = { id: string; name: string; path: string; mode: string; st
    *  shows an error (detail: what the app said) or it stays blank */ why?: 'signin' | 'address' | 'opens' | 'error' | 'blank' | 'link'; detail?: string; /** The code that draws it, when Declar knows */ from?: string
   /** The capture record the review loop reads (design, D103; server/review.ts): the repo's HEAD when
    *  the screen was captured, when, and its pixels' fingerprint (pixelsOf) */
-  commit?: string; at?: string; pixels?: string; /** A page's Dark beside its Light: shared/workspace.ts listed */ beside?: boolean
+  commit?: string; at?: string; pixels?: string; /** Captured after the person signed in: what it shows may be theirs alone */ member?: boolean; /** A page's Dark beside its Light: shared/workspace.ts listed */ beside?: boolean
   /** A screen In review: before and after, kept with the capture (sc-review-compare) */ compare?: Compare
   /** Declar's redo of a rejection (sc-review-redo, sc-review-rejected; server/redo.ts) */ redo?: Redo }
 export type Question = { id: string; kind: 'mode' | 'fontsize' | 'type'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string; /** kind type: the token the import brings, held until the answer */ token?: Token }
@@ -373,6 +373,7 @@ export type ImportRun = {
   status: 'asking' | 'starting' | 'capturing' | 'wont-start' | 'done' | 'stopped'
   steps: Step[]; ask?: 'run' | 'url'; command?: string; /** The script picked (no "dev" script: one of `scripts`) */ script?: string
   /** No "dev" script: the scripts that start a dev server, the app's first (build questions, usability rerun 7c80981) */ scripts?: { script: string; command: string; storybook?: boolean }[]
+  /** The window where the person signs in (sc-app-screens-signin): opening, or open */ signin?: 'opening' | 'open'
   folder: string; url?: string; error?: string; trusted?: boolean; /** The Declar that is capturing, while it is */ pid?: number
   /** The app's packages aren't installed: the install command Declar runs before the dev script, asked in the same card */ install?: string
   /** The failed dev script's output, folded under "see what I did" */ output?: string
@@ -401,6 +402,8 @@ export function importRun(repo: Repo) {
   // screens there were (test round 9, Vera). It ends as a capture that failed does. Another Declar's (its agents' tools read
   // the same run) is left alone while that one is open
   if ((run.status === 'capturing' || run.status === 'starting') && !active.has(repo.id) && !alive(repo, run.pid)) {
+    // The window went with it, and the screens there were are as they were
+    if (run.signin) return asBefore(repo, run)
     for (const item of run.captures) if (item.status === 'capturing' || item.status === 'waiting') { item.status = 'failed'; item.error = 'Declar closed before it finished' }
     run.steps.push({ text: 'Stopped', value: 'Declar closed before it finished', bad: true })
     return finish(repo, run, 'stopped')
@@ -827,7 +830,7 @@ function tidy(repo: Repo) {
   if (dead.length) importStep(repo, { text: plural(dead.length, 'link') + (dead.length === 1 ? ' leads' : ' lead') + ' nowhere', value: dead.slice(0, 3).join(', ') + (dead.length > 3 ? ' and ' + (dead.length - 3) + ' more' : '') })
 }
 
-async function capture(repo: Repo, signal: AbortSignal, only?: string) {
+async function capture(repo: Repo, signal: AbortSignal, only?: string, /** The person just signed in: only the pages that waited for it */ signedIn = false) {
   let run = importRun(repo)!
   const dir = captureDir(dataPath, repo)
   const { probe } = probeFor(repo, run)
@@ -838,6 +841,10 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
   try {
     instance = await browser(repo)
     const context = await instance.newContext({ viewport, deviceScaleFactor: 1 })
+    // The pages that need it, and only those, open with the person's sign-in
+    const session = sessions.get(repo.id), member = session?.host === new URL(run.url!).hostname ? await instance.newContext({ viewport, deviceScaleFactor: 1,
+      // The app may be on another port this time, and its storage goes by the whole address
+      storageState: { cookies: session.state.cookies, origins: session.state.origins.map(o => ({ ...o, origin: new URL(run.url!).origin })) } }) : undefined
     // Every page the app's code names, and the ones its links lead to; a page linked from another page counts too
     const known = appPages(repo), home = new URL(run.url!)
     let root = home.pathname.replace(/\/$/, '')
@@ -877,7 +884,8 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
     }
     // Pages the code has whose address may do something when it opens (/orders/cancel): said, never opened
     const over = new Set<string>(), risky: string[] = []
-    if (!only) {
+    if (signedIn && dark) for (const c of importRun(repo)!.captures) if (c.status === 'waiting' && c.mode === first && !importRun(repo)!.captures.some(o => o.path === c.path && o.mode === dark)) { const now = importRun(repo)!; now.captures.push(besideOf(c, dark)); save(repo, now) }
+    if (!only && !signedIn) {
       const page = await context.newPage()
       await page.goto(run.url!, { waitUntil: 'load', timeout: 30000 })
       // An app that draws itself in the browser has no links yet when the page loads: settled first, as each capture is, or the
@@ -923,7 +931,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       save(repo, now)
     }
     const albums = new Map<string, Album>()
-    const capturePage = async (item: Capture, context: any) => {
+    const capturePage = async (item: Capture, context: any): Promise<void> => {
       update(repo, item.id, { status: 'capturing', error: undefined, compare: undefined, why: undefined, detail: undefined })
       const file = item.id + '.png', album = albums.get(item.mode) ?? new Album()
       albums.set(item.mode, album)
@@ -942,9 +950,10 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
           }
         })
         if (item.mode === first) named(item, marks)
-        update(repo, item.id, { status: 'done', file, marks, commit: headCommit(repo), at: new Date().toISOString(), pixels: pixelsOf(join(dir, file)) })
+        update(repo, item.id, { status: 'done', file, marks, member: context === member ? true : undefined, commit: headCommit(repo), at: new Date().toISOString(), pixels: pixelsOf(join(dir, file)) })
       } catch (error) {
         const message = (error as Error).message, not = (error as { not?: Not }).not
+        if (not?.why === 'signin' && member && context !== member) return capturePage(item, member)
         if (not && item.mode === first) { const now = importRun(repo)!; save(repo, { ...now, captures: now.captures.filter(c => c.path !== item.path || c.mode === first || c.status === 'done') }) }
         update(repo, item.id, { status: 'failed', file: undefined, marks: undefined, pixels: undefined, ...(not ?? { error: /Timeout/i.test(message) ? 'Still loading after 30s' : message.split('\n')[0].slice(0, 120) }) })
         // The sign-in it was sent to is a screen of the app too
@@ -961,7 +970,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
         // The other one may still find pages
         if (!item) { if (!open) return; await new Promise(done => setTimeout(done, 200)); continue }
         open++
-        try { await capturePage(item, context) } finally { open-- }
+        try { await capturePage(item, signedIn && member ? member : context) } finally { open-- }
       }
     }
     await Promise.all([line(), line()])
@@ -978,9 +987,10 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
     }
     run = importRun(repo)!
     const pages = listed(run.captures), done = new Set(pages.filter(c => c.status === 'done').map(c => c.path)).size
+    if (signedIn) run.steps = run.steps.filter(step => !/^Captured .*pages?$/.test(step.text))
     if (!only) run.steps.push(capturedStep(run))
     // Capture again ends on one line in the conversation open when it began: how many screens, and how many look different
-    if (!only && run.recapture && !signal.aborted) {
+    if (!only && !signedIn && run.recapture && !signal.aborted) {
       const looks = new Set(pages.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) }).map(c => c.path)).size
       const why = run.steps.findLast(step => step.bad)?.value
       run.recapture.line = !done ? 'I couldn’t capture your app this time' + (why ? ': ' + why : '') + '. The screens from before are still here.'
@@ -1076,7 +1086,8 @@ async function compareScreens(repo: Repo, changed: Capture[], provider: Provider
     const was = baselineFindings(repo, capture), now = (capture.marks?.findings ?? []).map(f => f.label)
     const facts = { mode: capture.mode, ...git, gone: was ? was.filter(label => !now.includes(label)) : [], added: was ? now.filter(label => !was.includes(label)) : [] }
     let said: Said | undefined
-    if (box && before && after && seesImages(provider)) {
+    // A page behind the person's sign-in isn't sent anywhere to be described: the facts alone
+    if (box && before && after && !capture.member && seesImages(provider)) {
       try {
         const answer = await textTurn(repo, provider, changePrompt(facts), 'You describe what looks different on one screen of an app, for the person who approves it. Only what the pictures show.',
           [{ name: capture.id + '-before', png: crop(before, box) }, { name: capture.id + '-after', png: crop(after, box) }], describeLimit)
@@ -1102,6 +1113,7 @@ export function update(repo: Repo, id: string, patch: Partial<Capture>) {
 /** Stop: ends the app and the capture; what's captured stays. */
 export function stopImport(repo: Repo) {
   const job = active.get(repo.id)
+  if (importRun(repo)?.signin) return endSignIn(repo)
   job?.abort.abort(); job?.app?.stop()
   const run = importRun(repo)
   if (!run || !job) return run
@@ -1113,6 +1125,80 @@ export function stopImport(repo: Repo) {
 /** Capture one page again (Try again): starts the app again when Declar started it. */
 /** A page's Dark capture, beside its Light one */
 const besideOf = (page: Capture, dark: string): Capture => ({ id: page.id.replace(/^(p\d+)-.*$/, '$1-' + modeSlug(dark)), name: page.name + ', ' + dark, path: page.path, mode: dark, status: 'waiting', beside: true, ...(page.from ? { from: page.from } : {}) })
+
+// ---------- Pages behind a sign-in (D029, sc-app-screens-signin)
+// The person signs in themselves, in a window of its own. Declar reads nothing in that window: when they say they're in, it takes
+// the session the app gave the browser (its cookies and storage, as Playwright's storageState) for the pages that waited. That
+// session is held in memory, for this app's address only, and is gone when Declar closes: never in a file, a log or the run.
+const sessions = new Map<string, { host: string; state: State }>()
+const windows = new Map<string, { window: Browser; context: any }>()
+
+export function openSignIn(repo: Repo) {
+  if (active.has(repo.id)) throw new Error('Declar is already capturing.')
+  const run = importRun(repo), waiting = run?.captures.find(c => c.why === 'signin')
+  if (!run || !waiting) throw new Error('No page needs a sign-in.')
+  const abort = new AbortController(), dev = devScript(repo, run.script)
+  active.set(repo.id, { abort })
+  save(repo, { ...run, status: 'capturing', signin: 'opening' })
+  const failed = (error: unknown) => {
+    if (abort.signal.aborted) return
+    const now = importRun(repo)!
+    now.steps.push({ text: 'Couldn’t open the window to sign in', value: (error as Error).message.split('\n')[0].slice(0, 120), bad: true })
+    save(repo, now); void endSignIn(repo)
+  }
+  const open = async (url: string) => {
+    const window = await browser(repo, [], true)
+    if (abort.signal.aborted) { await window.close(); return }
+    const context = await window.newContext({ viewport: null })
+    windows.set(repo.id, { window, context })
+    const page = await context.newPage()
+    // Closed without a word: nothing changes, and the pages still wait
+    page.on('close', () => { if (windows.get(repo.id)?.window === window && !context.pages().length) endSignIn(repo) })
+    window.on('disconnected', () => { if (windows.get(repo.id)?.window === window) endSignIn(repo) })
+    await page.goto(new URL(waiting.path, url).href, { waitUntil: 'load', timeout: 30000 })
+    if (!abort.signal.aborted) save(repo, { ...importRun(repo)!, url, signin: 'open' })
+  }
+  const started = run.steps.some(step => step.text.startsWith('Started '))
+  void (started && dev ? startOwn(repo, dev, abort.signal).then(app => { const job = active.get(repo.id); if (!job || abort.signal.aborted) { app.stop(); return } job.app = app; return open(app.url) }) : open(run.url!)).catch(failed)
+  return importRun(repo)!
+}
+
+type State = { cookies: { domain: string }[]; origins: { origin: string }[] }
+/** Only what the app itself keeps: a sign-in through Google or GitHub leaves their cookies in the window, and those are dropped */
+export const ownState = (state: State, host: string): State => ({ cookies: state.cookies.filter(c => { const domain = c.domain.replace(/^\./, ''); return host === domain || host.endsWith('.' + domain) }), origins: state.origins.filter(o => new URL(o.origin).hostname === host) })
+
+/** "I've signed in": the window closes and the pages that waited are captured */
+export async function signedIn(repo: Repo) {
+  const shown = windows.get(repo.id), job = active.get(repo.id), run = importRun(repo)
+  if (!shown || !job || run?.signin !== 'open') throw new Error('The window to sign in is closed. Open it again.')
+  windows.delete(repo.id)
+  const host = new URL(run.url!).hostname
+  try { sessions.set(repo.id, { host, state: ownState(await shown.context.storageState({ indexedDB: true }), host) }) } catch { endSignIn(repo); throw new Error('The window to sign in is closed. Open it again.') }
+  await shown.window.close().catch(() => undefined)
+  const now = importRun(repo)!
+  delete now.signin
+  // The time the run took leaves out the time the window was open, as Try again does
+  if (now.finished) now.started = new Date(Date.now() - (Date.parse(now.finished) - Date.parse(now.started))).toISOString()
+  for (const c of now.captures) if (c.why === 'signin') { c.status = 'waiting'; delete c.why; delete c.error; delete c.detail }
+  save(repo, now)
+  void capture(repo, job.abort.signal, undefined, true)
+  return importRun(repo)!
+}
+
+/** The window closed, or Stop: everything as it was before it opened */
+function endSignIn(repo: Repo) {
+  const shown = windows.get(repo.id), job = active.get(repo.id)
+  windows.delete(repo.id)
+  job?.abort.abort(); job?.app?.stop()
+  void shown?.window.close().catch(() => undefined)
+  active.delete(repo.id)
+  return asBefore(repo, importRun(repo)!)
+}
+function asBefore(repo: Repo, run: ImportRun) {
+  delete run.signin
+  run.status = 'done'
+  return save(repo, run)
+}
 
 export function retryCapture(repo: Repo, id: string) {
   if (active.has(repo.id)) throw new Error('Declar is already capturing.')

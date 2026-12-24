@@ -162,6 +162,8 @@ export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, em
   if (said.before && said.after) Object.assign(redo, { before: capture.mode + ' · ' + said.before, after: capture.mode + ' · ' + said.after })
   emit({ type: 'activity', text: 'Capturing the draft in a preview' })
   try {
+    // The preview copy isn't signed in: its picture would be the sign-in page under this page's name
+    if (capture.member) throw new Error('this page needs a sign-in')
     const shot = await previewDraft(repo, run, capture, proposal, signal)
     const dir = captureDir(dataPath, repo)
     const was = capture.file ? readPng(join(dir, capture.file)) : undefined, now = readPng(join(dir, shot.file))
