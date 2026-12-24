@@ -15,7 +15,7 @@ export type LiveState = ReturnType<typeof liveState>
 export type Props = Record<string, Value>
 /** What a frame is asked to draw: a component's example with these props, or one of its states held on */
 export type Ask = { name: string; props?: Props; parts?: Record<string, Props>; force?: 'hover' | 'focus'; /** The part the state is held on */ part?: string; /** An icon in place of its words */ icon?: boolean }
-export type Said = { drawn?: { width: number; height: number; empty: boolean }; failed?: string; states?: string[]; opens?: boolean; own?: boolean; box?: { x: number; y: number; w: number; h: number } }
+export type Said = { drawn?: { width: number; height: number; empty: boolean; /** Still empty after a while */ settled?: boolean }; failed?: string; states?: string[]; opens?: boolean; own?: boolean; box?: { x: number; y: number; w: number; h: number } }
 
 // ---------- The copy that runs them: it starts by itself once the person has said yes, and only for a page that shows components
 export function useLive(workspace: Workspace): LiveState | undefined {
@@ -54,7 +54,7 @@ const reported = new Set<string>()
 
 // ---------- Many in one frame
 type Place = { ask: Ask; el: HTMLElement; width?: number }
-type Board = { put: (id: string, place: Place | undefined) => void; said: Record<string, Said>; address: string; dark: boolean; max: number }
+type Board = { bad: (id: string, why: string) => void; put: (id: string, place: Place | undefined) => void; said: Record<string, Said>; address: string; dark: boolean; max: number }
 const BoardContext = createContext<Board | undefined>(undefined)
 
 /** Holds tiles, and lays the one frame that draws them over them. `address` is the live state's `tiles`; none, and tiles stay plain */
@@ -111,17 +111,25 @@ export function LiveBoard({ repo, address, dark, max = 1, onSaid, children }: { 
     return () => { window.removeEventListener('message', hear); clearInterval(stuck) }
   }, [address, round])
   useEffect(() => { onSaid?.(said) }, [said, onSaid])
+  // Packages may still be made ready while the first page asks for them: what stopped is opened once more before anyone hears of it
+  const again = useRef(false)
+  useEffect(() => { again.current = false }, [address])
+  useEffect(() => {
+    if (again.current || !Object.values(said).some(s => s.failed)) return
+    const timer = setTimeout(() => { again.current = true; setSaid(was => Object.fromEntries(Object.entries(was).filter(([, s]) => !s.failed))); setRound(n => n + 1) }, 1500)
+    return () => clearTimeout(timer)
+  }, [said])
   // What stopped goes back to Declar once, for the agent's second try
-  useEffect(() => { for (const [id, s] of Object.entries(said)) { const ask = places.current.get(id)?.ask; if (ask && id === ask.name) tellFailed(repo, address, ask.name, s) } }, [said, repo, address])
-  const board = useMemo(() => ({ put, said, address: address ?? '', dark, max }), [put, said, address, dark, max])
+  useEffect(() => { for (const [id, s] of Object.entries(said)) { const ask = places.current.get(id)?.ask; if (ask && id === ask.name && (!s.failed || again.current)) tellFailed(repo, address, ask.name, s) } }, [said, repo, address, round])
+  const bad = useCallback((id: string, why: string) => setSaid(was => was[id]?.failed ? was : { ...was, [id]: { ...was[id], failed: why } }), [])
+  const board = useMemo(() => ({ bad, put, said, address: address ?? '', dark, max }), [put, said, address, dark, max])
   return <div className="lboard" ref={box}><BoardContext.Provider value={board}>{children}</BoardContext.Provider>
     {address && <iframe key={address + round} ref={frame} className="lover" inert tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" title="" style={{ colorScheme: dark ? 'dark' : 'light' }} src={framed(address, { tiles: true, dark })} />}</div>
 }
 function tellFailed(repo: string, address: string | undefined, name: string, said: Said) {
-  const why = said.failed ?? (said.drawn?.empty && !said.opens && !said.own ? 'It drew nothing.' : undefined), key = [repo, address, name].join(' ')
+  const why = said.failed ?? (said.drawn?.settled && said.drawn.empty && !said.opens && !said.own ? 'It drew nothing.' : undefined), key = [repo, address, name].join(' ')
   if (!address || !why || reported.has(key)) return
-  // Empty for a moment is not empty: it is asked again after a while
-  setTimeout(() => { if (reported.has(key)) return; reported.add(key); void request('/api/workspace/' + repo + '/live-failed', { component: name, why }).catch(() => undefined) }, said.failed ? 0 : 3000)
+  reported.add(key); void request('/api/workspace/' + repo + '/live-failed', { component: name, why }).catch(() => reported.delete(key))
 }
 
 /** One component's place in a list or a section. It takes no pointer and no keyboard: what is around it opens its page */
@@ -130,32 +138,35 @@ export function LiveTile({ id, ask, width, className }: { id: string; ask?: Ask;
   useLayoutEffect(() => { board.put(id, ask && el.current ? { ask, el: el.current, width } : undefined) })
   useEffect(() => () => board.put(id, undefined), [id])
   const said = board.said[id], own = !!ask && !!board.address && !said?.failed && (said?.own || said?.opens || !!width)
-  return <div ref={el} className={cx(className, 'ltile')} data-live={ask ? id : undefined}>{own && <OwnFrame address={board.address} ask={ask} dark={board.dark} max={board.max} width={width} held={said?.opens || said?.own || !!ask.part} />}</div>
+  return <div ref={el} className={cx(className, 'ltile')} data-live={ask ? id : undefined}>{own && <OwnFrame address={board.address} ask={ask} dark={board.dark} max={board.max} width={width} held={said?.opens || said?.own || !!ask.part} onBad={why => board.bad(id, why)} />}</div>
 }
 
 /** A frame of its own, larger than its tile, moved so that what the component shows is in the middle */
-export function OwnFrame({ address, ask, dark, max = 1, width = 640, held }: { max?: number; address: string; ask: Ask; dark: boolean; width?: number; held?: boolean }) {
-  const frame = useRef<HTMLIFrameElement>(null), at = useRef<HTMLDivElement>(null), [box, setBox] = useState<Said['box']>(), [color, setColor] = useState<string>(), [near, setNear] = useState(false), [size, setSize] = useState({ w: 0, h: 0 })
+export function OwnFrame({ address, ask, dark, max = 1, width, held, onBad }: { onBad?: (why: string) => void; max?: number; address: string; ask: Ask; dark: boolean; width?: number; held?: boolean }) {
+  const frame = useRef<HTMLIFrameElement>(null), at = useRef<HTMLDivElement>(null), [box, setBox] = useState<Said['box']>(), [color, setColor] = useState<string>(), [near, setNear] = useState(false), [size, setSize] = useState({ w: 0, h: 0 }), bad = useRef(onBad); bad.current = onBad
   useEffect(() => {
     const seen = new IntersectionObserver(([e]) => { if (e.isIntersecting) setNear(true) }, { rootMargin: '300px 0px' }), sized = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }))
     seen.observe(at.current!); sized.observe(at.current!)
     return () => { seen.disconnect(); sized.disconnect() }
   }, [])
   useEffect(() => {
-    const hear = (event: MessageEvent) => { const got = heard(event, frame.current); if (got?.box) { setBox(got.box as Said['box']); setColor(typeof got.color === 'string' ? got.color : undefined) } }
+    const hear = (event: MessageEvent) => { const got = heard(event, frame.current); if (!got) return; const drawn = got.drawn as Said['drawn']; if (typeof got.failed === 'string') bad.current?.(got.failed); else if (drawn?.settled && drawn.empty) bad.current?.('It drew nothing.'); if (got.box) { setBox(got.box as Said['box']); setColor(typeof got.color === 'string' ? got.color : undefined) } }
     window.addEventListener('message', hear)
     return () => window.removeEventListener('message', hear)
   }, [])
-  const wide = width, tall = 520, scale = box && size.w ? Math.min(max, (size.w - 24) / Math.max(1, box.w), (size.h - 24) / Math.max(1, box.h)) : 1
+  const wide = width ?? 640, tall = 520, scale = box && size.w ? Math.min(max, (size.w - 24) / Math.max(1, box.w), (size.h - 24) / Math.max(1, box.h)) : 1
   const style: CSSProperties = { width: wide, height: tall, colorScheme: dark ? 'dark' : 'light', ...(box ? { transform: `translate(${size.w / 2 - (box.x + box.w / 2) * scale}px, ${size.h / 2 - (box.y + box.h / 2) * scale}px) scale(${scale})` } : { visibility: 'hidden' }) }
-  return <div className="lown" ref={at} style={{ backgroundColor: color }}>{near && <iframe ref={frame} inert tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" title="" style={style} src={framed(address, { ...ask, dark, held: held ? 'open' : true })} />}</div>
+  return <div className="lown" ref={at} style={{ backgroundColor: color }}>{near && <iframe ref={frame} inert tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" title="" style={style} src={framed(address, { ...ask, dark, held: held ? 'open' : true, ...(width ? { full: true } : {}) })} />}</div>
 }
 
 /** The component itself, to try: its props change it in place, and what just happened is said over it for a moment */
 export function LiveMain({ repo, address, ask, dark, title, width, onSaid }: { repo: string; address: string; ask: Ask; dark: boolean; title: string; width?: number; onSaid: (said: Said) => void }) {
-  const frame = useRef<HTMLIFrameElement>(null), [event, setEvent] = useState(''), [on, setOn] = useState(false), [tall, setTall] = useState(280), clicks = useRef(0), now = useRef({ ask, dark }); now.current = { ask, dark }
-  const said = useRef<Said>({}), done = useRef(false)
-  const first = useMemo(() => framed(address, { ...ask, dark }), [address, ask.name])
+  const frame = useRef<HTMLIFrameElement>(null), [event, setEvent] = useState(''), [on, setOn] = useState(false), [tall, setTall] = useState(280), [room, setRoom] = useState(0), at = useRef<HTMLDivElement>(null), clicks = useRef(0), now = useRef({ ask, dark }); now.current = { ask, dark }
+  const said = useRef<Said>({}), done = useRef(false), [round, setRound] = useState(0)
+  useEffect(() => { const sized = new ResizeObserver(([e]) => setRoom(e.contentRect.width)); sized.observe(at.current!); return () => sized.disconnect() }, [])
+  // One that needs a wider window than there is room for is drawn at that width, smaller
+  const scale = width && room && width > room ? room / width : 1
+  const first = useMemo(() => framed(address, { ...ask, dark, ...(width ? { full: true } : {}) }), [address, ask.name])
   const post = () => frame.current?.contentWindow?.postMessage({ declar: { props: now.current.ask.props ?? {}, parts: now.current.ask.parts ?? {}, icon: !!now.current.ask.icon, dark: now.current.dark } }, '*')
   useEffect(post, [JSON.stringify(ask), dark])
   useEffect(() => {
@@ -176,12 +187,13 @@ export function LiveMain({ repo, address, ask, dark, title, width, onSaid }: { r
       // A tall one gets the room it needs when it first shows; after that nothing moves
       if (got.box && !done.current) { done.current = true; setTall(Math.max(280, Math.min(640, Math.round((said.current.drawn?.height ?? 0) + 48)))) }
       onSaid(said.current)
+      if (said.current.failed && !round) { setTimeout(() => setRound(1), 1500); return }
       tellFailed(repo, address, now.current.ask.name, said.current)
     }
     window.addEventListener('message', hear)
     return () => { window.removeEventListener('message', hear); clearTimeout(off) }
-  }, [first])
-  return <div className="live lg" style={{ height: tall }}><iframe key={first} ref={frame} sandbox="allow-scripts" title={title} style={{ colorScheme: dark ? 'dark' : 'light', ...(width ? { width, margin: '0 auto' } : {}) }} src={first} />
+  }, [first, round])
+  return <div className="live lg" ref={at} style={{ height: tall }}><iframe key={first + round} ref={frame} sandbox="allow-scripts" title={title} style={{ colorScheme: dark ? 'dark' : 'light', ...(width ? { width, margin: '0 auto', ...(scale < 1 ? { height: tall / scale, transform: `scale(${scale})`, transformOrigin: '0 0', margin: 0 } : {}) } : {}) }} src={first} />
     <div className={cx('said', on && 'is-on')} aria-live="polite">{event && <span>{event}</span>}</div></div>
 }
 
@@ -243,5 +255,5 @@ export function codeOf(doc: LiveDoc, values: Record<string, Value | undefined>, 
   const safe = (text: string) => /[{}<>]/.test(text) ? '{' + JSON.stringify(text) + '}' : text
   const text = doc.usage.map((p: Piece) => typeof p === 'string' ? p : 'attrs' in p ? attrs(p.attrs) : icon ? '<Menu />' : safe(words ?? '')).join('')
   // Words alone sit on their tag's own line
-  return text.replace(/>\n\s*([^<\n]*|<Menu \/>)\n\s*<\/(\w+)>$/, '>$1</$2>')
+  return text.replace(/(<[\w.]+)\s*\n\s*(\/?>)/g, (_, a: string, b: string) => a + (b === '>' ? b : ' ' + b)).replace(/>\n\s*([^<\n]*|<Menu \/>)\n\s*<\/(\w+)>$/, '>$1</$2>')
 }

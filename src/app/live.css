@@ -5,12 +5,12 @@
 .msheet.choose .opts { max-height: 50vh; } .msheet.choose .q { height: 44px; font-size: 16px; }
 
 .lboard { position: relative; } .lover { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
-.ltile { position: relative; overflow: hidden; padding: 0 !important; background: var(--window) !important; box-shadow: none !important; } .ltile::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; }
+.ltile { position: relative; overflow: clip; padding: 0 !important; background: var(--window) !important; box-shadow: none !important; } .ltile::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; }
 .ctile .ltile { background: var(--inset) !important; }
 .clist { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6) var(--space-4); } .clist > a { display: grid; gap: var(--space-0-5); align-content: start; min-width: 0; color: inherit; } .clist .t { height: 148px; border-radius: var(--r-object); margin-bottom: var(--space-2-5); }
 .clist b { font: var(--type-body-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .clist small { font: var(--type-label); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .clist small .d-status, .clist small svg { vertical-align: middle; margin-right: var(--space-1-5); }
 .phone .clist { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4-5) var(--space-3); } .phone .clist .t { height: 104px; margin-bottom: var(--space-2); }
-.lown { position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit; } .lown iframe { position: absolute; top: 0; left: 0; max-width: none; border: 0; pointer-events: none; transform-origin: 0 0; }
+.lown { position: absolute; inset: 0; z-index: 1; overflow: clip; border-radius: inherit; } .lown iframe { position: absolute; top: 0; left: 0; max-width: none; border: 0; pointer-events: none; transform-origin: 0 0; }
 
 .lpage .live { position: relative; border-radius: var(--r-object); overflow: hidden; height: 128px; background: var(--window); } .lpage .live::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; }
 .lpage .live > iframe { display: block; width: 100%; height: 100%; border: 0; } .lpage .live.md { height: 144px; }

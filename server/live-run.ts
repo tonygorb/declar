@@ -103,7 +103,11 @@ async function write(repo: Repo, run: Run, round = 0) {
     await Promise.all(Array.from({ length: Math.min(atOnce, turns.length) }, next))
     // What failed, for the agent or for Declar, gets its second try with the reason
     if (!round && !run.trouble && !run.stop.signal.aborted && wantedExamples(repo, componentsNow(repo)).length) await write(repo, run, 1)
-  } catch (error) { run.trouble = (error as Error).message } finally { run.writing = false }
+  } catch (error) { run.trouble = (error as Error).message } finally {
+    // The new examples are built before anyone waits for them
+    if (!round && run.state === 'ready' && !run.stop.signal.aborted) try { await door?.before?.() } catch { /* the page asks again */ }
+    run.writing = false
+  }
 }
 /** What Declar's page heard from a frame: the component stopped with an error, or drew nothing */
 export function failedLive(repo: Repo, id: string, why: string) {

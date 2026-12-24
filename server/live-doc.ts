@@ -56,7 +56,10 @@ function controlsOf(text: string, file: string, name: string): Omit<Control, 'la
     else if (p.type === 'boolean' || usual === 'true' || usual === 'false') out.push({ prop: p.name, kind: 'switch', usual: usual === 'true' })
     else if (/^-?\d+(\.\d+)?$/.test(usual ?? '') && (p.type === 'number' || p.type === '—')) out.push({ prop: p.name, kind: 'number', usual: Number(usual) })
   }
-  const looks = choicesOf(text, name).length ? text : own
+  const kept = choicesOf(text, name)[0]?.named, takes: string[] = []
+  // Its own styles are the ones on the element that takes its props: a dialog's close button is not the dialog
+  try { walk(read(own), n => { if (n.type === 'JSXOpeningElement' && (n.attributes as Node[]).some(a => a.type === 'JSXSpreadAttribute')) takes.push(own.slice(n.start, n.end)) }) } catch { /* read as a whole */ }
+  const mine = takes.length ? takes.join(' ') : own, looks = mine + (kept && kept !== name && mine.includes(kept) ? partNamed(text, kept) : '')
   if (!out.some(c => c.prop === 'disabled') && /(^|[\s"'`:])(disabled:|(group-)?data-\[disabled\]|\[disabled\]|aria-disabled:)|\bdisabled\b/.test(looks)) out.push({ prop: 'disabled', kind: 'switch', usual: false })
   return out
 }

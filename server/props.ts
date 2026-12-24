@@ -66,7 +66,7 @@ const keyOf = (p: Node) => String((p.key as Node).name ?? (p.key as Node).value)
 const objectAt = (node: Node | undefined, key: string) => (node?.type === 'ObjectExpression' ? (node.properties as Node[]).find(p => p.type === 'ObjectProperty' && keyOf(p) === key)?.value : undefined) as Node | undefined
 /** The looks a component takes, prop by prop, as its file writes them: cva's (or tailwind-variants') variants with their defaults,
  *  whatever the file's spacing. When a file has several, the one named after the component (badgeVariants for Badge). */
-export function choicesOf(text: string, name: string): { prop: string; words: string[]; fallback?: string }[] {
+export function choicesOf(text: string, name: string): { prop: string; words: string[]; fallback?: string; /** The name its looks are kept under */ named?: string }[] {
   if (!/\b(cva|tv)\s*\(/.test(text)) return []
   let tree: Node
   try { tree = parseCode(text, { sourceType: 'module', errorRecovery: true, plugins: ['typescript', 'jsx', 'decorators-legacy'] }).program as unknown as Node } catch { return [] }
@@ -80,11 +80,14 @@ export function choicesOf(text: string, name: string): { prop: string; words: st
     for (const [key, value] of Object.entries(node)) if (key !== 'loc' && !key.endsWith('Comments')) for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child === 'object' && 'type' in child) visit(child as Node, here)
   }
   visit(tree, '')
-  const config = (found.find(f => f.named.toLowerCase().startsWith(name.toLowerCase())) ?? (found.length === 1 ? found[0] : undefined))?.config
+  // A file with several parts keeps looks for one of them: a part has only the ones its own code reads
+  const body = (tree.body as Node[]).map(node => ({ node, own: (node.declaration as Node | undefined) ?? node })).find(({ own }) => (own.id as Node | undefined)?.name === name || (own.declarations as Node[] | undefined)?.some(d => (d.id as Node).name === name))?.node
+  const own = body ? text.slice(body.start as number, body.end as number) : undefined, read = own === undefined ? found : found.filter(f => !f.named || f.named === name || new RegExp('\\b' + f.named.replace(/\$/g, '\\$') + '\\b').test(own))
+  const picked = read.find(f => f.named.toLowerCase().startsWith(name.toLowerCase())) ?? (read.length === 1 ? read[0] : undefined), config = picked?.config
   if (!config) return []
   const usual = objectAt(config, 'defaultVariants')
   return (objectAt(config, 'variants')!.properties as Node[]).filter(p => p.type === 'ObjectProperty' && (p.value as Node).type === 'ObjectExpression').map(p => {
     const fallback = objectAt(usual, keyOf(p))
-    return { prop: keyOf(p), words: ((p.value as Node).properties as Node[]).filter(q => q.type === 'ObjectProperty').map(keyOf), ...(fallback?.type === 'StringLiteral' ? { fallback: fallback.value as string } : {}) }
+    return { prop: keyOf(p), ...(picked!.named ? { named: picked!.named } : {}), words: ((p.value as Node).properties as Node[]).filter(q => q.type === 'ObjectProperty').map(keyOf), ...(fallback?.type === 'StringLiteral' ? { fallback: fallback.value as string } : {}) }
   }).filter(choice => choice.words.length > 1 && !choice.words.every(word => /^(true|false)$/.test(word)))
 }

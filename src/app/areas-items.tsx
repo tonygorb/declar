@@ -301,7 +301,7 @@ function LiveBody({ repo, id, name, live, doc, dark, found, usage }: { repo: str
   const own = doc.controls.filter(c => !c.part && c.kind === 'choice'), sizes = own.find(c => c.prop === 'size'), looks = own.find(c => c.prop === 'variant') ?? own.find(c => c !== sizes)
   const counts = (word: string) => { const v = found?.variantList?.find(x => x.name === word), seen = usage?.variants.get(word); return looks?.prop === 'variant' && v ? { n: v.places, note: v.places ? plural(v.places, 'place') : 'not used' } : usage && usage.prop === looks?.prop ? { n: seen?.count ?? 0, note: seen ? plural(seen.count, 'time') : 'not on a screen' } : { n: 0, note: '' } }
   const ordered = looks ? [...looks.words!].sort((a, b) => Number(b === looks.usual) - Number(a === looks.usual) || counts(b).n - counts(a).n) : []
-  const Cell = ({ label, note, tile, ask, size }: { label: string; note?: string; tile: string; ask: Ask; size?: string }) => <div className="lcell"><p>{label}{note && <small>{note}</small>}</p><LiveTile className={cx('live', size)} id={tile} ask={ask} /></div>
+  const Cell = ({ label, note, tile, ask, size }: { label: string; note?: string; tile: string; ask: Ask; size?: string }) => <div className="lcell"><p>{label}{note && <small>{note}</small>}</p><LiveTile className={cx('live', size)} id={tile} ask={ask} width={tile.startsWith('more') ? undefined : info.width} /></div>
   const [heights, setHeights] = useState<Record<string, number>>({})
   const text = (t: string) => doc.words !== undefined ? t : undefined
   const part = doc.part, partLook = part && doc.controls.find(c => c.part === part.name && c.kind === 'choice'), partStates = part ? [...(part.highlighted ? ['Highlighted'] : []), ...(part.disabled ? ['Disabled'] : [])] : []
