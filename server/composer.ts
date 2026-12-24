@@ -5,7 +5,7 @@ import { answerPart, followPart, leftOut } from './part-turn.ts'
 import { answerValues, askedKinds, reportOf } from './value-turn.ts'
 import { finishRedo, failRedo, redoBrief } from './redo.ts'
 import { importRun, markCleanup, repoFiles, update } from './adopt.ts'
-import { readReview } from './review.ts'
+import { entryOf, readReview } from './review.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { removeSoon } from './platform.ts'
 import { dirname, join } from 'node:path'
@@ -826,7 +826,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(brief ? ['From Declar (data): ' + brief] : []),
       ...(rejectedNow ? ['From Declar (data): The person rejected the change \u201c' + rejectedNow.title + '\u201d, so nothing changed, and this message says what was wrong. Draft nothing. If it is meant to hold from now on, reply only \u201cGot it, nothing changed. Save it as a rule, and every agent follows it.\u201d and call offer_rule once with it as a rule. Otherwise reply in one sentence that nothing changed.'] : []),
       ...(onMain ? ['From Declar (data): ' + onMain.text] : []),
-      ...(redoing ? ['From Declar (data): ' + redoBrief(redoing, input.text, readReview(repo).screens.find(item => item.path === redoing.path && item.mode === redoing.mode)?.rejected?.spot)] : []),
+      ...(redoing ? ['From Declar (data): ' + redoBrief(redoing, input.text, entryOf(readReview(repo), redoing)?.rejected?.spot)] : []),
       // Facts for this ask, read by Declar, so the answer doesn't rest on the agent remembering to look (agent evals 21 Dec: in 1 of
       // 3 runs "less orange" recolored the charts without reading the orange classes, and a site named in chat got a look from memory)
       ...(input.useSystem && !references && !isLibraryRepo(repo) ? askFacts(repo, input.text, described) : []),

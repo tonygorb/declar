@@ -3,7 +3,7 @@
 
 const plural = (n: number, one: string) => n.toLocaleString('en-US') + ' ' + one + (n === 1 ? '' : 's')
 
-export type LeftOutCapture = { id: string; name: string; path: string; status: string; error?: string; why?: 'signin' | 'address' | 'opens' | 'error' | 'blank' | 'link'; detail?: string; from?: string }
+export type LeftOutCapture = { id: string; name: string; path: string; status: string; error?: string; why?: 'signin' | 'address' | 'opens' | 'error' | 'blank' | 'link'; detail?: string; from?: string; /** Opened with the person's sign-in */ member?: boolean; /** server/review.ts knownAs */ known?: string }
 export type LeftOut = { total: number; done: number; signin: number; /** "I captured 3 of your 8 pages. 4 of the others need a sign-in." */ first: string; /** One paragraph for the pages with something wrong */ then?: string
   /** What the person's own agent needs to fix them */ request?: string; /** The captures to try again */ retry: string[] }
 
@@ -50,7 +50,7 @@ export const withoutSecrets = (text: string) => text
  *  switched off: a page that needs a sign-in is not in it */
 function requestFor(pages: LeftOutCapture[]) {
   const shown = pages.slice(0, 8), one = pages.length === 1
-  const lines = shown.map(c => '- ' + addressName(c.path) + (c.from ? ' (' + c.from + ')' : '') + ': ' + (c.why === 'blank' ? 'it opens, but nothing shows' : withoutSecrets(c.detail ?? c.error ?? '')))
+  const lines = shown.map(c => '- ' + addressName(c.known ?? c.path) + (c.from ? ' (' + c.from + ')' : '') + ': ' + (c.why === 'blank' ? 'it opens, but nothing shows' : c.member ? 'it shows an error once you’re signed in' : withoutSecrets(c.detail ?? c.error ?? '')))
   return (one ? 'A page in this app doesn’t open properly on the dev server:' : 'These pages in this app don’t open properly on the dev server:') + '\n' + lines.join('\n') + (pages.length > shown.length ? '\n- and ' + (pages.length - shown.length) + ' more' : '')
     + '\n\nFind the cause and fix it in the code. Keep what ' + (one ? 'the page shows and does' : 'each page shows and does') + '. Don’t hide the error, and don’t turn off or weaken the sign-in or any other check.'
     + '\nIf the cause is a setting this computer doesn’t have, like a key or a database address, don’t make one up. Tell me its name and where to add it.'

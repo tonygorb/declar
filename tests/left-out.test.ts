@@ -92,3 +92,9 @@ test('a component without a picture says only what Declar knows', () => {
   assert.equal(noPicture('Card', { count: 0 }, { importedIn: 3 }), true)
   assert.equal(noPicture('Card', { count: 2 }), 'No picture yet')
 })
+
+test('a request for a page behind the sign-in keeps the person’s data out', () => {
+  const out = leftOut([{ id: 'a', name: '/invoices/[id]', path: '/invoices/zelda-7731', known: '/invoices/:id', member: true, status: 'failed', why: 'error', error: 'Shows an error', detail: 'No invoice for Zelda Quimby', from: 'app/invoices/[id]/page.tsx' }], 'Claude')
+  assert.match(out!.request!, /- \/invoices\/\[id\] \(app/)
+  assert.doesNotMatch(out!.request!, /zelda|7731/i)
+})

@@ -35,7 +35,7 @@ export const nameOf = (path: string) => {
   return last ? last.replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase()) : 'Home'
 }
 /** What a capture record carries for the review (server/adopt.ts Capture) */
-export type Captured = { path: string; mode: string; status: string; file?: string; commit?: string; pixels?: string; marks?: { findings: { label: string }[] }
+export type Captured = { path: string; /** The address kept for it outside this computer, when its own holds the person's data: the code's own (/invoices/:id) */ known?: string; mode: string; status: string; file?: string; commit?: string; pixels?: string; marks?: { findings: { label: string }[] }
   /** Declar's redo of a rejection (server/redo.ts): its pending draft puts the screen back In review */ redo?: { proposal?: string; failed?: string; at?: string }; /** Not reviewed on its own (shared/workspace.ts listed) */ beside?: boolean }
 
 /** The repo's HEAD, or undefined in a repo with no commit yet */
@@ -58,7 +58,12 @@ function writeReview(repo: Pick<Repo, 'path'>, review: Review) {
   replaceFile(temp, path)
 }
 
-const same = (a: Pick<Captured, 'path' | 'mode'>, b: Pick<Captured, 'path' | 'mode'>) => a.path === b.path && a.mode === b.mode
+/** The address a screen goes by in the repo and in what an agent reads */
+export const knownAs = (capture: Pick<Captured, 'path' | 'known'>) => capture.known ?? capture.path
+type Named = Pick<Captured, 'path' | 'known' | 'mode'>
+const same = (a: Named, b: Named) => knownAs(a) === knownAs(b) && a.mode === b.mode
+/** What the review file says of a screen */
+export const entryOf = (review: Review, capture: Named) => review.screens.find(item => same(item, capture))
 
 /** A screen's state from its latest capture: Approved while it captures the approved pixels (Percy carries approval forward),
  *  Rejected while it captures the rejected ones, In review when it differs from both. Undefined before any approval (the doc:
@@ -72,13 +77,13 @@ export function reviewState(review: Review, capture: Captured): ReviewState | un
 }
 
 /** Where a screen's approved image is kept on this computer, so Before survives Capture again overwriting the capture */
-export function baselineFile(repo: Pick<Repo, 'id'>, capture: Pick<Captured, 'path' | 'mode'>) {
-  const slug = (capture.path + '--' + capture.mode).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 160) || 'root'
+export function baselineFile(repo: Pick<Repo, 'id'>, capture: Named) {
+  const slug = (knownAs(capture) + '--' + capture.mode).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 160) || 'root'
   return join(captureDir(dataPath, repo as Repo), 'baselines', slug + '.png')
 }
 
 /** Check's findings on a screen's approved capture, as labels; none known for a baseline approved before they were kept */
-export function baselineFindings(repo: Pick<Repo, 'id'>, capture: Pick<Captured, 'path' | 'mode'>): string[] | undefined {
+export function baselineFindings(repo: Pick<Repo, 'id'>, capture: Named): string[] | undefined {
   try { return z.object({ findings: z.array(z.string()) }).parse(JSON.parse(readFileSync(baselineFile(repo, capture).replace(/\.png$/, '.json'), 'utf8'))).findings } catch { return undefined }
 }
 
@@ -86,9 +91,9 @@ function done(capture: Captured): asserts capture is Captured & { pixels: string
   if (capture.status !== 'done' || !capture.file || !capture.pixels) throw new Error('That screen has no capture to review. Capture it first.')
 }
 
-/** The approved capture shows a page behind the person's sign-in */
-export function baselineMember(repo: Pick<Repo, 'id'>, capture: Pick<Captured, 'path' | 'mode'>) {
-  try { return JSON.parse(readFileSync(baselineFile(repo, capture).replace(/\.png$/, '.json'), 'utf8')).member === true } catch { return false }
+/** The approved capture shows a page behind the person's sign-in, or can't be told; one from before Declar could sign in doesn't */
+export function baselineMember(repo: Pick<Repo, 'id'>, capture: Named) {
+  try { return JSON.parse(readFileSync(baselineFile(repo, capture).replace(/\.png$/, '.json'), 'utf8')).member === true } catch { return true }
 }
 
 /** A person approves a capture: it becomes the baseline, and a rejection of it, if any, is cleared */
@@ -98,11 +103,11 @@ export function approveScreen(repo: Pick<Repo, 'id' | 'path'>, capture: Captured
   mkdirSync(join(file, '..'), { recursive: true })
   copyFileSync(join(captureDir(dataPath, repo as Repo), capture.file), file)
   // Check's findings on the approved capture, so a later capture can say which went away and which are new (sc-review-compare)
-  writeFileSync(file.replace(/\.png$/, '.json'), JSON.stringify({ findings: (capture.marks?.findings ?? []).map(f => f.label), ...((capture as { member?: boolean }).member ? { member: true } : {}) }) + '\n')
+  writeFileSync(file.replace(/\.png$/, '.json'), JSON.stringify({ findings: (capture.marks?.findings ?? []).map(f => f.label), member: !!(capture as { member?: boolean }).member }) + '\n')
   const review = readReview(repo)
   const approved = { ...(capture.commit ? { commit: capture.commit } : {}), pixels: capture.pixels, at: new Date().toISOString(), ...(by ? { by } : {}) }
   const others = review.screens.filter(item => !same(item, capture))
-  writeReview(repo, { version: 1, screens: [...others, { path: capture.path, mode: capture.mode, approved }] })
+  writeReview(repo, { version: 1, screens: [...others, { path: knownAs(capture), mode: capture.mode, approved }] })
   return approved
 }
 
@@ -115,7 +120,7 @@ export function rejectScreen(repo: Pick<Repo, 'path'>, capture: Captured, note: 
   const entry = review.screens.find(item => same(item, capture))
   const rejected = { ...(capture.commit ? { commit: capture.commit } : {}), pixels: capture.pixels, at: new Date().toISOString(), note: note.trim(), ...(spot ? { spot } : {}), ...(by ? { by } : {}) }
   const others = review.screens.filter(item => !same(item, capture))
-  writeReview(repo, { version: 1, screens: [...others, { path: capture.path, mode: capture.mode, ...(entry?.approved ? { approved: entry.approved } : {}), rejected }] })
+  writeReview(repo, { version: 1, screens: [...others, { path: knownAs(capture), mode: capture.mode, ...(entry?.approved ? { approved: entry.approved } : {}), rejected }] })
   return rejected
 }
 
@@ -156,7 +161,7 @@ export function approveWaiting(repo: Pick<Repo, 'id' | 'path'>, captures: (Captu
 
 /** Approve and apply on a redo whose preview couldn't run (design answer 14 Dec 09:20, 1): the draft is applied and the screen
  *  captured in the app, so the rejection no longer stands; the next capture is In review against the approved baseline */
-export function clearRejected(repo: Pick<Repo, 'path'>, capture: Pick<Captured, 'path' | 'mode'>) {
+export function clearRejected(repo: Pick<Repo, 'path'>, capture: Named) {
   const review = readReview(repo)
   writeReview(repo, { version: 1, screens: review.screens.map(item => same(item, capture) ? { path: item.path, mode: item.mode, ...(item.approved ? { approved: item.approved } : {}) } : item) })
 }

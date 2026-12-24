@@ -23,6 +23,7 @@ import { handWrittenOf, makeColorTokens, ownNames, standardOf, colorFacts, palet
 import { checked, importRun, repoFiles, sources } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
+import { knownAs } from './review.ts'
 
 const kind = z.enum(['token', 'component', 'guideline'])
 const format = z.enum(['json', 'resolver', 'css', 'md'])
@@ -323,7 +324,7 @@ export function usageOf(repo: Repo, kind: 'token' | 'component', id: string, pla
     const mark = kind === 'token' ? c.marks!.tokens.find(t => t.key === id) : c.marks!.components.find(m => m.name === id)
     // A token's places on the capture, so its Used on row opens the spotlight viewer (design 14 Dec 11:19)
     const boxes = places && mark && 'boxes' in mark && kind === 'token' ? mark.boxes : undefined
-    return { screen: c.name, path: c.path, count: mark?.count ?? 0, ...(places && c.file ? { file: c.file } : {}), ...(boxes ? { boxes } : {}) }
+    return { screen: c.name, path: knownAs(c), count: mark?.count ?? 0, ...(places && c.file ? { file: c.file } : {}), ...(boxes ? { boxes } : {}) }
   })
     .filter(s => s.count > 0)  // in the app's screen order, as sc-color-usage lists them
   const latest = shown.reduce((a, b) => (b.at ?? '') > (a.at ?? '') ? b : a)
