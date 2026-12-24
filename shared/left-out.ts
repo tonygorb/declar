@@ -37,7 +37,12 @@ export function leftOut(captures: LeftOutCapture[], agent: string): LeftOut | un
 }
 
 /** An app's error can repeat a key or a database address with its password: neither goes in words made to be pasted */
-export const withoutSecrets = (text: string) => text.replace(/(\w+:\/\/)[^\s/@]+@/g, '$1…@').replace(/\b(?:sk|pk|rk|ghp|gho|github_pat|xox[abp]|AKIA|AIza|eyJ)[-_\w.*]{6,}/g, '…').replace(/[\w+/=-]{32,}/g, word => /\d/.test(word) && /[a-z]/i.test(word) ? '…' : word)
+export const withoutSecrets = (text: string) => text
+  .replace(/(\w+:\/\/)\S+@/g, '$1…@').replace(/(\w+:\/\/)[^\s/:@]+:(?!\d+(?:[/\s?#]|$))\S+/g, '$1…')
+  .replace(/\b(bearer|basic)\s+[\w+/=.~-]{6,}/gi, '$1 …')
+  .replace(/((?:pass(?:word|wd|phrase)?|pwd|secret|token|api[-_ ]?key|access[-_ ]?key|private[-_ ]?key|authorization|cookie)["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|(?!Bearer |Basic )[^\s,;&}]+)/gi, '$1…')
+  .replace(/\b(?:sk|pk|rk|gh[pousr]|github_pat|glpat|whsec|npm|xox[abeprs]|AKIA|ASIA|AIza|eyJ)[-_\w.*]{6,}/g, '…')
+  .replace(/[\w+/=-]{32,}/g, word => /\d/.test(word) && /[a-z]/i.test(word) ? '…' : word)
 
 /** The request for the person's own agent. It names each page, what the app said and its file, and never asks for a check to be
  *  switched off: a page that needs a sign-in is not in it */

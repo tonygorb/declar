@@ -2,6 +2,7 @@
 // links on the first one, and photographs each in Light (and Dark when the system has it) with Playwright. In each
 // capture it marks what the page uses: the system's tokens (rules that read them, counted on visible elements), the
 // system's components, and values written out where a token fits (Check's findings), with where they sit on the image.
+import { withoutSecrets } from '../shared/left-out.ts'
 import type { Box as ShutIn } from './box.ts'
 import { createServer } from 'node:net'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
@@ -302,7 +303,7 @@ export async function shoot(context: any, url: string, file: string, dark: boole
   /** opened: the page stands and is about to be kept, unless this throws; taken: its picture and marks are done, and it is still open */ also?: { opened?: (page: any, http: number, errors: string[]) => Promise<void>; taken?: (page: any, marks: Marks, found: Candidate[][]) => Promise<void> }): Promise<Marks> {
   const page = await context.newPage()
   const errors: string[] = []
-  page.on('pageerror', (error: Error) => { if (errors.length < 5) errors.push(error.message.split('\n')[0].slice(0, 300)) })
+  page.on('pageerror', (error: Error) => { if (errors.length < 5) errors.push(withoutSecrets(error.message.split('\n')[0].slice(0, 4000)).slice(0, 300)) })
   try {
     await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' })
     const answer = await page.goto(url, { waitUntil: 'load', timeout })

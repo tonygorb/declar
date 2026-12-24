@@ -66,6 +66,12 @@ test('a page is named by what it is, not by the words of a link that happens to 
 test('an error that repeats a key or a password is copied without it', () => {
   assert.equal(withoutSecrets('Invalid API Key provided: sk_test_51H8abcDEF'), 'Invalid API Key provided: …')
   assert.equal(withoutSecrets('connect postgres://admin:hunter2@db.local:5432/app'), 'connect postgres://…@db.local:5432/app')
+  assert.equal(withoutSecrets('connect postgres://admin:hun/ter@2@db.local/app'), 'connect postgres://…@db.local/app')
+  assert.equal(withoutSecrets('open redis://default:hunter2'), 'open redis://…')
+  assert.equal(withoutSecrets('Login failed: password=hunter2, user=app'), 'Login failed: password=…, user=app')
+  assert.equal(withoutSecrets('{"api_key":"short1"}'), '{"api_key":…}')
+  assert.equal(withoutSecrets('Authorization: Bearer abc123def'), 'Authorization: Bearer …')
+  assert.equal(withoutSecrets('fetch http://localhost:3000/api failed'), 'fetch http://localhost:3000/api failed')
   assert.equal(withoutSecrets('Bad token a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8'), 'Bad token …')
   assert.equal(withoutSecrets('Cannot read properties of undefined (reading map)'), 'Cannot read properties of undefined (reading map)')
 })

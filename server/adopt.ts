@@ -30,7 +30,7 @@ import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { aliasChains, pagePath, withAliases } from './capture.ts'
 import { choicesOf, componentDoc } from './props.ts'
-import { addressName, leftOut } from '../shared/left-out.ts'
+import { addressName, leftOut, withoutSecrets } from '../shared/left-out.ts'
 import { Album, picturesOf } from './pictures.ts'
 import { appPages, filled, isPattern, languageOf, never, ownPassword, pageAt, signInPath } from './pages.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Marks, type Probe, type Running } from './capture.ts'
@@ -778,8 +778,10 @@ async function whatElse(page: any, item: Capture, http: number, errors: string[]
     return { password: [...document.querySelectorAll('input[type="password"]')].some(shown), fields: [...document.querySelectorAll('input:not([type="hidden"]), textarea, select')].filter(shown).length, links: [...document.querySelectorAll('a[href]')].filter(shown).length,
       lost: /\b404\b|not found|doesn.t exist|does not exist/i.test(document.title + ' ' + document.body.innerText.slice(0, 600)),
       blank: !document.body.innerText.trim() && ![...document.querySelectorAll('img, svg, canvas, video, iframe, input, button')].some(shown),
-      ...(next || vite || pack ? { error: (said?.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 300) || 'An error covers the page' } : {}) }
+      ...(next || vite || pack ? { error: (said?.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 4000) || 'An error covers the page' } : {}) }
   })
+  // Before it is cut: a key cut in half isn't known as one
+  if (seen.error) seen.error = withoutSecrets(seen.error).slice(0, 300)
   const path = (url: URL) => pagePath(url).replace(/\/$/, '') || '/', moved = at.origin !== asked.origin || path(at) !== path(asked)
   // Sent to a sign-in, or shown one in the page's place. The first page may be the sign-in itself: then it is that screen
   const sent = moved && (at.origin !== asked.origin || signInPath.test(path(at)) || seen.password)
