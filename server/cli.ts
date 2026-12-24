@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { exportSystem } from '../shared/system.ts'
 import { addAgentFolders, startAside } from './platform.ts'
@@ -59,7 +59,9 @@ try {
       const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
       const system = repo && existsSync(join(repo.path, systemFile)) ? systemFile : 'none yet'
       console.log(['Declar ' + version + ' · beta', 'System   ' + system, 'Open     ' + url, 'Stop     Ctrl+C'].join('\n'))
-      if (!values['no-browser']) {
+      // DECLAR_OPEN_LOG takes the page instead of a browser, as in gh.ts
+      if (!values['no-browser'] && process.env.DECLAR_OPEN_LOG) appendFileSync(process.env.DECLAR_OPEN_LOG, url + '\n')
+      else if (!values['no-browser']) {
         const browser = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open'
         startAside(browser, [url])
       }
