@@ -6,7 +6,7 @@
 // - DECLAR_OPEN_LOG is set, so Declar writes the pages it would open to a file and never opens Terminal or a browser.
 // - The temporary folder is one inside that scratch folder, so everything a run makes there goes with it. The process that
 //   made the scratch folder removes it when it passes. It stays after a failure or with DECLAR_KEEP_TEMP=1, and its path is printed.
-import { accessSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { accessSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
@@ -29,7 +29,13 @@ if (!process.env.DECLAR_SAFE_ENV) {
   // Windows makes links only for admins
   if (windows) copyFileSync(process.execPath, join(nodeBin, 'node.exe')); else symlinkSync(process.execPath, join(nodeBin, 'node'))
   const kept = (process.env.PATH || '').split(delimiter).filter(dir => dir && dir !== standInBin && !realTools.some(tool => existsSync(join(dir, tool)) || inFolder(dir, tool)))
-  process.env.PATH = [nodeBin, ...kept].join(delimiter)
+  // A Linux may keep a real gh in /usr/bin, beside git and sh (GitHub's own machines do): then links to all but the real tools stand in
+  const system = (process.env.PATH || '').split(delimiter).some(dir => ['/usr/bin', '/bin'].includes(dir) && !kept.includes(dir)) && join(scratch, 'system-bin')
+  if (system) {
+    mkdirSync(system)
+    for (const name of readdirSync('/usr/bin')) if (!realTools.includes(name)) symlinkSync(join('/usr/bin', name), join(system, name))
+  }
+  process.env.PATH = [nodeBin, ...kept, ...system ? [system] : []].join(delimiter)
   process.env.HOME = join(scratch, 'home'); mkdirSync(process.env.HOME)
   if (windows) process.env.USERPROFILE = process.env.HOME
   process.env.DECLAR_OPEN_LOG = join(scratch, 'opened.txt')

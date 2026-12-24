@@ -15,6 +15,7 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     # Windows runs the tests to show what fails; many start stand-ins written for a Mac or Linux shell, so it doesn't block yet
     continue-on-error: ${{ matrix.os == 'windows-latest' }}
     steps:
@@ -32,6 +33,7 @@ jobs:
   # The file npm would publish, installed and run as a stranger gets it, on each system and on the oldest and newest Node we name
   pack:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,6 +57,7 @@ jobs:
         os: [macos-latest, windows-latest, ubuntu-latest]
         node: ['22.19.0', '24']
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
