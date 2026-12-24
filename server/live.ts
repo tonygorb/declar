@@ -344,7 +344,8 @@ export default async env => {
   return { ...app, appType: "spa", plugins: [closed, ...plugins], server: { ...app.server, proxy: undefined } };
 };
 `
-type Set = { files: Map<string, string>; /** The page's address in the app */ page: string; base: string; /** Where Next puts what it makes */ dist: string }
+type Set = { files: Map<string, string>; /** The page's address in the app */ page: string; base: string; /** Where Next puts what it makes */ dist: string; /** The file with the mark that says how new the page is: only Next has one */ marked?: string }
+const mark = 'declar-turn-'
 const slug = (id: string, i: number) => 'e' + i + '-' + id.replace(/[^\w-]+/g, '-')
 /** The files that make the copy open on a component: written in the copy only */
 export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<string, Example>, /** The project's own system, as a stylesheet */ system = ''): Set {
@@ -378,7 +379,7 @@ export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<st
       page = own(pages + '/declar-live' + end)
     }
     // Loaded in the browser alone: Next never runs an example on its server
-    files.set(page, `"use client";\n${typed ? '// @ts-nocheck\n' : ''}import dynamic from "next/dynamic";\nconst Stage = dynamic(() => import(${JSON.stringify(from(page, folder + '/stage'))}), { ssr: false });\nexport default function Page() { return <Stage /> }\n`)
+    files.set(page, `"use client";\n${typed ? '// @ts-nocheck\n' : ''}import dynamic from "next/dynamic";\nconst Stage = dynamic(() => import(${JSON.stringify(from(page, folder + '/stage'))}), { ssr: false });\nexport default function Page() { return <><Stage /><template data-declar="${mark}0" /></> }\n`)
     // From 16 on a page in development waits for its server over a socket before it starts, and the frame has none
     if (kind.major >= 16) {
       const at = config ?? own('next.config.mjs'), kept = at.replace(/\.config\.(\w+)$/, '.config.declar.$1'), old = /\bmodule\.exports\b/.test(settings), name = './' + posix.basename(kept).replace(/\.m?ts$/, '')
@@ -386,7 +387,7 @@ export function setFor(repo: Repo, root: string, kind: Kind, examples: Record<st
       const set = 'const set = own => ({ ...own, experimental: { ...(own && own.experimental), reactDebugChannel: false } });\n', give = 'async (...given) => set(await (typeof own === "function" ? own(...given) : own));\n'
       files.set(at, (at.endsWith('ts') ? '// @ts-nocheck\n' : '') + (old ? 'const own = require(' + JSON.stringify(name) + ');\n' + set + 'module.exports = ' + give : 'import own from ' + JSON.stringify(name) + ';\n' + set + 'export default ' + give))
     }
-    return { files, page: base + '/declar-live', base, dist: /\bdistDir:\s*(['"])([\w./-]+)\1/.exec(settings)?.[2] ?? '.next' }
+    return { files, page: base + '/declar-live', marked: page, base, dist: /\bdistDir:\s*(['"])([\w./-]+)\1/.exec(settings)?.[2] ?? '.next' }
   }
   const html = kind.name === 'vite' ? textAt(repo, own('index.html')) : ''
   if (kind.start) {
@@ -733,7 +734,7 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
     let used = kind.name === 'vite' ? await warm(port, set.page, signal, names()) : new Set<string>()
     // The person goes on working: what changed in the project since is brought over before a component is shown
     const stamps = () => new Map(repoFiles(repo, ['*'], 1_000_000).map(f => [f, stamp(join(repo.path, f))]))
-    let had = stamps()
+    let had = stamps(), turn = 0
     /** Vite answers with a file as it was until it hears that it changed, which takes longer on a busy computer. So each changed file the page
      *  uses is asked for until its answer is another one. One that only reads the same is waited for a moment and then left */
     const answers = async (files: string[]) => {
@@ -757,7 +758,15 @@ export async function runCopy(repo: Repo, root: string, examples: () => Record<s
       place(next.files)
       // A new example or an edit can bring in a package the copy hasn't made ready yet
       if (kind.name === 'vite') { await new Promise(done => setTimeout(done, 400)); await noticed(before); used = await warm(port, set.page, signal, names()) }
-      else for (let i = 0; i < 20; i++) { if (await page() < 500) break; if (!leaveOut()) await new Promise(done => setTimeout(done, 400)) }
+      else {
+        // Next answers with the page as it was until it hears of the change. So the page's mark is changed last, and the page asked for until it has the new one
+        const now = mark + ++turn + '"'
+        if (next.marked) placeIn(dir, next.marked, next.files.get(next.marked)!.replace(mark + '0"', now))
+        for (const until = Date.now() + 15_000; Date.now() < until && !over && !signal.aborted; await new Promise(done => setTimeout(done, 200))) {
+          if (await page() >= 500) leaveOut()
+          else if (!next.marked || (await askDev(port, set.page)).text.includes(now)) break
+        }
+      }
       holds = versionsOf(given)
     }
     // Many components open at once: they wait for the same update

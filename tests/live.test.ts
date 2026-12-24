@@ -89,6 +89,8 @@ test('a Next app with a pages folder opens on the component: its stylesheets sta
   assert.match(set.files.get('pages/_app.tsx')!, /import "\.\.\/styles\/a\.css"/)
   assert.doesNotMatch(set.files.get('pages/_app.tsx')!, /Room/)
   assert.match(set.files.get('pages/declar-live.tsx')!, /ssr: false/)
+  // The page says how new it is, in what Next itself writes: that is how Declar knows Next has heard of an edit
+  assert.equal(set.marked, 'pages/declar-live.tsx'); assert.match(set.files.get(set.marked!)!, /<Stage \/><template data-declar="declar-turn-0" \/>/)
 })
 test('the door fetches only the Google stylesheets the app itself names', async () => {
   const fonts = googleFonts('http://door'), was = globalThis.fetch, asked: string[] = []
