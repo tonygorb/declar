@@ -118,7 +118,7 @@ export const shownIn = (modes: string[]) => modes.find(m => m.toLowerCase() === 
 /** Both tries failed: why, and a fix to ask for where one could help (design cp-one-cant) */
 const Unshown = ({ className, name, cant, onAsk }: { className: string; name: string; cant: { say: string; fix: boolean }; onAsk?: () => void }) => <div className={cx(className, 'none')}><b>Can’t be shown yet</b><span>{cant.say}</span>
   {cant.fix && onAsk && <button className="d-btn primary" aria-label={'Ask Declar to fix ' + name} onClick={event => { event.preventDefault(); event.stopPropagation(); onAsk() }}>Ask Declar to fix</button>}</div>
-export const fixAsk = (name: string) => 'Fix ' + name + ' so it can be shown live.'
+export const fixAsk = (name: string, say: string) => 'Fix ' + name + ' so it can be shown live. ' + say + '.'
 export function Components(p: AreaProps) {
   const { workspace } = p
   const { system } = workspace
@@ -151,7 +151,7 @@ export function Components(p: AreaProps) {
   if (!live) shown.sort((a, b) => Number(!usages.get(a[0])?.first) - Number(!usages.get(b[0])?.first))
   const about = (id: string, item: { name: string; source: string }) => <>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <><Icon name="warning" size={14} />Source file missing</> : found?.has(item.source) ? caption(found.get(item.source)!) : usages.get(id)?.count ? usedLine(usages.get(id)!) : item.source}</>
   // A phone shows the reason alone until its frame is approved
-  const Cant = ({ id, name }: { id: string; name: string }) => <Unshown className={cx(json ? 't' : 'stage', 'ltile')} name={name} cant={live!.components[id].cant!} onAsk={p.onAsk && !p.readOnly && !p.compact ? () => p.onAsk!(fixAsk(name), ['component:' + id]) : undefined} />
+  const Cant = ({ id, name }: { id: string; name: string }) => <Unshown className={cx(json ? 't' : 'stage', 'ltile')} name={name} cant={live!.components[id].cant!} onAsk={p.onAsk && !p.readOnly && !p.compact ? () => p.onAsk!(fixAsk(name, live!.components[id].cant!.say), ['component:' + id]) : undefined} />
   // With none, no mode to show them in: "0 components" and no picker (sc-components-empty, build questions 16 Dec 23:00)
   return <Frame p={p}>{p.bar}
     <PageHeadShim title="Components" line={line} acts={running ? <LiveMode modes={modes} mode={mode} setMode={setMode} /> : inMode && !read ? <ModePick modes={modes} mode={mode} setMode={setMode} /> : undefined}
@@ -226,7 +226,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
       <div className="body lpage">
         {item.description && <div className="prose"><p>{item.description}</p></div>}
         {runs ? <LiveBody key={id} repo={workspace.repo.id} id={id} name={item.name} live={live} doc={own} dark={darkMode(mode)} found={found} usage={usage} />
-          : <section className="sec">{live.state !== 'ready' ? <LiveRow live={live} /> : info?.cant ? <Unshown className="live lg ltile" name={item.name} cant={info.cant} onAsk={p.onAsk && !p.readOnly ? () => p.onAsk!(fixAsk(item.name), ['component:' + id]) : undefined} /> : <div className="live lg" />}</section>}
+          : <section className="sec">{live.state !== 'ready' ? <LiveRow live={live} /> : info?.cant ? <Unshown className="live lg ltile" name={item.name} cant={info.cant} onAsk={p.onAsk && !p.readOnly ? () => p.onAsk!(fixAsk(item.name, info.cant!.say), ['component:' + id]) : undefined} /> : <div className="live lg" />}</section>}
         <section className="sec"><div className="sh"><h2>Source</h2><small>{own.source.file}</small></div><div className="code src"><pre tabIndex={0} aria-label={'Source of ' + item.name}><Highlighted text={own.source.text} lang={langOf(own.source.file)} /></pre><Copy text={own.source.text} /></div></section>
         {chips.names.length + chips.code.length > 0 && <section className="sec"><div className="sh"><h2>Tokens</h2><small>{chips.names.length + chips.code.length}</small></div>
           <div className="tchips">{chips.names.map(name => { const key = system.tokens[name] ? name : name.replace(/-/g, '.'); return <span className="d-alias" key={name}>{system.tokens[key]?.type === 'color' ? <span className="d-sw" style={{ background: css(system, key, mode || undefined) }} /> : <Icon name="link-simple" size={12} />}{name}</span> })}
