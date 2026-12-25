@@ -19,5 +19,7 @@ Fixed:
 
 - Saving a color now changes your stylesheet when its only theme is set through a selector, such as `[data-theme="paper"]` or `:root, .dark`. Before, only `.declar/system.json` changed.
 - A theme written as `:root.light`, `:root.dark` or `html.dark` is now read as that theme, and saving changes its own line. Before, it was read as the default theme or left out.
+- When a saved value doesn't reach your stylesheet, Declar now says so, and gives you a request to copy for your agent. Before, it didn't tell you.
+- Import from code now says how many names it left out because they don't have a value in every mode.
 
 Beta: expect rough edges. Declar is built on a Mac and tested most there. Its automatic tests also pass on Windows and Linux, but few people have used it there yet. Declar is AGPL-3.0.
