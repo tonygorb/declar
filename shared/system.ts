@@ -155,6 +155,8 @@ export type Proposal = Draft & {
   reason?: string
   /** D117: the app's stylesheet lines this change edits so the app shows its tokens (sc-reach-apply-css), one entry per file */
   writeBack?: import('./css-writeback.ts').WriteBack[]
+  /** Applied, and the app's stylesheet still has the old value on these lines: Declar couldn't write them. Read again each time */
+  missed?: import('./css-writeback.ts').Missed[]
   /** A person's own edits saved from the token panel, applied at once; saves in a row join this one version (sc-entry-saved) */
   own?: true
   published?: { number: number; url: string; state: 'open' | 'merged' | 'closed'; branch?: string; /** D129: still a draft on GitHub; Ready for review on the change page clears it */ draft?: boolean; /** D134: the branch whose own commits Publish left out, and how many */ left?: { from: string; commits: number }; /** How many of the branch's own commits went along */ took?: number }

@@ -6,14 +6,14 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { applyChanges, wholeFile, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token } from '../shared/system.ts'
+import { applyChanges, wholeFile, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token, valueIn } from '../shared/system.ts'
 import { editedLine, stuckLine } from '../shared/color-roles.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, initialOf, noGitLine, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, reverseOne, revertDraft, summaryText } from '../shared/changes.ts'
-import { mergeLineEdits, syncAddedLines, writeBack, type Resolve } from '../shared/css-writeback.ts'
+import { mergeLineEdits, missedValues, syncAddedLines, writeBack, type Resolve } from '../shared/css-writeback.ts'
 import { hasPair } from '../shared/css-tokens.ts'
 import { loadedSheets, pageScheme } from './loaded.ts'
 import { devScripts } from './capture.ts'
@@ -351,7 +351,8 @@ function starterText() {
 const proposals = (repo: Repo) => read<Proposal[]>(area(repo, 'proposals.json'), [])
 export function workspace(repo: Repo): Workspace {
   const source = readSystem(repo)
-  const history = proposals(repo).map(item => item.status === 'pending' && item.appliedRevision === source.revision ? { ...item, status: 'applied' as const } : item)
+  const list = proposals(repo).map(item => item.status === 'pending' && item.appliedRevision === source.revision ? { ...item, status: 'applied' as const } : item)
+  const history = list.some(item => item.missed) ? list.map(item => item.missed ? { ...item, missed: missedNow(repo, item, source.system, olderThan(list, item)) } : item) : list
   const published = publicationState(repo)
   // An app (a dev script runs it): Preview shows its own captured screens, never the sample (D118, sc-std-preview)
   const app = devScripts(repo).some(item => !item.storybook)
@@ -456,6 +457,24 @@ function stylesheetLines(repo: Repo, item: Proposal, system: System, origin?: Pr
   const files = kept.map(file => file.path).join(' and ')
   const note = files + ' ' + (kept.length > 1 ? 'hold ' : 'holds ') + (tokens === 1 ? 'this token' : 'these ' + (count[tokens] ?? tokens) + ' tokens') + ', so the same lines change there, written the way the file writes them.'
   return { ...item, changes, before, writeBack: kept, rationale: item.rationale.includes(note) ? item.rationale : item.rationale.trimEnd() + ' ' + note }
+}
+
+/** The applied changes made before one, the newest first */
+const olderThan = (list: Proposal[], item: Pick<Proposal, 'id'> & Partial<Proposal>) => { const at = (p: Partial<Proposal>) => p.decided ?? p.created ?? ''; return list.filter(p => p.id !== item.id && p.status === 'applied' && at(p) < at(item)).sort((a, b) => at(b).localeCompare(at(a))) }
+/** The values of an applied change that the app's stylesheets still have as they were, while the system holds the change's own */
+function missedNow(repo: Repo, item: Pick<Proposal, 'changes' | 'before'>, system: System, earlier: Proposal[] = []) {
+  const holds = (change: Change, mode?: string) => { const token = change.kind === 'token' ? system.tokens[change.id] : undefined; return !!token && JSON.stringify(valueIn(token, mode)) === JSON.stringify(valueIn((change as { value: Token }).value, mode)) }
+  if (!item.changes.some((change, i) => change.kind === 'token' && change.value && item.before[i])) return undefined
+  // A value saved over one that didn't reach the stylesheet either: the line still has the one before that
+  const before = item.changes.map((change, i) => {
+    let was = item.before[i]
+    for (const older of earlier) if (change.kind === 'token' && older.missed?.some(value => value.token === change.id)) was = older.before[older.changes.findIndex(other => other.kind === 'token' && other.id === change.id)] ?? was
+    return was
+  })
+  const modes = modesOf(system), sheets = stylesheets(repo)
+  const missed = missedValues(sheets, item.changes, before, modes, sheets.some(sheet => hasPair(sheet.text)) ? pageScheme(repo) : '', resolver(system, []))
+    .filter(value => holds(item.changes.find(change => change.kind === 'token' && change.id === value.token)!, value.mode === (modes[0] ?? 'Default') ? undefined : value.mode))
+  return missed.length ? missed : undefined
 }
 
 const waitsForCheck = (origin?: Proposal['origin']) => origin?.kind === 'color-roles' && origin.values?.state === 'ask'
@@ -756,6 +775,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       if (item.revertOf) namesStillUsed(repo, edits)
       putCode(edits, () => writeText(join(repo.path, systemFile), text))
       noteApproved(repo, text)
+      item.missed = missedNow(repo, item, updated, olderThan(source.proposals, item))
       // Next's dev server, off right now, starts with the styles it kept when the stylesheet and other files changed together. Saving
       // the stylesheet as it is doesn't make it read it again; any change does (measured on 16.2.4)
       const files = item.changes.flatMap(change => change.kind === 'code' && change.value ? [change.id] : []), sheet = files.length > 1 ? files.find(file => file.endsWith('.css') && nextDevRan(join(repo.path, file))) : undefined
@@ -834,11 +854,14 @@ export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
     const writeBackRows = [...files.values()].filter(file => file.rows.length)
     const next: Proposal | undefined = version.changes.some(change => change.kind !== 'code') ? { ...(joins ? latest : item), ...titled, ...version, id, status: 'applied', own: true, decided: new Date().toISOString(), appliedRevision: digest(text), ...(writeBackRows.length ? { writeBack: writeBackRows } : { writeBack: undefined }) } : undefined
     putCode(code, () => writeText(join(repo.path, systemFile), text))
+    const older = olderThan(all, { id: '', decided: new Date().toISOString() }).filter(p => p.id !== id)
+    if (next) next.missed = missedNow(repo, next, updated, older)
     write(area(repo, 'proposals.json'), next ? [next, ...rest] : rest)
     // Declar wrote it: the approved file from now on (fa14cb5's outside-edit check)
     noteApproved(repo, text)
     if (next) saveVersion(repo)
-    return { version: next?.id, undo }
+    const missed = missedNow(repo, plain, updated, joins ? [latest, ...older] : older)
+    return { version: next?.id, undo, ...(missed ? { missed } : {}) }
   })
 }
 /** Where the repo and the apps connected to it still write var(--<old name>) (13:35): "Code that still uses var(--x):

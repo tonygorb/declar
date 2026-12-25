@@ -8,12 +8,15 @@ import type { AgentId } from '../../server/agents.ts'
 import { Brand, Icon } from './icons.tsx'
 import { areas, type Area } from './route.ts'
 import { AreaBar } from './shell.tsx'
+import { Copy } from './code-block.tsx'
+import { oldRequest, plural } from './model.ts'
+import type { Missed } from '../../shared/css-writeback.ts'
 
 export const Empty = ({ icon, text, action, onAction }: { icon: string; text: ReactNode; action?: string; onAction?: () => void }) =>
   <div className="d-empty"><Icon name={icon} /><span>{text}</span><span className="sp" />{action && <button className="d-btn on-window" onClick={onAction}>{action}</button>}</div>
 
-export const Banner = ({ icon, text, action, onAction, busy }: { icon: ReactNode; text: ReactNode; action?: string; onAction?: () => void; busy?: boolean }) =>
-  <div className="d-banner">{typeof icon === 'string' ? <Icon name={icon} size={14} /> : icon}<span>{text}</span><span className="sp" />{action && <button className="d-btn on-window" disabled={busy} onClick={onAction}>{action}</button>}</div>
+export const Banner = ({ icon, text, action, onAction, busy, copy }: { icon: ReactNode; text: ReactNode; action?: string; onAction?: () => void; busy?: boolean; /** What its Copy request button copies */ copy?: string }) =>
+  <div className="d-banner">{typeof icon === 'string' ? <Icon name={icon} size={14} /> : icon}<span>{text}</span><span className="sp" />{action && <button className="d-btn on-window" disabled={busy} onClick={onAction}>{action}</button>}{copy && <Copy text={copy} className="d-btn on-window">Copy request</Copy>}</div>
 
 // ---------- Loading: the page keeps its shape; rows fill in (sc-color-tokens-loading)
 export function Loading({ id, area, view, bars }: { id: string; area: Area; view?: string; bars: boolean }) {
@@ -58,6 +61,12 @@ export function EngineBanner({ provider, connections, onSwitch, onSignIn }: {
 // ---------- Out of date: the system changed since a change was drafted, so Apply is off until it is redrafted (sc-change-stale)
 export function StaleBanner({ onRedraft, busy }: { onRedraft: () => void; busy?: boolean }) {
   return <div style={{ marginBottom: 24 }}><Banner icon="warning" text="The system changed since this was drafted." action="Ask Declar to redraft" onAction={onRedraft} busy={busy} /></div>
+}
+
+/** An applied change whose values didn't all reach the app's stylesheet (sc-change-applied-some): it goes once the stylesheet has them */
+export function OldValues({ missed, modes, agent = providerNames.claude }: { missed: Missed[]; modes: string[]; agent?: string }) {
+  const n = missed.length
+  return <div style={{ marginBottom: 24 }}><Banner icon="warning" text={'Your app still has ' + plural(n, 'old value') + '. ' + agent + ' may be able to fix ' + (n === 1 ? 'this' : 'these') + ' in your code.'} copy={oldRequest(missed, modes)} /></div>
 }
 
 // ---------- What the open page watches (an agent at work: sc-overview-agent): the service answering, the system file on disk, an agent at work

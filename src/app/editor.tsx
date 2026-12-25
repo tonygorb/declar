@@ -17,7 +17,7 @@ import { Icon } from './icons.tsx'
 import { InfoTip } from './info-tip.tsx'
 import { emptyIcon } from './pages.tsx'
 import { Spotlight, type Shown } from './spotlight.tsx'
-import { isBreakpoint, areaOf, css, plural, tokensIn } from './model.ts'
+import { isBreakpoint, areaOf, css, oldValue, plural, tokensIn } from './model.ts'
 import type { Area } from './route.ts'
 import { Dialog, Popover, Select, cx, toast, useDiscard } from './shell.tsx'
 
@@ -138,13 +138,13 @@ function TokenEditor({ workspace, id, close, saved, onReview, onSpot, mode: view
     if (!result.draft) return
     setBusy(true)
     try {
-      const { undo } = await api.ownEdit(workspace.repo.id, result.draft)
+      const { undo, missed } = await api.ownEdit(workspace.repo.id, result.draft)
       saving.current = true
       if (name.trim() !== id) moved?.()
       await saved()
       // A rename moves the token: its old entry is gone, so the panel closes on the saved toast, with nothing to discard
       if (name.trim() === id) { setBusy(false); saving.current = false }
-      toast(<>Saved <b>{name.trim() || id}</b> · not published yet</>, { label: 'Undo', run: () => void api.ownEdit(workspace.repo.id, undo).then(() => saved(), e => toast((e as Error).message)) })
+      toast(<>Saved <b>{name.trim() || id}</b> · {missed ? oldValue(missed, modesOf(system)) : 'not published yet'}</>, { label: 'Undo', run: () => void api.ownEdit(workspace.repo.id, undo).then(() => saved(), e => toast((e as Error).message)) })
     } catch (e) { setError((e as Error).message); setBusy(false) }
   }
   const same = mode !== first ? 'Same as ' + first : ''

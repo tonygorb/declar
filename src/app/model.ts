@@ -1,5 +1,6 @@
 // What the pages read from a system: which tokens belong to which area, counts, versions, and the values the specimens draw.
 import { shortPath } from '../../shared/platform.ts'
+import type { Missed } from '../../shared/css-writeback.ts'
 import { applyChanges, cssValue, inOrder, type Proposal, modesOf, resolveToken, valueIn, type System, type Token, keptWhole } from '../../shared/system.ts'
 import { valueText } from '../../shared/tokens.ts'
 import { versionOf, type ChatMessage, type Workspace } from '../../shared/workspace.ts'
@@ -272,7 +273,7 @@ export const isCorner = (key: string) => /(^|[.-])(radius|radii|rounded|corner)|
 /** D126 C1 (sc-d126-c1-applied): an applied, unpublished change says which of the app's files it wrote, or that it wrote none */
 /** D142, decided overnight 22 Dec: an import says what Apply writes before you press it (test round 9: six testers feared for their code) */
 export const writesNote = (proposal: Parameters<typeof wroteNote>[0]) => proposal.status === 'pending' && !proposal.changes.some(c => c.kind === 'code') ? 'Apply writes .declar/system.json. Your app’s code isn’t touched.' : wroteNote(proposal)
-export function wroteNote(proposal: { status: string; origin?: Proposal['origin']; published?: unknown; changes: { kind: string; id: string }[]; writeBack?: { path: string }[] }) {
+export function wroteNote(proposal: { status: string; origin?: Proposal['origin']; published?: unknown; changes: { kind: string; id: string }[]; writeBack?: { path: string }[]; missed?: unknown[] }) {
   // Said on every change that edits the app's code, before and after (23 Dec: "so we wont break their apps")
   const code = new Set(proposal.changes.filter(c => c.kind === 'code').map(c => c.id)).size
   // A cleanup that asks to be checked in the app says what became of that (sc-clean-change-run, -change, -later, -colors)
@@ -282,10 +283,21 @@ export function wroteNote(proposal: { status: string; origin?: Proposal['origin'
   if (proposal.status === 'pending' && code) return 'Apply edits ' + plural(code, 'file') + ' in your app. Declar doesn’t build it or compare its screens, so look at it before you publish.'
   if (proposal.status !== 'applied' || proposal.published) return undefined
   const files = [...new Set([...proposal.changes.filter(c => c.kind === 'code').map(c => c.id), ...(proposal.writeBack ?? []).map(f => f.path)])]
-  if (!files.length) return 'Wrote .declar/system.json. Your app’s code isn’t touched; Publish sends it for review.'
+  // Values whose lines Declar couldn't write: the app still has the old ones, so it never says the app shows the change
+  const missed = proposal.missed?.length ?? 0
+  if (!files.length) return missed ? 'Wrote .declar/system.json. Publish sends it for review.' : 'Wrote .declar/system.json. Your app’s code isn’t touched; Publish sends it for review.'
   const lead = files.find(f => /\.(css|scss|sass|less|pcss)$/.test(f)) ?? files[0], rest = files.length - 1
-  return 'Wrote ' + lead + (rest === 1 ? ' and ' + files.find(f => f !== lead) : rest ? ' and ' + plural(rest, 'file') : '') + '. Your app shows it now.' + (checked === 'done' ? '' : ' Declar didn’t build it or compare its screens, so look at it before you publish.')
+  return 'Wrote ' + lead + (rest === 1 ? ' and ' + files.find(f => f !== lead) : rest ? ' and ' + plural(rest, 'file') : '') + (missed ? ', except ' + plural(missed, 'value') + '.' : '. Your app shows it now.') + (checked === 'done' ? '' : ' Declar didn’t build it or compare its screens, so look at it before you publish.')
 }
+
+/** "the old value", or the modes it is still old in when others took it: "the old Dark value" */
+export function oldValue(missed: Missed[], modes: string[]) {
+  const old = modes.filter(mode => missed.some(value => value.mode === mode))
+  return 'your app still has the old ' + (old.length && old.length < modes.length ? old.join(' and ') + ' ' : '') + (old.length > 1 && old.length < modes.length ? 'values' : 'value')
+}
+/** What Copy request gives the person's agent: each value the stylesheet didn't take, with its line and both values */
+export const oldRequest = (missed: Missed[], modes: string[]) => 'Some values in my design system didn’t reach my app’s stylesheet. Set only these, and keep how the file writes its themes:\n'
+  + missed.map(value => '- ' + value.variable + (modes.length > 1 ? ' in ' + value.mode : '') + ', ' + value.path + ' line ' + value.line + ', from ' + value.now + ' to ' + value.after).join('\n') + '\nChange nothing else.'
 
 /** On a phone the conversation and the page are tabs, so what Declar's own replies place "on the right" is under Page. Only the
  *  sentences Declar writes about a change or a list are matched; the saved text stays, and so does "on the right" in any other. */

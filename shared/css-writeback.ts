@@ -212,6 +212,62 @@ function finder(all: Declaration[]) {
   return { of, value: (mode: string) => (name: string, anyMode?: boolean) => { const own = anyMode ? byName.get(name) : of(name, mode); return own?.length ? winner(own).win.value : undefined } }
 }
 
+/** The app's stylesheets, each with its declarations by the system's modes */
+function readSheets(files: { path: string; text: string }[], first: string, shown: string[], around: string) {
+  return files.map(file => {
+    const all = declarations(file.text, first, false, hasPair(file.text) ? around + '\n' + files.filter(other => other !== file).map(other => other.text).join('\n') : '')
+    // A stylesheet's only theme ([data-theme="paper"], or ":root, .dark" together) came in as the system's first mode, by no name
+    const base = all.some(d => !shown.includes(d.mode)) ? cssToResolver(file.text).base : undefined, theme = base && !shown.includes(base) ? base : undefined
+    const mine = theme ? all.map(d => d.mode === theme ? { ...d, mode: first } : d) : all
+    return { file, theme, mine, count: (file.text.match(/--[\w-]+\s*:/g) ?? []).length, lookup: finder(mine) }
+  })
+}
+
+/** A value the system holds and the app's stylesheet doesn't: the line that still has the old one */
+export type Missed = { path: string; line: number; variable: string; token: string; mode: string; now: string; after: string }
+/** The values of a saved change that didn't reach the stylesheets as they read now: a line sets the token, and still gives the old
+ *  value. Said only where a line is read to have it, so a token no stylesheet sets, or a mode it has no line for, is no old value */
+export function missedValues(files: { path: string; text: string }[], changes: Change[], before: (Change['value'])[], modes: string[], around = '', resolve?: Resolve): Missed[] {
+  const first = modes[0] ?? 'Default', shown = modes.length ? modes : [first], out: Missed[] = []
+  let sheets: ReturnType<typeof readSheets> | undefined
+  const same = (a: unknown, b: unknown) => {
+    if (JSON.stringify(a) === JSON.stringify(b)) return true
+    const [x, y] = [a, b].map(v => v && typeof v === 'object' && 'colorSpace' in v ? toRgb(v as DtcgColor) : undefined)
+    return !!x && !!y && (['r', 'g', 'b'] as const).every(k => Math.abs(x[k] - y[k]) < .003) && ((a as DtcgColor).alpha ?? 1) === ((b as DtcgColor).alpha ?? 1)
+  }
+  changes.forEach((change, i) => {
+    if (change.kind !== 'token' || !change.value || !before[i]) return
+    const now = change.value as Token, was = before[i] as Token, name = cssName(change.id)
+    for (const mode of shown) {
+      const a = valueIn(was, mode === first ? undefined : mode), b = valueIn(now, mode === first ? undefined : mode)
+      if (same(a, b)) continue
+      sheets ??= readSheets(files, first, shown, around)
+      const reads = (value: string, wanted: unknown) => { const found = readValue(value); return 'value' in found && same(found.value, wanted) }
+      const lines = sheets.flatMap(({ file, lookup }) => (lookup.of(name, mode) ?? []).map(d => ({ ...d, path: file.path })))
+      if (lines.some(d => reads(d.value, b))) continue
+      const old = lines.filter(d => reads(d.value, a))
+      // The line the browser uses, in the stylesheet that has the old value: it can be written in a way Declar can't read
+      let at: { path: string; line: number; value: string } | undefined = old.length ? { path: old[0].path, ...pick(winner(lines.filter(d => d.path === old[0].path)).win) } : undefined
+      // A block of the app's own kind (:root[data-preset="ink"]) or a value over several lines: no line of a mode Declar knows
+      if (!lines.length) for (const { file, mine } of sheets) {
+        const text = file.text.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ' ')), known = new Set(mine.filter(d => d.name === name).map(d => d.line)), lineAt = lineFinder(text)
+        for (const found of text.matchAll(new RegExp('(?<![\\w-])' + name + '\\s*:\\s*([^;{}]+)', 'g'))) if (!at && !known.has(lineAt(found.index)) && reads(found[1].replace(/\s+/g, ' ').trim(), a)) at = { path: file.path, line: lineAt(found.index), value: found[1].replace(/\s+/g, ' ').trim() }
+      }
+      if (at) out.push({ path: at.path, line: at.line, variable: name, token: change.id, mode, now: at.value, after: afterText(at.value, now, b, name => sheets!.some(sheet => sheet.lookup.value(mode)(name, true) !== undefined), resolve && (key => resolve(key, mode === first ? undefined : mode))) })
+    }
+  })
+  return out
+}
+const pick = ({ line, value }: { line: number; value: string }) => ({ line, value })
+/** The new value as CSS: in the line's own notation, or the way Declar's export writes it */
+function afterText(line: string, token: Token, value: unknown, declared: (name: string) => boolean, resolve?: (key: string) => unknown): string {
+  if (typeof value === 'string' && /^\{[^}]+\}$/.test(value)) {
+    const name = cssName(value.slice(1, -1)), comes = declared(name) ? undefined : resolve?.(value.slice(1, -1))
+    return comes === undefined || typeof comes === 'string' ? 'var(' + name + ')' : afterText(line, token, comes, declared)
+  }
+  return written(line, token, value) ?? valueText(token.type, value, key => 'var(' + cssName(key) + ')', true)
+}
+
 /** The stylesheet edits that carry a change's token values into the app (D117). `files` are the stylesheets Import from code reads;
  *  `modes` the system's modes, the first one being the bare :root. A token the files don't declare, or a value that can't be
  *  written the way its line writes it, changes only in the system file. One side of a light-dark() that can't be written by itself
@@ -220,12 +276,7 @@ export function writeBack(files: { path: string; text: string }[], changes: Chan
   const first = modes[0] ?? 'Default'
   const shown = modes.length ? modes : [first]
   const code: Change[] = [], report: WriteBack[] = []
-  const sheets = files.map(file => {
-    const all = declarations(file.text, first, false, hasPair(file.text) ? around + '\n' + files.filter(other => other !== file).map(other => other.text).join('\n') : '')
-    // A stylesheet's only theme ([data-theme="paper"], or ":root, .dark" together) came in as the system's first mode, by no name
-    const base = all.some(d => !shown.includes(d.mode)) ? cssToResolver(file.text).base : undefined, theme = base && !shown.includes(base) ? base : undefined
-    return { file, theme, count: (file.text.match(/--[\w-]+\s*:/g) ?? []).length, lookup: finder(theme ? all.map(d => d.mode === theme ? { ...d, mode: first } : d) : all) }
-  })
+  const sheets = readSheets(files, first, shown, around)
   // The theme a token's first value came from, or none: where that value stands, :root before a theme, else the biggest stylesheet
   // that sets it, as the import reads them (server/adopt.ts). Another theme's line stays as it is
   const bySize = [...sheets].sort((a, b) => b.count - a.count || a.file.path.localeCompare(b.file.path))

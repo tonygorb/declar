@@ -12,7 +12,7 @@ import { blocksOf, holdsExact, configPlaces, editedLine, stuckLine, listed, type
 import type { Workspace } from '../../shared/workspace.ts'
 import { leftLine, restLines, restOf } from '../../shared/left-colors.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
-import type { System } from '../../shared/system.ts'
+import { modesOf, type System } from '../../shared/system.ts'
 import { request } from '../api.ts'
 import { diffRows } from './check.tsx'
 import { nearby, type Around } from './diff-lines.ts'
@@ -25,7 +25,7 @@ import { partOf, placesLine, runsLine, valuesAsk, valuesEdited, valuesOf, values
 import { href } from './route.ts'
 import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
 import { ModePick, copy } from './areas-parts.tsx'
-import { Empty, StaleBanner } from './states.tsx'
+import { Empty, OldValues, StaleBanner } from './states.tsx'
 import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
 import './changes.css'
 import type { PublishPreview } from '../../server/publish.ts'
@@ -269,6 +269,8 @@ export function WriteBackRows({ workspace, proposal, files }: { workspace: Works
     // The files it edits beside the stylesheet, such as the classes a revised colors change swaps (test round 9, Priya: the page
     // named no page file, and she met those edits only in Publish)
     ...(others.length ? [{ key: 'others', icon: 'file-code', title: plural(others.length, 'file'), sub: 'the full diff · +' + lineCounts(others)[0] + ' −' + lineCounts(others)[1], many: true, detail: <CodeBlocks code={others} /> }] : []),
+    ...(proposal.missed?.length ? [{ key: 'missed', icon: 'eye-slash', title: 'Left as they are',
+      sub: proposal.missed.map(value => 'line ' + value.line + ': Declar can’t change ' + value.variable + ' there safely' + (new Set([...files, ...proposal.missed!].map(f => f.path)).size > 1 ? ' (' + value.path + ')' : '')).join('; ') }] : []),
     ...files.filter(file => file.left.length).map(file => ({ key: 'left:' + file.path, icon: 'eye-slash', title: 'Left as they are',
       sub: lineList([...new Set(file.left.map(l => l.line))]) + ': ' + [...new Set(file.left.map(l => l.why))].join('; ') + (files.length > 1 ? ' (' + file.path + ')' : '') }))]
   return <div className="pfl">{rows.map(row => <div className="pfw" key={row.key}><div className={cx('pf', !!row.detail && 'tap')} onClick={row.detail ? () => setOpen(open === row.key ? '' : row.key) : undefined}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.title}</b><small title={row.sub}>{row.sub}</small>
@@ -381,7 +383,8 @@ export function RevisedLine({ proposal, repo, onUndone, names: listed }: { propo
 }
 /** What a kind of change draws in its own way on the change page: a component cleanup's (parts.tsx) */
 export type OwnPage = { body: ReactNode; /** In the status line, before who and when */ before?: string; /** and after */ after?: string; /** In place of Reject and Apply, or none */ acts?: ReactNode; /** It can't be applied yet, so Apply isn't there */ noApply?: boolean; /** Under the status line */ note?: string; /** Its body holds the line about a dev server's kept styles, under its last rows */ tip?: true }
-export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, onReady, checks, you, fromCheck, own, acts: instead }: {
+export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, onReady, checks, you, agent, fromCheck, own, acts: instead }: {
+  /** The agent in use, by name */ agent?: string
   own?: OwnPage; /** In place of Reject and Apply, on a page that is otherwise its own */ acts?: ReactNode
   /** A fix for a Check finding (sc-check-readable-change): the line names what it changes, "1 token · by Declar" */ fromCheck?: boolean
   workspace: Workspace; /** The person's own name (Settings): a change they made reads "by you", as change-applied draws it */ you?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
@@ -460,6 +463,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {/* Under the actions that failed, not below a long list of tokens (journey sims round 2, Kai: Revert's error was off screen) */}
       {error && <p className="d-err" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
       {stale && <StaleBanner onRedraft={onRedraft} />}
+      {applied && !undone && !!proposal.missed?.length && <OldValues missed={proposal.missed} modes={modesOf(workspace.system)} agent={agent} />}
       {own ? own.body : second ? <SecondBody workspace={workspace} proposal={proposal} second={second} onPicked={onPicked} /> : proposal.origin?.kind === 'color-roles' && !proposal.revised?.summary && holdsExact(proposal) ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new

@@ -14,7 +14,7 @@ import { AgentMark, Icon, RepoTile, Tile, tileColor, type AgentName } from './ic
 import { plural } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
-import { StaleBanner } from './states.tsx'
+import { OldValues, StaleBanner } from './states.tsx'
 import { AppliedBar, ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, useCompact, useRowMenu } from './shell.tsx'
 
 // Each agent's own install page, for "How to install" when it isn't on this computer
@@ -118,7 +118,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
 
 // ---------- A change an outside agent drafted (sc-agent-draft): why, what changes, and what the agent did first
 const show = (token: Token | null | undefined) => { if (!token) return ''; try { return cssValue(resolveToken({ x: token }, 'x') as Token) } catch { return '' } }
-export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft, onPublish }: { workspace: Workspace; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; checks?: string; onRedraft: () => void; onPublish?: () => void }) {
+export function AgentDraft({ workspace, proposal, using, onDecide, checks, onRedraft, onPublish }: { workspace: Workspace; /** The agent in use, by name */ using?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; checks?: string; onRedraft: () => void; onPublish?: () => void }) {
   const [error, setError] = useState('')
   // D119: an agent's colors change carries its calls on the colors origin (sc-agent-draft)
   const roles = proposal.origin?.kind === 'color-roles' ? proposal.origin : undefined
@@ -146,6 +146,7 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft, o
     {compact && applied && <AppliedBar published={proposal.published} onPublish={onPublish}>{null}</AppliedBar>}
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
+      {applied && !!proposal.missed?.length && <OldValues missed={proposal.missed} modes={modesOf(workspace.system)} agent={using} />}
       {roles ? <ColorRolesAgent proposal={proposal} applied={proposal.status === 'applied'} modes={modesOf(workspace.system)} why={<div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>} /> : <>
       {preview ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} /> : stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
       <div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>
