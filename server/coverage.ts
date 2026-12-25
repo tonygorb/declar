@@ -30,6 +30,15 @@ function staysOf(files: Source[], app: App, asked: Asked): Stay[] {
   }
   return [...found].map(([why, places]) => ({ why, places })).sort((a, b) => b.places.length - a.places.length)
 }
+/** How many places type each color in a class, #191919 or lowercase: the same places a cleanup's report counts, read once for all of them */
+export function placesTyped(files: Source[]) {
+  const places = new Map<string, number>()
+  for (const file of files) if (file.text.includes('-[#')) for (const word of wordsIn(file.text)) {
+    const value = word.text.includes('-[#') ? /^\[(#[\da-f]+)\](?:\/(?:[\d.]+|\[[^\]]+\]))?$/i.exec(colorWord.exec(word.text)?.[2] ?? '')?.[1].toLowerCase() : undefined
+    if (value) places.set(value, (places.get(value) ?? 0) + 1)
+  }
+  return places
+}
 const withStays = <T extends object>(item: T, stays: Stay[]): T => stays.length ? { ...item, stays } : item
 /** files: the app's, as the change leaves them */
 export function colorsWithStays(roles: ColorRole[], files: Source[]) { const app = appOf(files); return roles.map(role => withStays(role, staysOf(files, app, color(role.value)))) }

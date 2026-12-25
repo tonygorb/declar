@@ -6,6 +6,7 @@ import { diffLines, lineCount, type CodeEdit } from './diff-lines.ts'
 import { Prose } from './reply.tsx'
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { CheckEvent, CheckRun } from '../../server/check.ts'
+import { cleanColorsAsk, countLabel } from '../../shared/check-run.ts'
 import { changesInModes, checkAreas, checkSteps, findSourceAsk, handsOff, readableAsk, type Area, type Finding, type Place, type QuietPair } from '../../shared/check.ts'
 import { modesOf, type Proposal } from '../../shared/system.ts'
 import { ratioText } from '../../shared/contrast.ts'
@@ -19,7 +20,7 @@ import { revertedBy, statusOf } from '../../shared/changes.ts'
 import { stylesTip } from './open-rows.tsx'
 import { ago } from './pages.tsx'
 import { WorkStage, type StagePill } from './references.tsx'
-import { areas as areaTitles, href } from './route.ts'
+import { areas as areaTitles, go, href } from './route.ts'
 import { AppliedBar, ChangeBar, FloatBar, PageHead, cx, useCompact } from './shell.tsx'
 import { Empty } from './states.tsx'
 
@@ -108,6 +109,7 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
     await showThread(run?.thread)
     return proposal
   }, [repo, refresh, showThread, run?.thread])
+  const reload = useCallback(async () => { if (live) setRun(await checkApi.last(repo!)) }, [repo, live])
   const keep = useCallback(async () => { if (!repo) return; await checkApi.keep(repo); await showThread(run?.thread) }, [repo, showThread, run?.thread])
   const pendingFix = (finding: Finding) => {
     if (!run || !workspace) return undefined
@@ -118,7 +120,7 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
     // A contrast finding Declar drafted in the conversation (Make it readable with no passing step): its pending change
     return drafted ?? (finding.kind === 'contrast' && finding.token ? workspace.proposals.find(p => p.status === 'pending' && p.author === 'Declar' && p.changes.some(c => c.kind === 'token' && c.id === finding.token))?.id : undefined)
   }
-  return { run, running, steps, error, start, fix, fixAll, keep, pendingFix, label: run ? (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') : undefined }
+  return { run, running, steps, error, start, fix, fixAll, keep, pendingFix, reload, label: run ? countLabel(run.findings.length, run.typed) : undefined }
 }
 export type CheckState = ReturnType<typeof useCheck>
 
@@ -193,7 +195,11 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
   const area = areas.includes(picked as Area) ? picked : 'All'
   const shown = run.findings.filter(f => area === 'All' || f.area === area)
   const notChecked = failed.filter(f => area === 'All' || f.areas.includes(area as Area))
-  const clean = run.clean
+  // After the findings, under All and Color, and never counted (sc-check-typed-colors)
+  const inColor = area === 'All' || area === 'Color', typed = inColor ? run.typed : undefined, palette = inColor ? run.palette : undefined
+  const typedTitle = typed && plural(typed.count, 'color') + (typed.count === 1 ? ' has' : ' have') + ' no name', typedSub = typed && (typed.count === 1 ? typed.top + ', typed by hand in ' : 'Typed by hand again and again, like ' + typed.top + ' in ') + plural(typed.places, 'place')
+  const paletteTitle = palette && plural(palette.count, 'Tailwind color') + (palette.count === 1 ? ' isn’t' : ' aren’t') + ' in your system'
+  const clean = run.typed ? run.clean.filter(a => a !== 'Color') : run.clean
   const act = async (finding: Finding, choice?: 'disabled' | 'readable') => {
     const pending = state.pendingFix(finding)
     if (pending) return onReview(pending)
@@ -211,7 +217,7 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
   // Places in the code a fix rewrites; a type scale's sizes are one question, not places (sc-check-many-applied)
   const places = run.findings.reduce((n, f) => n + (f.kind === 'type-scale' ? 0 : f.places?.length ?? 0), 0)
   const acts = run.findings.length ? <>{again}<button className="d-btn primary" disabled={state.running || fixing || allPending} onClick={() => void fixAll()}>Fix all</button></> : again
-  const line = (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') + (inFix ? ' · ' + inFix.toLocaleString('en-US') + ' in a pending fix' : '') + (places ? ' · ' + plural(places, 'place') : '') + ' · checked ' + (ago(run.at) === 'just now' ? 'just now' : ago(run.at)) + ' on version ' + run.version
+  const line = countLabel(run.findings.length, run.typed) + (inFix ? ' · ' + inFix.toLocaleString('en-US') + ' in a pending fix' : '') + (places ? ' · ' + plural(places, 'place') : '') + ' · checked ' + (ago(run.at) === 'just now' ? 'just now' : ago(run.at)) + ' on version ' + run.version
   return <>
     <PageHead title="Check" up={up} line={state.running ? 'Checking…' : line} acts={acts} />
     {/* On a phone the head has no actions: Check again and Fix all sit in the bottom bar (sc-phone-check, 16 Dec 13:45) */}
@@ -221,8 +227,8 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
         {run.findings.length + failed.length > 0 && <span className="d-seg2" role="tablist">{['All', ...areas].map(a => <button key={a} role="tab" aria-selected={a === area} className={a === area ? 'on' : ''} onClick={() => setArea(a)}>{a}{(n => n > 0 || a === 'All' ? <small>{n}</small> : null)(a === 'All' ? run.findings.length : run.findings.filter(f => f.area === a).length)}</button>)}</span>}
         {run.findings.length + failed.length > 0 && clean.length > 0 && <span className="ckc"><Icon name="check-circle" size={14} />{cleanLine(clean)}</span>}
       </div>
-      {run.findings.length + failed.length === 0 && <Empty icon="check-circle" text={nothingFound(workspace, run.paths)} />}
-      {shown.length + notChecked.length > 0 && <div className={cx('pfl ckl', compact && 'ovn')}>{notChecked.map(f => <div className="pfw fr" key={'failed|' + f.label}><div className="pf"><span className="pi"><Icon name="x-circle" size={14} /></span><b>{f.label} wasn’t checked</b><small title={f.reason}>{f.reason}</small>
+      {run.findings.length + failed.length === 0 && !typed && !palette && <Empty icon="check-circle" text={nothingFound(workspace, run.paths)} />}
+      {(shown.length + notChecked.length > 0 || typed || palette) && <div className={cx('pfl ckl', compact && 'ovn')}>{notChecked.map(f => <div className="pfw fr" key={'failed|' + f.label}><div className="pf"><span className="pi"><Icon name="x-circle" size={14} /></span><b>{f.label} wasn’t checked</b><small title={f.reason}>{f.reason}</small>
         <button className="d-btn on-window" disabled={state.running} onClick={() => void state.start(false, true)}>Try again</button></div></div>)}{shown.map(f => {
         const pending = state.pendingFix(f)
         const label = pending ? 'Review fix' : f.action
@@ -236,7 +242,13 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
           {f.kind === 'missing-source' && <FindIt finding={f} workspace={workspace} onAsk={onAsk} />}
           {f.kind !== 'missing-source' && <button className="cv cvb" aria-label={open === f.id ? 'Hide where' : 'Show where'} aria-expanded={open === f.id} onClick={event => { event.stopPropagation(); setOpen(open === f.id ? '' : f.id) }}><Icon name={open === f.id ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
           {open === f.id && <div className="pfx"><Evidence finding={f} /></div>}</div>
-      })}</div>}
+      })}
+        {typed && <div className="pfw fr"><div className="pf"><span className="pi"><Icon name="palette" size={14} /></span><b title={typedTitle}>{typedTitle}</b>
+          <small title={typedSub}>{typedSub}</small>
+          <button className="d-btn on-window" disabled={agentBusy} title={agentBusy ? busyNote : undefined} onClick={() => onAsk(cleanColorsAsk, [])}>Clean up</button></div></div>}
+        {palette && <div className="pfw fr"><div className="pf"><span className="pi"><Icon name="palette" size={14} /></span><b title={paletteTitle}>{paletteTitle}</b>
+          <small>{palette.count === 1 ? palette.top : 'Like ' + palette.top}</small>
+          <button className="d-btn on-window" onClick={() => go({ page: 'project', id: repo, area: 'color' })}>Open Color</button></div></div>}</div>}
       {(area === 'All' || area === 'Contrast') && <QuietPairs pairs={run.unconfirmed ?? []} />}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>

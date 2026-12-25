@@ -56,8 +56,6 @@ a.sitem { display: block; color: inherit; }
 .pfl.ovn .pf .d-btn, .pfl.ovn .pf .cv, .pfl.ckl .pf .d-btn, .pfl.ckl .pf .cv { grid-row: 1 / 3; }
 /* One line each, never wrapped (16 Dec 15:25): the full text is in a tooltip */
 .pfl.ovn .pf b, .pfl.ovn .pf small, .pfl.ckl .pf b, .pfl.ckl .pf small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* On a phone too, over phone.css's wrapping title (d815efa) */
-.phone .pfl.ovn .pf b, .phone .pfl.ovn .pf small, .phone .pfl.ckl.ovn .pf b, .phone .pfl.ckl.ovn .pf small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pfl.ovn .pf .d-btn, .pfl.ckl .pf .d-btn { white-space: nowrap; max-width: min(320px, 40vw); overflow: hidden; text-overflow: ellipsis; display: block; line-height: 28px; }
 
 /* D097: the install-only card, quiet Not now on the left, Install on the right */

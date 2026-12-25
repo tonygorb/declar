@@ -13,7 +13,7 @@ import { clonePlace, cloneRepo, githubOwnerRepos, githubOwners, githubRepos, git
 import { addScreen, adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, removeScreen, restoreScreen, openSignIn, retryCapture, scan, signedIn, startImport, stopImport, update as setCapture } from './adopt.ts'
 import type { Area } from '../shared/check.ts'
 import { standardOf } from './standard.ts'
-import { checkAfterImport, codeOf, draftCodeTokens, fixAll, fixFinding, keepSizes, lastCheck, noteDecision, runCheckLive, stopCheck } from './check.ts'
+import { checkAfterImport, codeOf, draftCodeTokens, fixAll, fixFinding, keepSizes, lastCheck, noteDecision, runCheckLive, shownCheck, stopCheck } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { captureDir } from './capture.ts'
@@ -234,7 +234,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
             try { approveAll(repo, run.captures, getSettings().profile.name || undefined) } catch { /* a capture that can't be read stays without a state */ }
           return json(res, { run, ...(run?.status === 'asking' && run.ask === 'run' ? { writer: asksLive(repo) } : {}), detail: importDetail(repo), review: run ? reviewOf(repo, run.captures, pendingIds(repo)) : undefined })
         }
-        if (action === 'check') return json(res, lastCheck(repo))
+        if (action === 'check') return json(res, shownCheck(repo))
         if (action === 'usage') {
           // Where a token is used, for the token panel's Used on (sc-color-usage): the same answer agents get from read_entry
           return json(res, usageOf(repo, 'token', z.string().min(1).max(200).parse(url.searchParams.get('token')), true) ?? null)

@@ -12,8 +12,9 @@ import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
 import { notInstalled } from './capture.ts'
 import { choicesOf } from './props.ts'
 import { heldFor, nothingSaid, valuesFor } from './value-turn.ts'
-import { colorsWithStays } from './coverage.ts'
-import type { HeldValues } from '../shared/color-roles.ts'
+import { colorsWithStays, placesTyped } from './coverage.ts'
+import type { HeldValues, TypedColor } from '../shared/color-roles.ts'
+import { revertedBy } from '../shared/changes.ts'
 import { configBlocked, configColors, configHome, configTheme, usedNames, withEdits } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readData, readSystem, reviseProposal, writeData } from './store.ts'
 import { colorRolesDraft, colorsWhy, notColor, valuesWhy, type ColorQuestion, type ColorRoles, type CleanupInput, type Read, jobOf, jobsLine, leftFor, leftWhy, looksFor, manyJobs, markup, utility } from '../shared/color-roles.ts'
@@ -507,6 +508,25 @@ function typedInClasses(repo: Repo, files: { path: string; text: string }[]) {
   for (const f of files) if (markup.test(f.path)) for (const m of f.text.matchAll(new RegExp('(?<![\\w-])' + utility + '-\\[(#(?:[\\da-f]{8}|[\\da-f]{6}|[\\da-f]{3,4}))\\]', 'gi'))) uses.set(m[1].toLowerCase(), (uses.get(m[1].toLowerCase()) ?? 0) + 1)
   return [...uses].map(([value, n]) => ({ key: '[' + value + ']', value, uses: n, typed: true as const }))
 }
+/** The colors typed in classes 3 times or more that no token holds, the most typed first: the ones a cleanup looks at */
+export function colorsUnnamed(repo: Repo): TypedColor[] {
+  const files = sources(repo), often = typedInClasses(repo, files).filter(c => c.uses >= 3)
+  if (!often.length) return []
+  const own = ownNames(repo), places = placesTyped(files)
+  return often.filter(c => !own.match(c.value).sameAs).map(c => ({ value: c.value, places: places.get(c.value) ?? c.uses })).sort((a, b) => b.places - a.places)
+}
+const leftFile = 'cleanup-left.json'
+/** A cleanup that could name nothing has no change to keep its list of colors, so the list is kept with its reply */
+export const keepLeftColors = (repo: Repo) => writeData(repo, leftFile, colorsUnnamed(repo))
+/** What Check says about them: how many, and the most typed one. One a cleanup left doesn't count while that cleanup is applied, until
+ *  it is typed in more places than it was then */
+export function colorsNoName(repo: Repo) {
+  const proposals = proposalsOf(repo), left = new Map<string, number>()
+  const lists = [readData<TypedColor[]>(repo, leftFile, []), ...proposals.map(p => p.origin?.kind === 'color-roles' && p.status === 'applied' && !revertedBy(proposals, p) ? p.origin.leftColors ?? [] : [])]
+  for (const c of lists.flat()) left.set(c.value, Math.max(c.places, left.get(c.value) ?? 0))
+  const colors = colorsUnnamed(repo).filter(c => c.places > (left.get(c.value) ?? 0))
+  return colors.length ? { count: colors.length, top: colors[0].value, places: colors[0].places } : undefined
+}
 /** Every place that writes a hex, outside the stylesheet: what a cleanup measures its reach against (leftWhy) */
 function writtenIn(repo: Repo, files: { path: string; text: string }[], hex: string) {
   const sheet = stylesheetOf(repo, files)?.path
@@ -573,6 +593,7 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   if (out.length) origin.out = out
   if (jobs) origin.jobs = jobs
   if (input.clean) origin.leftBy = leftBy(repo, [...ready.names.map(n => n.value), ...ready.typed.map(t => '[' + t.value.toLowerCase() + ']'), ...(input.merge ?? []).map(m => known(m.value).key ?? m.value)], risky)
+  if (input.clean) { const named = new Set(ready.typed.map(t => t.value.toLowerCase())), leftColors = colorsUnnamed(repo).filter(c => !named.has(c.value)); if (leftColors.length) origin.leftColors = leftColors }
   if (input.clean) { const after = new Map(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : [])), now = files.map(f => ({ path: f.path, text: withEdits(f.text, after.get(f.path) ?? []) ?? f.text })), rest = placesLeft(now, origin.roles.map(r => r.value)); if (rest.length) origin.rest = rest; origin.roles = colorsWithStays(origin.roles, now) }
   if (three) draft.changes.push(...unusedAfter(repo, system.tokens, draft, origin, files))
   const kept = [...new Set(input.keep ?? [])]

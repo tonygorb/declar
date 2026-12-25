@@ -23,7 +23,7 @@ import { draftContrastNote, revisionContrastNote } from '../shared/check-run.ts'
 import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Reference, type Repo, type Thread, type TurnStep, providerNames } from '../shared/workspace.ts'
 import { pagesOf } from './pdf.ts'
 import { installFirst } from './capture.ts'
-import { colorsUnread, namesStuck, nothingNamed, standardOf } from './standard.ts'
+import { colorsUnread, keepLeftColors, namesStuck, nothingNamed, standardOf } from './standard.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, noteReason, dropProposal, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { previewOf } from '../shared/changes.ts'
@@ -952,7 +952,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     }
     // No color could get a name: Declar says so and why, with its own counts (sc-clean-colors-nothing)
     const none = asksCleanup && !answer.proposals.length && !answer.error ? nothingNamed(repo, began, cleanup ? '' : input.text) : undefined
-    if (none) { answer.text = none.text; answer.next = none.next; return }
+    // Asked for another kind only, its colors weren't what the reply is about, so Check goes on counting them
+    if (none) { answer.text = none.text; answer.next = none.next; if (!kindsOnly) keepLeftColors(repo); return }
     // How many colors were left because they do different jobs is Declar's own count, not the agent's memory
     const cleaned = asksCleanup ? proposalsOf(repo).findLast(item => answer.proposals.includes(item.id) && item.origin?.kind === 'color-roles')?.origin as ColorRoles | undefined : undefined
     if (cleaned?.jobs && !answer.text.includes(jobsLine(cleaned.jobs))) { const said = answer.text.trim().split('\n\n'), last = said.pop()!; answer.text = [...said, jobsLine(cleaned.jobs), last].join('\n\n') }

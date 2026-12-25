@@ -18,6 +18,7 @@ import { ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, scree
 import { CodeImportDialog } from './code-import.tsx'
 import { CheckPage, CodeChange, FindingRows, shownFindings, busyNote, checkApi, isCodeChange, useCheck } from './check.tsx'
 import { readableAsk } from '../../shared/check.ts'
+import { countLabel } from '../../shared/check-run.ts'
 import { addWhatFits, readImage, type Attached } from './composer-parts.tsx'
 import { allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
 import { PartOrChange, type PartActions } from './parts.tsx'
@@ -253,6 +254,9 @@ function App() {
   const conversation = useConversation(workspace, profile.provider, refresh, useCallback((end: RunEnd) => runEnded.current?.(end), []))
   const imports = useImport(workspace, conversation.show, refresh, conversation.thread?.id)
   const checker = useCheck(workspace, conversation.show, refresh)
+  // A cleanup that ended, was applied or was undone changes which colors have no name, also when the system stays the same
+  const { reload: reloadCheck } = checker, applied = workspace?.proposals.filter(p => p.status === 'applied').length
+  useEffect(() => { if (!conversation.busy) void reloadCheck().catch(() => { /* the next Check says it */ }) }, [conversation.busy, applied, reloadCheck])
   // Reject on Screens starts Declar's redo at once, in the conversation open (design answer 14 Dec 09:20, 3; sc-review-redo)
   // The screen being redone: its header reads Rejected while Declar works, not the last try's "not redone" (usability redo-c035192, 8)
   const [redoing, setRedoing] = useState('')
@@ -812,7 +816,7 @@ function App() {
       // with Color, and reads No findings when the area is clean, Other included (design, 16 Dec 22:42); every other page keeps
       // the whole system's count
       const ownFindings = (checker.run?.findings ?? []).filter(f => areaOfFinding(f) === area)
-      const areaChecks = !checker.run ? undefined : ownFindings.length ? plural(ownFindings.length, 'finding') : 'No findings'
+      const areaChecks = !checker.run ? undefined : countLabel(ownFindings.length, area === 'color' ? checker.run.typed : undefined)
       // Your words drafted it until the draft is read, also once the run is over (settling)
       const fromWords = described === workspace.repo.id || conversation.thread?.kind === 'described'
       // A draft about to start here (the first run's or the References dialog's) shows its stage from the first frame, not the

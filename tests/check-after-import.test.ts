@@ -116,3 +116,17 @@ test('Check says what it read, and that the app also uses Tailwind’s own color
   runCheck(repo, { thread: true })
   assert.ok(store.threads(repo).find(t => t.title === 'Check the system')!.messages.at(-1)!.text.endsWith('\n\nYour app also uses 2 of Tailwind’s own colors, like green-500, that aren’t in your system.'))
 })
+test('Check says which colors typed by hand have no name, after the findings and never as one (sc-check-typed-colors)', async () => {
+  const { countLabel } = await import('../shared/check-run.ts')
+  const clean = { findings: [], clean: [], files: 3, tokens: 2, modes: ['Light', 'Dark'], at: '', seconds: 1, revision: '', version: 1, fixes: {} } as never as import('../shared/check-run.ts').CheckRun
+  const many = { count: 12, top: '#191919', places: 41 }, one = { count: 1, top: '#191919', places: 41 }
+  const both = checkReply({ ...clean, typed: many, palette: { count: 6, top: 'green-500' } })
+  assert.equal(both.text, 'No findings in your tokens and stylesheets, in Light and Dark.\n\n12 colors in your app have no name yet. They’re typed by hand again and again, like #191919 in 41 places.\n\nYour app also uses 6 of Tailwind’s own colors, like green-500, that aren’t in your system.')
+  assert.deepEqual(both.next, [{ icon: 'palette', label: 'Clean up colors', action: 'again:Clean up my colors.' }])
+  assert.equal(checkReply({ ...clean, modes: ['Light'], typed: one }).text, 'No findings in your tokens and stylesheets.\n\n1 color in your app has no name yet: #191919, typed by hand in 41 places.')
+  assert.deepEqual(checkReply({ ...clean, failed: [{ label: 'Spacing', areas: ['Spacing'], reason: 'x' }], typed: one }).next!.map(n => n.label), ['Try again', 'Clean up colors'])
+  assert.deepEqual([countLabel(2, many), countLabel(1), countLabel(0, many), countLabel(0, one), countLabel(0)], ['2 findings', '1 finding', '12 colors with no name', '1 color with no name', 'No findings'])
+  // Counted in the app: 3 classes or more; one a token holds (#111111 is --ink) has a name
+  const { repo } = appOf('typed', '  <p className="bg-[#191919] text-[#111111]">x</p>\n'.repeat(3) + '  <p className="text-[#191919]/40 border-[#abcdef]">x</p>\n'.repeat(2))
+  assert.deepEqual(runCheck(repo).typed, { count: 1, top: '#191919', places: 5 })
+})

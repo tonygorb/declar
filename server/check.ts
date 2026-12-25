@@ -11,7 +11,7 @@ import { appliedLine, checkedLine, checkReply, fixAllTurn, keepSizesTurn, runChe
 import { listed, versionOf, type Repo, type Thread } from '../shared/workspace.ts'
 import { approveAll } from './review.ts'
 import { afterImportApplied, answerImport, checked, importRun, markCleanup, sources } from './adopt.ts'
-import { nothingRepeats, paletteLeft, writesByHand } from './standard.ts'
+import { colorsNoName, nothingRepeats, paletteLeft, writesByHand } from './standard.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
 
 export type { CheckEvent, CheckRun } from '../shared/check-run.ts'
@@ -25,6 +25,13 @@ export function lastCheck(repo: Repo) {
   return run && { ...run, clean: run.clean.map(renamed), findings: run.findings.map(f => ({ ...f, area: renamed(f.area) })) }
 }
 
+/** The last run for the page: the colors with no name are counted as the code and its cleanups stand now, because a cleanup that names
+ *  nothing changes neither the system nor the code, and so starts no new Check */
+export function shownCheck(repo: Repo) {
+  const run = lastCheck(repo)
+  return run && { ...run, typed: colorsNoName(repo) }
+}
+
 /** Check, step by step (shared/check-run.ts), on the repo's system and code; the run and its conversation are kept here */
 function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckRun> {
   const { system, initialized, revision } = readSystem(repo)
@@ -36,6 +43,8 @@ function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckR
   run.findings.push(...missingSources(system, path => { const at = resolve(repo.path, path); return at.startsWith(resolve(repo.path) + sep) && existsSync(at) }))
   const palette = paletteLeft(repo)
   if (palette) run.palette = palette
+  const typed = colorsNoName(repo)
+  if (typed) run.typed = typed
   // Said against the last Check when it ran in the conversation this one goes into
   const inThread = !!options.thread && !!previous?.thread && threads(repo).some(t => t.id === previous.thread)
   // Its day shows once it is from an earlier one: "36 findings" from eight days before read as today's beside a new count (22 Dec)

@@ -302,6 +302,57 @@ try {
     await phone.close()
   }
 
+  // sc-check-typed-colors, -only, sc-check-clean-tailwind: colors typed in classes again and again, and Tailwind's own, are said after the
+  // findings and never counted; with no findings left the page's line and the corner say them. Clean up names what it can, and the
+  // colors it leaves stop counting once it is applied
+  for (const kind of ['findings', 'only', 'tailwind']) {
+    const path = repo('names-' + kind), lime = '  <p className="bg-[#9BDF26]">a</p>\n'.repeat(3), dark = '  <p className="text-[#191919]">b</p>\n'.repeat(5)
+    mkdirSync(join(path, 'node_modules/tailwindcss'), { recursive: true })
+    writeFileSync(join(path, 'node_modules/tailwindcss/theme.css'), '@theme default {\n  --color-green-500: #00c950;\n}\n'); writeFileSync(join(path, '.gitignore'), 'node_modules\n')
+    writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'names', devDependencies: { tailwindcss: '^4.1.0' } }))
+    writeFileSync(join(path, 'src/tokens.css'), '@import "tailwindcss";\n:root {\n  --surface-canvas: #f8f7f4;\n  --surface-panel: #ffffff;\n  --ink-primary: #1d211f;\n  --action-primary: #304ee2;\n}\n.used { background: var(--surface-canvas); border-color: var(--surface-panel); color: var(--ink-primary); fill: var(--action-primary); }\n')
+    if (kind !== 'findings') writeFileSync(join(path, 'src/app.css'), '')
+    writeFileSync(join(path, 'src/page.tsx'), 'import "./tokens.css"\nimport "./app.css"\nexport default () => <main>\n' + (kind === 'tailwind' ? '' : lime + dark) + '  <p className="bg-green-500">c</p>\n</main>\n')
+    execFileSync('git', ['add', '-A'], { cwd: path }); execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'app'], { cwd: path })
+    const id = (await post(url, '/api/workspace/open', { path })).repo.id, page = await browser.newPage({ viewport: { width: 1440, height: 900 }, fixed: true })
+    await page.goto(url + '/#/p/' + id + '/overview/check'); await page.waitForTimeout(1200)
+    await page.getByRole('button', { name: 'Check', exact: true }).click(); await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 }); await page.waitForTimeout(600)
+    const flat = t => t.replace(/\s+/g, ' ').trim(), rows = async () => (await page.locator('.ckl .pf').allInnerTexts()).map(flat), corner = async () => flat(await page.locator('.fb .fr').innerText())
+    const typed = '2 colors have no name Typed by hand again and again, like #191919 in 5 places Clean up', own = '1 Tailwind color isn’t in your system green-500 Open Color'
+    const got = await rows(), head = await headLine(page), reply = flat(await page.locator('.d-turn .d-ans').last().innerText()), nexts = await page.locator('.d-turn').last().locator('.d-next button').allInnerTexts()
+    expect(JSON.stringify(got.slice(kind === 'tailwind' ? -1 : -2)) === JSON.stringify(kind === 'tailwind' ? [own] : [typed, own]), kind + ': the rows after the findings are ' + JSON.stringify(got))
+    expect((kind === 'tailwind') === !reply.includes('2 colors in your app have no name yet. They’re typed by hand again and again, like #191919 in 5 places.') && reply.endsWith('Your app also uses 1 of Tailwind’s own colors, green-500, that isn’t in your system.'), kind + ': the reply reads ' + reply)
+    expect(nexts.at(-1)?.trim() === (kind === 'tailwind' ? 'Open Color' : 'Clean up colors'), kind + ': the next steps are ' + nexts.join('|'))
+    const count = kind === 'only' ? '2 colors with no name' : kind === 'tailwind' ? 'No findings' : head.split(' · ')[0]
+    expect(head.startsWith(count + ' · ') && await corner() === count && (kind !== 'findings' || /^\d+ findings?$/.test(count)), kind + ': the line reads “' + head + '”, the corner “' + await corner() + '”')
+    expect(!await page.locator('.ck use, .ckl ~ .em, .body .d-empty').count() && (kind !== 'findings' || !(await page.locator('.ckc').innerText().catch(() => '')).includes('Color')), kind + ': an empty state, or Color called clean')
+    for (const width of [1440, 768, 390, 360]) {
+      await page.setViewportSize({ width, height: width < 500 ? 844 : 1000 }); await page.waitForTimeout(500)
+      if (width < 500) await page.getByRole('tab', { name: 'Page' }).click().catch(() => {})
+      await page.waitForTimeout(300)
+      const cut = await page.evaluate(() => [...document.querySelectorAll('.ckl .pf b, .ckl .pf small, .ckl .pf .d-btn, .d-ph p, .fb .ck')].filter(el => el.getBoundingClientRect().width > 0 && (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline' || el.getBoundingClientRect().right > innerWidth || el.matches('.pf b') && (/Tailwind|no name/.test(el.textContent) && el.scrollHeight > el.clientHeight + 1 || el.offsetHeight > 2.2 * parseFloat(getComputedStyle(el).lineHeight) || el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflow !== 'hidden' || el.getBoundingClientRect().bottom > el.nextElementSibling.getBoundingClientRect().top + 2))).map(el => el.textContent))
+      expect(!cut.length && !await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), kind + ' at ' + width + ': cut ' + JSON.stringify(cut))
+      if (process.env.E2E_SHOTS) await page.screenshot({ path: process.env.E2E_SHOTS + '/app-check-names-' + kind + '-' + width + '.png' })
+      if (kind === 'only') {
+        await page.goto(url + '/#/p/' + id + '/color'); await page.waitForTimeout(700); expect(await corner() === '2 colors with no name' || width < 500 && await corner() === '2', 'Color’s corner at ' + width + ' reads ' + await corner())
+        if (process.env.E2E_SHOTS) await page.screenshot({ path: process.env.E2E_SHOTS + '/app-check-names-color-' + width + '.png' })
+        await page.goto(url + '/#/p/' + id + '/overview/check'); await page.waitForTimeout(700)
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(400)
+    if (kind === 'only') {
+      await page.locator('.ckl').getByRole('button', { name: 'Clean up' }).click()
+      const review = page.locator('.d-thread').getByRole('button', { name: /^Review/ }).last(); await review.waitFor({ timeout: 30000 })
+      expect((await page.locator('.d-you').last().innerText()).trim() === 'Clean up my colors.', 'Clean up sends ' + await page.locator('.d-you').last().innerText())
+      expect((await rows()).includes(typed) || !(await rows()).length, 'a cleanup that waits for review changed the count')
+      await review.click(); await page.waitForTimeout(800); await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(2500)
+      await page.goto(url + '/#/p/' + id + '/overview/check'); await page.waitForTimeout(1500)
+      expect(await corner() === 'No findings' && (await headLine(page)).startsWith('No findings · '), 'after the cleanup the corner reads “' + await corner() + '”, the line “' + await headLine(page) + '”')
+      if (process.env.E2E_SHOTS) await page.screenshot({ path: process.env.E2E_SHOTS + '/app-check-names-after.png' })
+    }
+    await page.close()
+  }
+
   // A project from an older build (16 Dec 13:01): a one-ask "Check the system" conversation for every Check folds into
   // one on load; the conversation menu fits the window and scrolls; a short message is never cut off
   {

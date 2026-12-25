@@ -369,6 +369,24 @@ test('a color typed as hex in classes 3 times or more is counted too, by the rul
   const made = half.clean([], [{ value: '#9BDF26', name: 'brand', uses: 'buttons' }])
   assert.deepEqual((store.workspace(half.repo).proposals.find(p => p.id === made.id)!.origin as { leftBy?: object }).leftBy, { half: 1 })
 })
+test('Check leaves out the typed colors a cleanup left, until it is undone or one is typed in more places', async () => {
+  const { colorsNoName, colorsUnnamed, keepLeftColors } = await import('../server/standard.ts'), { shownCheck, runCheck } = await import('../server/check.ts')
+  const file = 'app/(dashboard)/page.tsx', body = [lines(4, 'bg-[#9BDF26]'), lines(3, 'text-[#1E2635]'), lines(2, 'text-[#abcdef]')]
+  const { repo, clean } = pageOf('no-name', pageWith(...body)), write = (...more: string[]) => writeFileSync(join(repo.path, file), readFileSync(join(repo.path, file), 'utf8').replace('</main>', more.join('') + '</main>'))
+  assert.deepEqual(colorsNoName(repo), { count: 2, top: '#9bdf26', places: 4 })
+  const made = clean([], [{ value: '#9BDF26', name: 'brand', uses: 'buttons' }])
+  assert.deepEqual((store.workspace(repo).proposals.find(p => p.id === made.id)!.origin as ColorRoles).leftColors, [{ value: '#1e2635', places: 3 }])
+  // Only once it is applied; undone, both count again
+  assert.equal(colorsNoName(repo)!.count, 2)
+  store.decideProposal(repo, made.id, 'apply'); assert.equal(colorsNoName(repo), undefined)
+  const back = store.draftRevert(repo, made.id, 'You'); store.decideProposal(repo, back.id, 'apply'); assert.equal(colorsNoName(repo)!.count, 2)
+  // A cleanup that named nothing keeps its list with the reply, and the page's last Check follows without a new one
+  assert.equal(runCheck(repo).typed!.count, 2); keepLeftColors(repo); assert.equal(shownCheck(repo)!.typed, undefined)
+  write(lines(1, 'text-[#1E2635]')); assert.deepEqual(shownCheck(repo)!.typed, { count: 1, top: '#1e2635', places: 4 })
+  // A place in a class list outside a page file counts as one, as a cleanup's report counts it
+  writeFileSync(join(repo.path, 'app/c.ts'), 'export const c = "text-[#1e2635]/50"\n'); execFileSync('git', ['add', '-A'], { cwd: repo.path })
+  assert.equal(colorsUnnamed(repo).find(c => c.value === '#1e2635')!.places, 5)
+})
 test('a name that points at Tailwind’s own color still holds what its classes write', async () => {
   const { holdsExact } = await import('../shared/color-roles.ts')
   const origin = { kind: 'color-roles', roles: [{ name: 'primary', id: 'color.primary', value: 'blue-500', uses: '', classes: 11, css: '#3b82f6' }], questions: [] } as unknown as ColorRoles

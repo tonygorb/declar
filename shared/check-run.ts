@@ -9,7 +9,10 @@ export type CheckRun = CheckResult & { at: string; seconds: number; revision: st
   failed?: { label: string; areas: Area[]; reason: string }[]
   /** Tailwind's own colors in the app's classes that the system doesn't hold: how many, and the most used one. Check itself reads
    *  only the tokens and the stylesheets, so its reply says these are there too (sc-check-clean-tailwind) */
-  palette?: { count: number; top: string } }
+  palette?: { count: number; top: string }
+  /** Colors typed by hand in classes 3 times or more that no token holds: how many, and the most typed one with its places. Said after
+   *  the findings and never counted as one (sc-check-typed-colors) */
+  typed?: { count: number; top: string; places: number } }
 /** What the work stage hears while Check runs (sc-check-working): a step starts, ends, or fails; then the run. */
 export type CheckEvent = { type: 'step'; label: string; state: 'n' | 'd' | 'e' } | { type: 'done'; run: CheckRun } | { type: 'error'; text: string }
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
@@ -75,7 +78,13 @@ export function sinceLast(run: CheckRun, last?: CheckRun | null) {
   if (!fixed && !added) return { same: 'Same ' + plural(run.findings.length, 'finding') + ' as the last check. Nothing changed since.' }
   return { lead: fixed && added ? fixed + ' fixed and ' + added + ' new since the last check.' : fixed ? fixed + ' fixed since the last check, ' + run.findings.length + ' left.' : added + ' new since the last check.' }
 }
-export const checkReply = (run: CheckRun, last?: CheckRun | null) => ({ role: 'assistant' as const, text: (since => since?.same ?? (since?.lead ? since.lead + ' ' : '') + answer(run))(sinceLast(run, last)) + paletteLine(run), ...(next => next.length ? { next } : {})([...(run.failed?.length ? [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] : fixNexts(run)), ...(run.palette ? [{ icon: 'palette', label: 'Open Color', action: 'open:color' }] : [])]) })
+export const checkReply = (run: CheckRun, last?: CheckRun | null) => ({ role: 'assistant' as const, text: (since => since?.same ?? (since?.lead ? since.lead + ' ' : '') + answer(run))(sinceLast(run, last)) + typedLine(run) + paletteLine(run), ...(next => next.length ? { next } : {})([...(run.failed?.length ? [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] : fixNexts(run)), ...(run.typed ? [{ icon: 'palette', label: 'Clean up colors', action: 'again:' + cleanColorsAsk }] : run.palette ? [{ icon: 'palette', label: 'Open Color', action: 'open:color' }] : [])]) })
+/** What Clean up sends, from the reply and from the page's row */
+export const cleanColorsAsk = 'Clean up my colors.'
+const typedLine = ({ typed: t }: CheckRun) => !t ? '' : '\n\n' + (t.count === 1 ? '1 color in your app has no name yet: ' + t.top + ', typed by hand in ' + plural(t.places, 'place') + '.'
+  : plural(t.count, 'color') + ' in your app have no name yet. They’re typed by hand again and again, like ' + t.top + ' in ' + plural(t.places, 'place') + '.')
+/** The page's line and the corner: the findings, or the colors with no name once none are left */
+export const countLabel = (findings: number, typed?: CheckRun['typed']) => findings ? plural(findings, 'finding') : typed ? plural(typed.count, 'color') + ' with no name' : 'No findings'
 const paletteLine = ({ palette: p }: CheckRun) => !p ? '' : '\n\nYour app also uses ' + p.count.toLocaleString('en-US') + ' of Tailwind’s own colors, ' + (p.count === 1 ? p.top + ', that isn’t' : 'like ' + p.top + ', that aren’t') + ' in your system.'
 /** With one or two findings, the next steps are their own fixes, contrast first (build questions, "Demo Check reply with 2
  *  findings", 13 Dec 20:20) */
