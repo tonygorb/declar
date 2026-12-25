@@ -392,7 +392,7 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   }
   const modes = [first, ...[...perMode.keys()].filter(mode => mode !== first)]
   // One mode is a plain token file: a resolver modifier needs two or more contexts.
-  if (modes.length === 1) return { resolver: tree(perMode.get(first) ?? new Map()), modes: [], issues }
+  if (modes.length === 1) return { resolver: tree(perMode.get(first) ?? new Map()), modes: [], base: first, issues }
   const resolver = {
     version: '2025.10',
     name: options.name ?? 'Tokens',

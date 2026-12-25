@@ -6,7 +6,7 @@
 import { toOklch, toRgb, type DtcgColor } from './color.ts'
 import { cssName, valueIn, type Change, type Token } from './system.ts'
 import { valueText } from './tokens.ts'
-import { hasPair, pairOf, readValue, sidesOf, themeOwns, themeValues, type Side } from './css-tokens.ts'
+import { cssToResolver, hasPair, pairOf, readValue, sidesOf, themeOwns, themeValues, type Side } from './css-tokens.ts'
 
 /** One custom property declared in a stylesheet: where, for which mode, and whether it sits inside an @layer */
 type Declaration = { name: string; value: string; line: number; /** Where on its line the value starts */ at: number; text: string; mode: string; layered: boolean; layer?: string; /** Inside Tailwind's @theme, its lowest layer */ theme?: boolean; /** One side of a light-dark(); `stuck`: it can't be written by itself */ side?: Side; stuck?: boolean; order: number }
@@ -224,9 +224,21 @@ export function writeBack(files: { path: string; text: string }[], changes: Chan
   const first = modes[0] ?? 'Default'
   const shown = modes.length ? modes : [first]
   const code: Change[] = [], report: WriteBack[] = []
-  for (const file of files) {
+  const sheets = files.map(file => {
     const all = declarations(file.text, first, false, hasPair(file.text) ? around + '\n' + files.filter(other => other !== file).map(other => other.text).join('\n') : '')
-    const lookup = finder(all)
+    // A stylesheet's only theme ([data-theme="paper"], or ":root, .dark" together) came in as the system's first mode, by no name
+    const base = all.some(d => !shown.includes(d.mode)) ? cssToResolver(file.text).base : undefined, theme = base && !shown.includes(base) ? base : undefined
+    return { file, theme, count: (file.text.match(/--[\w-]+\s*:/g) ?? []).length, lookup: finder(theme ? all.map(d => d.mode === theme ? { ...d, mode: first } : d) : all) }
+  })
+  // The theme a token's first value came from, or none: where that value stands, :root before a theme, else the biggest stylesheet
+  // that sets it, as the import reads them (server/adopt.ts). Another theme's line stays as it is
+  const bySize = [...sheets].sort((a, b) => b.count - a.count || a.file.path.localeCompare(b.file.path))
+  const themeFor = (name: string, was: unknown) => {
+    const set = bySize.filter(sheet => sheet.lookup.of(name, first)), holds = set.filter(sheet => { const found = readValue(sheet.lookup.value(first)(name)!); return 'value' in found && JSON.stringify(found.value) === JSON.stringify(was) })
+    const from = holds.length ? holds : set
+    return (from.find(sheet => !sheet.theme) ?? from[0])?.theme
+  }
+  for (const { file, theme, lookup } of sheets) {
     const rows: WriteRow[] = [], left: WriteBack['left'] = []
     const edits = new Map<number, { before: string; puts: Put[] }>()
     changes.forEach((change, i) => {
@@ -237,7 +249,7 @@ export function writeBack(files: { path: string; text: string }[], changes: Chan
         const a = valueIn(was, mode === first ? undefined : mode), b = valueIn(now, mode === first ? undefined : mode)
         if (JSON.stringify(a) === JSON.stringify(b)) continue
         const mine = lookup.of(name, mode)
-        if (!mine?.length) continue
+        if (!mine?.length || mode === first && themeFor(name, a) !== theme) continue
         const { win, rest } = winner(mine)
         const value = win.stuck ? undefined : written(win.value, now, b, lookup.value(mode), resolve && (key => resolve(key, mode === first ? undefined : mode)))
         if (value === undefined) {
