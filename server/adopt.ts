@@ -24,10 +24,10 @@ import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
 import { codeNames } from '../shared/generated.ts'
 import { howChanged } from '../shared/reimport.ts'
-import { appliedSince, importCounts, summaryText, systemAt, type SummaryFacts } from '../shared/changes.ts'
+import { appliedSince, importCounts, summaryText, systemAt, unevenName, type SummaryFacts } from '../shared/changes.ts'
 import { inSystemNames } from '../shared/figma-names.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
-import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
+import { jsTokenPackages, macOnlyLine, readJsTokens, sandboxLayers, type JsRead } from './js-tokens.ts'
 import { aliasChains, pagePath, withAliases } from './capture.ts'
 import { choicesOf, componentDoc } from './props.ts'
 import { addressName, afterSignIn, leftOut, skippedIn, withoutSecrets } from '../shared/left-out.ts'
@@ -250,7 +250,9 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
     if (!merged) { merged = { ...result, issues: [...part.issues, ...result.issues] }; continue }
     merged = { ...merged, tokens: { ...merged.tokens, ...Object.fromEntries(own) }, unread: { ...result.unread, ...merged.unread }, groups: { ...result.groups, ...merged.groups }, settings: { ...result.settings, ...merged.settings }, order: [...new Set([...(merged.order ?? []), ...(result.order ?? [])])], modes: [...(merged.modes ?? []), ...(result.modes ?? []).filter(mode => !(merged!.modes ?? []).includes(mode))], issues: [...merged.issues, ...part.issues.map(issue => part.file + ': ' + issue), ...result.issues.map(issue => part.file + ': ' + issue)] }
   }
-  return { result: merged!, from, files: files.filter(file => file.tokens || file.kept) }
+  // Counted once every file is read: a name one stylesheet leaves out can come in from another, or be a token already
+  const uneven = new Set(merged!.issues.flatMap(issue => { const name = unevenName(issue); return name && !(name in merged!.tokens) && !(name in (merged!.unread ?? {})) && !named.has(name) && !Object.hasOwn(existing, name) ? [name] : [] })).size
+  return { result: merged!, uneven, from, files: files.filter(file => file.tokens || file.kept) }
 }
 
 /** The one count of a JavaScript package's import (Fluent walk 1b6818b: 448, 535 and 459 disagreed): every token that comes in, a
@@ -258,7 +260,7 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
 // A token with one mode Declar can't read is a token, that mode kept as written (D091): counted once, as importCounts counts it
 export const comeIn = (result: { tokens: Record<string, unknown>; unread?: Record<string, unknown> }) => Object.keys(result.tokens).length + Object.keys(result.unread ?? {}).filter(key => !(key in result.tokens)).length
 export type Scan = { /** The variables the app's styles read and nothing in the repo sets, when they outnumber the tokens found: the import is only a part (sc-code-import-partial) */ unset?: string[]
-  /** A JavaScript tokens package and how its read went (D097): the dialog's sentence, or its red line with Try again */ js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string }
+  /** A JavaScript tokens package and how its read went (D097): the dialog's sentence, or its red line with Try again */ js?: { name: string; state: 'read' | 'missing' | 'failed' | /** Only a Mac can read it: no install to ask for, and nothing to try again */ 'mac'; reason?: string }
   /** Why the colors in the app's Tailwind config aren't read, when nothing else is either (D110): what follows "I can't read its colors yet:" */ tailwind?: string
   file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string; /** The other files read, after the source */ files?: string[]
   /** What Check finds once the import is applied, for the first run's result (sc-first-run-done: "2 findings to look at in the project") */ findings?: number
@@ -276,7 +278,7 @@ export function scan(repo: Repo): Scan {
   // sc-code-import-js, -install, -failed: the package read, not installed yet, or couldn't be read
   const tried = best?.parts.some(part => part.kind !== 'css' && part.kind !== 'js') ? [] : js()
   const missing = tried.find(item => !item.installed), failed = tried.find(item => item.installed && 'error' in item)
-  const state: Scan['js'] = best?.kind === 'js' ? { name: best.js!.name, state: 'read' } : failed && failed.installed && 'error' in failed ? { name: failed.name, state: 'failed', reason: failed.error }
+  const state: Scan['js'] = !sandboxLayers().macSandbox && (failed || missing) ? { name: (failed ?? missing)!.name, state: 'mac' } : best?.kind === 'js' ? { name: best.js!.name, state: 'read' } : failed && failed.installed && 'error' in failed ? { name: failed.name, state: 'failed', reason: failed.error }
     : missing && !best ? { name: missing.name, state: 'missing' } : undefined
   // D110: when nothing is read and a Tailwind config holds colors Declar can't follow, the dialog says so and why
   const tailwind = best || state ? undefined : unreadConfig(repo)
@@ -333,7 +335,7 @@ function importOf(repo: Repo, system: System) {
     id: idOf(c.name),
     // shadcn's file names are the kinds Declar draws specimens for (button.tsx, input.tsx, card.tsx, badge.tsx, select.tsx, switch.tsx)
     value: { name: c.name, description: '', source: c.file, example: '', story: '', ...specimenOf(c.file) } }))
-  return { best, result, plan, changes: [...plan.changes, ...components], from, files }
+  return { best, result, plan, changes: [...plan.changes, ...components], from, files, uneven: imported.uneven }
 }
 
 /** The tokens an app holds only in its CSS (or a tokens file), as Import from code reads them: the changes that would make its
@@ -430,7 +432,7 @@ const trimPx = (px: number) => String(Math.round(px * 100) / 100) + 'px'
 /** What an import reads and drafts: its receipt, questions, one pending change and its summary */
 function prepare(repo: Repo) {
   const { system, initialized } = readSystem(repo)
-  const { best, result, plan, changes, from, files } = importOf(repo, system)
+  const { best, result, plan, changes, from, files, uneven } = importOf(repo, system)
   if (!changes.length) throw new Error('The system already has every token in ' + best.file + '.')
   const tokens = Object.entries(result.tokens)
   const colors = tokens.filter(([, token]) => token.type === 'color').length
@@ -486,7 +488,8 @@ function prepare(repo: Repo) {
       options: [{ id: 'scale', label: 'Make a type scale now' }, { id: 'keep', label: 'Keep the font sizes for now', recommended: true }] })
   }
   const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${files.map(file => file.file).join(', ')}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
-  return { steps, questions, changes, proposal: proposal.id, summary: summaryText(summaryFacts(best, result, plan, questions, changes)), facts: summaryFacts(best, result, plan, questions, changes),
+  const facts = { ...summaryFacts(best, result, plan, questions, changes), ...(uneven ? { uneven } : {}) }
+  return { steps, questions, changes, proposal: proposal.id, summary: summaryText(facts), facts,
     source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes, ...(files.length > 1 ? { files: files.map(file => file.file), from } : {}) } as ImportRun['source'] }
 }
 
@@ -495,7 +498,9 @@ export function startImport(repo: Repo) {
   const previous = importRun(repo)
   // Only a JavaScript tokens package that isn't installed yet (sc-code-import-js-install): the existing card asks before
   // installing it, and the tokens are read once it is (D097)
-  const pending = !read(repo) ? jsReads(repo).find(item => !item.installed)?.name : undefined
+  const wanted = !read(repo) ? jsReads(repo) : []
+  if (wanted.length && !sandboxLayers().macSandbox) throw new Error(macOnlyLine(wanted[0].name))
+  const pending = wanted.find(item => !item.installed)?.name
   const thread: Thread = { id: randomUUID(), title: 'Import from code', provider: getSettings().profile.provider, created: new Date().toISOString(),
     messages: [{ role: 'user', text: 'Import the styles already in this repo.' }] }
   const all = devScripts(repo)

@@ -24,6 +24,8 @@ export function sandboxLayers(version = process.versions.node, platform = proces
 }
 
 type Exported = Record<string, Record<string, string | number>>
+/** What the app says of a package where only macOS could hold its code in (sc-code-import-js-mac-only) */
+export const macOnlyLine = (name: string) => 'Declar can read ' + name + ' only on a Mac.'
 /** Runs a file in the sandbox and returns what it exports, or why it couldn't be read. `readable` is the folder it may read. */
 export function runSandboxed(file: string, readable: string, limit = sandboxLimit): { exports: Exported } | { error: string } {
   const layers = sandboxLayers()

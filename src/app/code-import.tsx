@@ -37,6 +37,8 @@ export function CodeImportDialog({ initial, close, onImport }: { initial?: Repo;
     {/* No source-file row here (sc-code-import, sc-new-project-existing): the files Declar read show in the import's result */}
     {/* D097: a JavaScript package that couldn't be read is one red line; anything else in the folder still comes in */}
     {scan?.js?.state === 'failed' && <p className="isum jerr"><Icon name="x-circle" size={14} /><span>Couldn’t read {scan.js.name}: {scan.js.reason}.</span></p>}
+    {/* Only a Mac can read it (sc-code-import-js-mac-only): the same sentence with a stylesheet beside it, and Import stays on */}
+    {scan?.js?.state === 'mac' && <Banner icon="warning" text={'Declar can read ' + scan.js.name + ' only on a Mac.'} action="Choose another way" onAction={close} />}
     {/* No summary line and no helper note (build questions 23:35, 23:50): only what needs you. The next step lists everything */}
     {scan?.js?.state === 'missing' ? <p className="isum">{scan.js.name} isn’t installed yet.</p>
       : scan && !scan.file && !scan.js && <Banner icon="warning" text={scan.tailwind ? 'Declar can’t read this app’s colors yet: ' + scan.tailwind + '.' : 'Declar found no colors, sizes or fonts to bring in from this repo.'} action="Choose another way" onAction={close} />}

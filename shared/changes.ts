@@ -489,9 +489,11 @@ export function importLine(changes: Change[], lead = 'from the file') {
   return [n.total.toLocaleString('en-US') + ' ' + lead, count(n.tokens, 'token'), n.kept ? n.kept.toLocaleString('en-US') + ' kept as written' : '', n.modes > 1 ? count(n.modes, 'mode') : '', n.components ? count(n.components, 'component') : ''].filter(Boolean).join(' · ')
 }
 
+/** The name an issue leaves out because a mode has no value for it: set in only one theme's block, or in none that counts as the first */
+export const unevenName = (issue: string) => /(?:^|: )(\S+) has a .+ value but no (?:.+ value|value in every other theme)\.$/.exec(issue)?.[1]
 /** What Declar's message about an import says, saved with the run so the message is written from it each time the run is
  *  read: a run saved by an earlier version reads in today's words (usability recheck-02fd62c) */
-export type SummaryFacts = { kind: string; /** Some of these are in a Tailwind 3 config or its classes, not in a stylesheet */ config?: true; /** D096: another version of the system, found and left out, in one line */ leftOut?: string; /** A JavaScript tokens package, named in the summary (D097), and the themes the app imports from it */ source?: string; used?: string[]; colors: number; other: number; modes: string[]; matching: number; replaced: number; moded: number; newModes: string[]; clashes: number; added: number; /** The components it brings in */ components?: number; kept: number; questions: number; tokens: number }
+export type SummaryFacts = { kind: string; /** Some of these are in a Tailwind 3 config or its classes, not in a stylesheet */ config?: true; /** Names left out, each once: they don't have a value in every mode */ uneven?: number; /** D096: another version of the system, found and left out, in one line */ leftOut?: string; /** A JavaScript tokens package, named in the summary (D097), and the themes the app imports from it */ source?: string; used?: string[]; colors: number; other: number; modes: string[]; matching: number; replaced: number; moded: number; newModes: string[]; clashes: number; added: number; /** The components it brings in */ components?: number; kept: number; questions: number; tokens: number }
 export function summaryText(f: SummaryFacts) {
   const known = f.replaced + f.moded + f.matching + f.clashes
   const lead = (f.kind === 'css' ? (f.config ? 'Your styles hold ' : 'Your CSS defines ') : f.kind === 'js' ? (f.source ?? 'The package') + ' holds ' : 'Your tokens file holds ') + plural(f.colors, 'color') + (f.other ? ' and ' + plural(f.other, 'other token') : '') + (f.modes.length > 1 ? (f.kind === 'js' ? ', in ' + f.modes.length + ' themes' + (f.used?.length ? ', ' + f.used.length + ' used by your app (' + f.used.join(', ') + ')' : '') : ', in ' + f.modes.join(' and ')) : '') + '.'
@@ -504,7 +506,8 @@ export function summaryText(f: SummaryFacts) {
   const clash = f.clashes ? ' ' + plural(f.clashes, 'is', 'are') + ' another type, so I’ll ask before replacing ' + (f.clashes === 1 ? 'it.' : 'them.') : ''
   const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens' + (parts.length ? ': ' + parts.join(', ') : '') + '.' + clash + (f.added || f.components ? ' It adds ' + (f.components ? [f.added && plural(f.added, 'token'), plural(f.components, 'component')].filter(Boolean).join(' and ') : f.added) + '.' : '') : ' I’d bring them in as ' + plural(f.tokens, 'token') + (f.components ? ', and add ' + plural(f.components, 'component') : '') + '.'
   const kept = f.kept ? ' ' + plural(f.kept, 'value') + ' Declar can’t read yet ' + (f.kept === 1 ? 'comes' : 'come') + ' in as written.' : ''
-  const ask = kept + (f.questions ? ' It’s one change on the right. ' + (f.questions === 1 ? 'One thing is yours to decide.' : f.questions + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.')
+  const uneven = f.uneven ? ' ' + plural(f.uneven, 'name') + (f.uneven === 1 ? ' doesn’t have a value in every mode, so I left it out.' : ' don’t have a value in every mode, so I left them out.') : ''
+  const ask = kept + uneven + (f.questions ? ' It’s one change on the right. ' + (f.questions === 1 ? 'One thing is yours to decide.' : f.questions + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.')
   return lead + plan + (f.leftOut ? ' ' + f.leftOut : '') + ask
 }
 
