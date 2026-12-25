@@ -16,7 +16,7 @@ export const Empty = ({ icon, text, action, onAction }: { icon: string; text: Re
   <div className="d-empty"><Icon name={icon} /><span>{text}</span><span className="sp" />{action && <button className="d-btn on-window" onClick={onAction}>{action}</button>}</div>
 
 export const Banner = ({ icon, text, action, onAction, busy, copy }: { icon: ReactNode; text: ReactNode; action?: string; onAction?: () => void; busy?: boolean; /** What its Copy request button copies */ copy?: string }) =>
-  <div className="d-banner">{typeof icon === 'string' ? <Icon name={icon} size={14} /> : icon}<span>{text}</span><span className="sp" />{action && <button className="d-btn on-window" disabled={busy} onClick={onAction}>{action}</button>}{copy && <Copy text={copy} className="d-btn on-window">Copy request</Copy>}</div>
+  <div className="d-banner">{typeof icon === 'string' ? <Icon name={icon} size={14} /> : icon}<span>{text}</span><span className="sp" />{action && <button className="d-btn on-window" disabled={busy} onClick={onAction}>{action}</button>}{copy && <Copy text={copy} bare className="d-btn on-window">Copy request</Copy>}</div>
 
 // ---------- Loading: the page keeps its shape; rows fill in (sc-color-tokens-loading)
 export function Loading({ id, area, view, bars }: { id: string; area: Area; view?: string; bars: boolean }) {

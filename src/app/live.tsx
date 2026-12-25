@@ -92,7 +92,7 @@ export function LiveRow({ live, one }: { /** On a component's own page (sc-std-c
   return <div className="behind lask"><Icon name="app-window" size={16} /><span>{live.stuck === 'packages' ? 'Your app’s packages aren’t installed yet. Run ' + live.install + ' in its folder, then try again.'
     : live.stuck === 'other' ? 'I can’t show components live in this app yet. It works in most Next.js and Vite apps with React.'
       : live.stuck === 'signin' ? 'Your app opens on its sign-in. ' + live.agent + ' may be able to fix it.' : 'Your app didn’t start. ' + live.agent + ' may be able to fix it.'}</span>
-    {live.stuck !== 'other' && <div className="btns">{live.request && <Copy text={live.request} className="d-btn primary">Copy request</Copy>}{again(!live.request)}</div>}</div>
+    {live.stuck !== 'other' && <div className="btns">{live.request && <Copy text={live.request} bare className="d-btn primary">Copy request</Copy>}{again(!live.request)}</div>}</div>
 }
 
 /** The address of a frame, with what it is asked to draw */
