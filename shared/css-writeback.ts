@@ -6,7 +6,7 @@
 import { toOklch, toRgb, type DtcgColor } from './color.ts'
 import { cssName, valueIn, type Change, type Token } from './system.ts'
 import { valueText } from './tokens.ts'
-import { cssToResolver, hasPair, pairOf, readValue, sidesOf, themeOwns, themeValues, type Side } from './css-tokens.ts'
+import { cssToResolver, hasPair, modeOf, pageSelector, pairOf, readValue, sidesOf, themeOwns, themeValues, type Side } from './css-tokens.ts'
 
 /** One custom property declared in a stylesheet: where, for which mode, and whether it sits inside an @layer */
 type Declaration = { name: string; value: string; line: number; /** Where on its line the value starts */ at: number; text: string; mode: string; layered: boolean; layer?: string; /** Inside Tailwind's @theme, its lowest layer */ theme?: boolean; /** One side of a light-dark(); `stuck`: it can't be written by itself */ side?: Side; stuck?: boolean; order: number }
@@ -18,10 +18,6 @@ export type WriteBack = { path: string; rows: WriteRow[]; left: { line: number; 
 export const writtenLines = (file: Pick<WriteBack, 'rows'>) => [...new Set(file.rows.map(row => row.line))].sort((a, b) => a - b)
 
 const isRoot = (selector: string) => /(^|,)\s*:root\s*(,|$)/.test(selector)
-function themeOf(selector: string) {
-  const named = /data-theme=["']?([\w-]+)/.exec(selector)?.[1] ?? /(?:^|[\s,])\.(dark|light)\b/.exec(selector)?.[1]
-  return named ? named[0].toUpperCase() + named.slice(1) : undefined
-}
 
 /** The line of a place in a text. Counted from the start each time, a Primer-size stylesheet took eight seconds */
 function lineFinder(text: string) {
@@ -35,11 +31,11 @@ function lineFinder(text: string) {
 }
 /** The mode a block sets, from the rules around it: a theme selector, a prefers-color-scheme block or the bare :root */
 function modeOfBlock(stack: string[], first: string) {
-  const selector = stack[stack.length - 1]
-  if (!selector || selector.startsWith('@')) return undefined
+  const whole = stack[stack.length - 1], selector = whole && !whole.startsWith('@') ? pageSelector(whole) : ''
+  if (!selector) return undefined
   const media = stack.slice(0, -1).find(rule => rule.startsWith('@media'))
   const scheme = media && /prefers-color-scheme:\s*(dark|light)/.exec(media)?.[1]
-  return scheme ? (isRoot(selector) ? scheme[0].toUpperCase() + scheme.slice(1) : undefined) : media ? undefined : themeOf(selector) ?? (isRoot(selector) ? first : undefined)
+  return scheme ? (isRoot(selector) ? scheme[0].toUpperCase() + scheme.slice(1) : undefined) : media ? undefined : modeOf(selector) ?? (isRoot(selector) ? first : undefined)
 }
 /** Text put in at places on a line, each over `drop` characters */
 type Put = { at: number; drop: number; text: string }
@@ -83,7 +79,7 @@ export function declarations(css: string, first: string, themed = false, around 
     if (!pair) { put(mode, match[3], from); continue }
     // One side is written where it stands; a pair inside a longer value, or over several lines, can't be
     const side = (mode: string, side: Side) => put(mode, pair[side], from + (pair.at?.[side === 'light' ? 0 : 1] ?? 0), side, !pair.at || lineAt(i) !== line)
-    const page = theme || (!stack.some(rule => rule.startsWith('@media')) && !themeOf(selector))
+    const page = theme || (!stack.some(rule => rule.startsWith('@media')) && !modeOf(selector))
     side(mode, page ? sides.base : sides.of(mode))
     if (page) for (const other of sides.others) if (other !== mode) fills.add(side(other, sides.base === 'light' ? 'dark' : 'light'))
   }

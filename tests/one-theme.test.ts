@@ -28,6 +28,7 @@ function app(sheets: Record<string, string>) {
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'app'], { cwd: path })
   const change = (id: string, value: unknown) => ({ title: 'T', rationale: 'r', changes: [{ kind: 'token', id, value: { ...system.tokens[id], value } as unknown as Token }] })
   return { system, write: (file: string, text: string) => writeFileSync(join(path, file), text), css: (file = Object.keys(sheets)[0]) => readFileSync(join(path, file), 'utf8'),
+    saveDark: (id: string, value: unknown) => { const token = store.readSystem(repo).system.tokens[id]; store.saveOwnEdit(repo, { title: 'T', rationale: 'r', changes: [{ kind: 'token', id, value: { ...token, modes: { Dark: value } } as unknown as Token }] }, 'You') },
     save: (id: string, value: unknown) => store.saveOwnEdit(repo, change(id, value), 'You'),
     apply: (id: string, value: unknown) => { const item = store.draftProposal(repo, change(id, value), 'Claude'); store.decideProposal(repo, item.id, 'apply'); return item } }
 }
@@ -44,6 +45,24 @@ for (const selector of ['[data-theme="paper"]', ':root, [data-theme="paper"]', '
   // A color that follows another keeps following
   drafted.apply('line', '{page}')
   assert.match(drafted.css(), /--line: var\(--page\);/)
+})
+
+test('A theme class on the page itself, :root.light or html.dark, is that theme, and its line is the one written', () => {
+  const night = block(':root', '#101010', '#eeeeee'), css = night + block(':root.light', '#ffffff')
+  const own = app({ 'src/theme.css': css })
+  assert.deepEqual(own.system.modes, ['Default', 'Light'])
+  own.save('page', hex('#202020'))
+  assert.equal(own.css(), css.replace('#101010', '#202020'))
+  const dark = block(':root', '#ffffff') + block('html.dark', '#101010', '#eeeeee'), item = app({ 'src/theme.css': dark })
+  assert.deepEqual([item.system.modes, item.system.tokens.ink.modes?.Dark !== undefined], [['Light', 'Dark'], true])
+})
+
+test('A color one part of a page sets in a theme is left alone', () => {
+  const css = block(':root', '#ffffff') + block('.dark', '#101010') + block('.dark .code', '#333333')
+  const own = app({ 'src/theme.css': css })
+  own.save('page', hex('#fafafa'))
+  own.saveDark('page', hex('#202020'))
+  assert.equal(own.css(), css.replace('#ffffff', '#fafafa').replace('#101010', '#202020'))
 })
 
 test('With a stylesheet for each theme, only the one whose colors came in is written', () => {

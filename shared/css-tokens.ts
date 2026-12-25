@@ -138,9 +138,11 @@ export function spacedStyles(sheets: string[]) {
   return Object.fromEntries([...found].flatMap(([style, spacings]) => spacings.size === 1 ? [[style, [...spacings][0]]] : []))
 }
 
-/** The mode a selector or media query names: [data-theme="dark"], .dark or prefers-color-scheme: dark. */
-function modeOf(selector: string) {
-  const named = /data-theme=["']?([\w-]+)/.exec(selector)?.[1] ?? /(?:^|[\s,])\.(dark|light)\b/.exec(selector)?.[1] ?? /prefers-color-scheme:\s*(dark|light)/.exec(selector)?.[1]
+/** The parts of a selector that set the page's own variables: .dark .code { --string: … } sets one part's, which are no tokens */
+export const pageSelector = (whole: string) => splitTop(whole, ',').filter(one => /:root|html|body|data-theme|\.(dark|light)\b|:host|^\*/.test(one.split(/[\s>+~]+/).pop()!)).join(', ')
+/** The mode a selector or media query names: [data-theme="dark"], .dark, :root.dark or prefers-color-scheme: dark. */
+export function modeOf(selector: string) {
+  const named = /data-theme=["']?([\w-]+)/.exec(selector)?.[1] ?? /(?:^|[\s,]|:root|html|body)\.(dark|light)\b/.exec(selector)?.[1] ?? /prefers-color-scheme:\s*(dark|light)/.exec(selector)?.[1]
   return named ? named[0].toUpperCase() + named.slice(1) : undefined
 }
 
@@ -279,8 +281,7 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   const media = (within: string[]) => within.find(rule => rule.startsWith('@media'))
   for (const { selector: whole, body, within } of [...blocks.filter(b => !media(b.within)), ...blocks.filter(b => media(b.within))]) {
     const rule = media(within)
-    // A theme's block sets the page's own variables; .dark .code { --string: … } sets one part's, which are no tokens
-    const selector = splitTop(whole, ',').filter(one => /:root|html|body|data-theme|\.(dark|light)\b|:host|^\*/.test(one.split(/[\s>+~]+/).pop()!)).join(', ')
+    const selector = pageSelector(whole)
     const mode = rule ? modeOf(rule) : modeOf(selector) ?? (/:root/.test(selector) ? bare : undefined)
     if (!mode || (rule && !/:root|html|body/.test(selector))) continue
     const isRoot = !rule && /(^|,)\s*:root\s*(,|$)/.test(selector)
