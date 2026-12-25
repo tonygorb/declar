@@ -18,12 +18,12 @@ mkdirSync(home, { recursive: true })
 const hex = h => ({ colorSpace: 'srgb', components: [1, 3, 5].map(i => Number((parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4))) })
 const color = (light, dark) => ({ type: 'color', value: hex(light), ...(dark ? { modes: { Dark: hex(dark) } } : {}), description: '' })
 const ref = key => ({ type: 'color', value: '{' + key + '}', description: '' })
-const repo = name => {
+const repo = (name, tokens) => {
   const path = join(home, 'Projects', name)
   mkdirSync(join(path, '.declar'), { recursive: true })
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
   writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, name, description: '', modes: ['Light', 'Dark'], components: {}, guidelines: {}, tokens: {
-    'surface.canvas': color('#F8F7F4', '#1B1E1C'), 'action.primary': color('#304EE2', '#7C93FF'), 'action.soft': color('#EEF0FF', '#2C3555'), 'action.focus': ref('action.primary'),
+    ...tokens, 'surface.canvas': color('#F8F7F4', '#1B1E1C'), 'action.primary': color('#304EE2', '#7C93FF'), 'action.soft': color('#EEF0FF', '#2C3555'), 'action.focus': ref('action.primary'),
     'ink.base': color('#1D211F', '#F2F3EC'), 'ink.a': ref('ink.base'), 'ink.b': ref('ink.base'), 'ink.c': ref('ink.base'), 'ink.d': ref('ink.base'),
     'line.base': color('#DDDDDD', '#333333'), 'line.a': ref('line.base'), 'line.b': ref('line.base'),
     // Enough colors that the picker's list is taller than the window (17 Dec 12:36)
@@ -283,6 +283,38 @@ try {
     const apply = page.getByRole('button', { name: 'Apply change' }).first()
     expect(/destroy/.test(await apply.getAttribute('class')), at('sc-change-remove-token: Apply change is red'))
     await page.unroute('**/usage?token=action.soft')
+    await page.close()
+  }
+  // The picker starts from the color as it is, in any notation, and a change to its opacity alone keeps the color
+  {
+    const url = await serve(), as = (colorSpace, components) => ({ type: 'color', value: { colorSpace, components }, description: '' })
+    const id = (await post(url, '/api/workspace/open', { path: repo('notations', { 'tint.hsl': as('hsl', [240, 5.9, 10]), 'tint.oklch': as('oklch', [0.21, 0.006, 285.885]), 'tint.ref': ref('tint.oklch'),
+      'tint.p3': as('display-p3', [1, 0, 0]) }) })).repo.id
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }); page.setDefaultTimeout(15000); shot = page
+    const panel = page.locator('.dock [data-te]'), picker = page.locator('[data-cp]'), value = panel.getByLabel('Value', { exact: true }), save = panel.getByRole('button', { name: 'Save', exact: true })
+    const custom = async () => { await panel.getByRole('button', { name: 'Pick a color for Value' }).click(); await picker.getByRole('tab', { name: 'Custom' }).click() }
+    for (const [key, hex, half] of [['tint.hsl', '18181B', '#18181B80'], ['tint.oklch', '18181B', '#18181B80'], ['tint.ref', '18181B', '#18181B80'], ['tint.p3', '', undefined]]) {
+      step = 'the picker on ' + key
+      await page.goto(url + '/#/p/' + id + '/color/tokens'); await page.reload(); await page.locator('.pt .tr:visible', { has: page.locator('[title="' + key + '"]') }).first().dblclick(); await panel.waitFor()
+      const before = await value.inputValue()
+      await custom()
+      const from = await picker.getByLabel('Hex').inputValue()
+      expect(from === hex, key + ': the picker starts from ' + JSON.stringify(from) + ', not ' + JSON.stringify(hex))
+      if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, key + '.png') })
+      await page.keyboard.press('Escape'); await picker.waitFor({ state: 'detached' })
+      expect(await value.inputValue() === before && await save.isDisabled(), key + ': opening and closing the picker changes nothing, ' + JSON.stringify([before, await value.inputValue()]))
+      await custom(); await picker.getByLabel('Opacity').fill('50%')
+      expect(await value.inputValue() === (half ?? before), key + ': the opacity alone gives ' + JSON.stringify(await value.inputValue()))
+      const bar = await picker.locator('[data-bar]').first().boundingBox()
+      await page.mouse.click(bar.x + bar.width / 3, bar.y + bar.height / 2)
+      if (!half) expect(await value.inputValue() === before, key + ': the hue alone gives ' + JSON.stringify(await value.inputValue()))
+    }
+    // A mode left empty starts from the first mode's color
+    step = 'the picker on a mode left empty'
+    await page.goto(url + '/#/p/' + id + '/color/tokens'); await page.reload(); await page.locator('.pt .tr:visible', { has: page.locator('[title="tint.hsl"]') }).first().dblclick(); await panel.waitFor()
+    await panel.getByRole('button', { name: 'Mode', exact: true }).click(); await page.locator('.d-smenu [role=option]', { hasText: 'Dark' }).click()
+    await custom()
+    expect(await value.inputValue() === '' && await picker.getByLabel('Hex').inputValue() === '18181B', 'an empty Dark value starts from Light, ' + JSON.stringify(await picker.getByLabel('Hex').inputValue()))
     await page.close()
   }
 } catch (error) { failures.push(step + ': ' + error.message.split('\n')[0]); if (process.env.SHOT && shot) await shot.screenshot({ path: process.env.SHOT }).catch(() => {}) }

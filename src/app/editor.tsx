@@ -16,6 +16,7 @@ import { isCorner } from './specimens.tsx'
 import { Icon } from './icons.tsx'
 import { InfoTip } from './info-tip.tsx'
 import { emptyIcon } from './pages.tsx'
+import { hexFrom, hsvOf, pickerHex } from './picker-color.ts'
 import { Spotlight, type Shown } from './spotlight.tsx'
 import { isBreakpoint, areaOf, css, oldValue, plural, tokensIn } from './model.ts'
 import type { Area } from './route.ts'
@@ -192,7 +193,8 @@ function TokenEditor({ workspace, id, close, saved, onReview, onSpot, mode: view
   }
   const pickedKey = picking?.mode ?? ''
   const pickedMode = pickedKey.slice(0, pickedKey.indexOf('|'))
-  const pickedText = !picking ? '' : composite ? parts[pickedMode]?.color ?? '' : values[pickedMode] ?? ''
+  // A mode left empty uses the first mode's color, so the picker starts from that one
+  const pickedText = !picking ? '' : composite ? parts[pickedMode]?.color || parts[first]?.color || '' : values[pickedMode] || values[first] || ''
   const setPicked = (text: string) => { if (!picking) return; if (composite) setParts({ ...parts, [pickedMode]: { ...parts[pickedMode], color: text } }); else setValues({ ...values, [pickedMode]: text }); setError('') }
   return <>
     <div className="d-editor" data-te="" role="dialog" aria-label="Edit token">
@@ -241,9 +243,9 @@ function ColorPicker({ system, id, mode, text, top, set, close }: { system: Syst
   const colors = Object.entries(system.tokens).filter(([key, token]) => token.type === 'color' && key !== id && key.toLowerCase().includes(q.trim().toLowerCase()))
   const groups = [...new Set(colors.map(([key]) => key.split('.')[0]))]
   const hexOf = (key: string) => { try { return valueText('color', resolveToken(system.tokens, key, mode).value, () => '', true).toUpperCase() } catch { return '' } }
-  // The color being edited, as hex and alpha; a reference reads as the color it points to
-  const current = (() => { const ref = /^\{(.+)\}$/.exec(text.trim())?.[1]; const hex = ref ? hexOf(ref) : /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(text.trim()) ? text.trim() : '#000000'; return hex || '#000000' })()
-  const [h, s, v, a] = hsvOf(current)
+  // The color it starts from. One that can't be converted leaves the fields empty: its hue and opacity do nothing until a color is picked
+  const current = pickerHex(system, text, mode)
+  const [h, s, v, a] = current ? hsvOf(current) : [0, 0, 1, 1]
   const write = (nh: number, ns: number, nv: number, na: number) => set(hexFrom(nh, ns, nv, na))
   const pairs = useMemo(() => { try { return contrastPairs(system).filter(pair => (pair.bg === id || pair.fg === id) && pair.modes[mode ?? ''] ) } catch { return [] } }, [system, id, mode])
   const drag = (event: React.PointerEvent<HTMLDivElement>, move: (x: number, y: number) => void) => {
@@ -282,31 +284,18 @@ function ColorPicker({ system, id, mode, text, top, set, close }: { system: Syst
         {!colors.length && <div data-cpg="">No colors match.</div>}</div></>
     : <>
       <div data-sq="" style={{ background: 'linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(' + h + ' 100% 50%))' }} onPointerDown={event => drag(event, (x, y) => write(h, x, 1 - y, a))}>
-        <i style={{ left: s * 100 + '%', top: (1 - v) * 100 + '%', background: current.slice(0, 7) }} /></div>
-      <div data-bar="" style={{ background: 'linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)' }} onPointerDown={event => drag(event, x => write(x * 360, s, v, a))}>
-        <i style={{ left: h / 360 * 100 + '%', background: 'hsl(' + h + ' 100% 50%)' }} /></div>
-      <div data-bar="" style={{ background: 'linear-gradient(to right,transparent,' + current.slice(0, 7) + '),repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/8px 8px' }} onPointerDown={event => drag(event, x => write(h, s, v, x))}>
-        <i style={{ left: 'calc(' + a * 100 + '% - ' + a * 14 + 'px + 7px)', background: current.slice(0, 7) }} /></div>
-      <div data-hex=""><label className="d-field"><span className="d-sw" style={{ background: current }} /><input value={current.slice(1, 7).toUpperCase()} aria-label="Hex" spellCheck={false}
-        onChange={event => { const t = event.target.value.replace(/^#/, ''); if (/^[0-9a-f]{6}$/i.test(t)) set('#' + t.toUpperCase() + (a < 1 ? current.slice(7, 9) : '')) }} /></label>
-        <label className="d-field"><input value={Math.round(a * 100) + '%'} aria-label="Opacity" onChange={event => { const n = Number(event.target.value.replace('%', '')); if (Number.isFinite(n) && n >= 0 && n <= 100) write(h, s, v, n / 100) }} /></label></div>
+        {current && <i style={{ left: s * 100 + '%', top: (1 - v) * 100 + '%', background: current.slice(0, 7) }} />}</div>
+      <div data-bar="" style={{ background: 'linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)' }} onPointerDown={event => drag(event, x => { if (current) write(x * 360, s, v, a) })}>
+        {current && <i style={{ left: h / 360 * 100 + '%', background: 'hsl(' + h + ' 100% 50%)' }} />}</div>
+      <div data-bar="" style={{ background: 'linear-gradient(to right,transparent,' + (current?.slice(0, 7) ?? 'transparent') + '),repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/8px 8px' }} onPointerDown={event => drag(event, x => { if (current) write(h, s, v, x) })}>
+        {current && <i style={{ left: 'calc(' + a * 100 + '% - ' + a * 14 + 'px + 7px)', background: current.slice(0, 7) }} />}</div>
+      <div data-hex=""><label className="d-field"><span className="d-sw" style={{ background: current ?? 'none' }} /><input value={current?.slice(1, 7).toUpperCase() ?? ''} aria-label="Hex" spellCheck={false}
+        onChange={event => { const t = event.target.value.replace(/^#/, ''); if (/^[0-9a-f]{6}$/i.test(t)) set('#' + t.toUpperCase() + (current?.slice(7, 9) ?? '')) }} /></label>
+        <label className="d-field"><input value={current ? Math.round(a * 100) + '%' : ''} aria-label="Opacity" onChange={event => { const n = Number(event.target.value.replace('%', '')); if (current && Number.isFinite(n) && n >= 0 && n <= 100) write(h, s, v, n / 100) }} /></label></div>
       {pairs.length > 0 && <div data-ct=""><div><span>Contrast in {mode || 'the system'}</span></div>
         {pairs.map(pair => { const other = pair.bg === id ? pair.fg : pair.bg; const m = pair.modes[mode ?? '']!; return <div key={pair.fg + pair.bg}><span className="d-sw" style={{ background: hexOf(other) }} />{pair.bg === id ? other + ' on it' : 'On ' + other}<b>{ratioText(m.ratio)}</b></div> })}</div>}
     </>}
   </div>
-}
-/** Hex to hue (0-360), saturation, value and alpha (0-1) */
-function hsvOf(hex: string): [number, number, number, number] {
-  const n = (i: number) => parseInt(hex.slice(i, i + 2), 16) / 255
-  const [r, g, b] = [n(1), n(3), n(5)], a = hex.length >= 9 ? n(7) : 1
-  const max = Math.max(r, g, b), d = max - Math.min(r, g, b)
-  const h = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
-  return [h * 60, max ? d / max : 0, max, a]
-}
-function hexFrom(h: number, s: number, v: number, a: number) {
-  const f = (k: number) => { const x = (k + h / 60) % 6; return v - v * s * Math.max(0, Math.min(x, 4 - x, 1)) }
-  const two = (x: number) => Math.round(x * 255).toString(16).padStart(2, '0').toUpperCase()
-  return '#' + two(f(5)) + two(f(3)) + two(f(1)) + (a < 1 ? two(a) : '')
 }
 type Crop = { x: number; y: number; w: number; h: number }
 type TokenUsage = { screens: { screen: string; path: string; count: number; file?: string; boxes?: { crop: Crop; el: string; prop: string }[] }[] }
