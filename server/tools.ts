@@ -62,7 +62,7 @@ export const toolSpecs = [
     typed: z.array(z.object({ value: z.string().max(12), name: z.string().max(60), uses: z.string().max(200), keep: z.array(z.string().max(500)).max(50).optional() })).max(100).default([]),
     shadows: z.array(z.object({ value: z.string().max(400), name: z.string().max(40) })).max(20).optional(),
     id: z.string().max(80).optional() }) },
-  { name: 'read_hand_written', description: 'Read the colors the app\u2019s code types out instead of using the system (hex, rgb, oklch), by value: how many times, how many of those are color classes in a page file (classes, the only ones make_cleanup can name), and where. You judge which are content (product images, device materials, presets, avatars, a third party\u2019s logo) and leave those alone. shadows, when there are any, are the shadows typed in classes in three or more places. Read-only.', input: z.object({}) },
+  { name: 'read_hand_written', description: 'Read the colors the app\u2019s code types out instead of using the system (hex, rgb, oklch), by value: how many times, how many of those are color classes in a page file (classes, the only ones make_cleanup can name), and where. You judge which are content (product images, device materials, presets, avatars, a third party\u2019s logo) and leave those alone. shadows, when there are any, are the shadows typed in classes in three or more places. The most used come first; on a large app, note says how many are left out. Read-only.', input: z.object({}) },
   // D146: repeated markup made one component. The agent groups by purpose; Declar writes and checks the code
   { name: 'read_repeated_parts', description: 'Read the parts of the app written out as the same markup in three or more places instead of one component: each group with its tag, its classes, and every place with its file, line, the words it shows (says) and what it does (does). pages is how many pages with a fixed address draw some of them. alike lists groups that look close; that alone never means they are the same thing. names are the names the app uses already. leftOut, when there, says how many other parts repeat and why they aren\u2019t in groups: when you draft none, end your reply with that sentence, word for word, say nothing else about those parts, and never say that groups is everything that repeats. When groups is empty, reply with say, word for word. Read-only.', input: z.object({}) },
   { name: 'make_component', description: 'Ask Declar to make one component from one group of read_repeated_parts. You decide only what the parts are for; Declar writes the code, checks it in a copy of the app, and tells the person how it went. Choose the group that is most clearly one part of the interface, used most, and of those one with pages above 0: its places can be seen when Declar opens the app. Decide by purpose, never by look: read what each place says and does. The same purpose everywhere (an error message, a field label, a status badge, an empty-state icon): sure true. The same look with purposes that may differ (a link that opens a page and a button that starts something): sure false, with kinds, each with what it is, what it does in a few words, and its place numbers, every place once; the person is asked. With sure false also give about: one or two short sentences for the person on what the places do alike and how many are of each kind, in digits, such as: In 8 places, your app cuts off a long name with “…”. 5 of them show a person and 3 show a project. And where a kind\u2019s words come from data, so the code doesn\u2019t show them, give it example: words you make up that could stand there, such as Alexandra Montgomery-Williams for a person\u2019s long name; never words, names or data found in the app. Places that delete, remove or end something are never put together with others: give places with the numbers of one kind only. title: what a person calls it, such as Error message. name: PascalCase, by role, never by color or size, and not one of names. purpose: one plain sentence. looks: usually one group id; two or more only when they are the same part in different looks (alike) with the same tag, each with a one-word variant named by role, such as muted. Call it once per turn. Nothing in the app changes until the person applies it.', input: z.object({
@@ -130,6 +130,17 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
     ...(modes.length ? { modes: Object.fromEntries(modes.map(mode => [mode, tokenValue(resolveToken(system.tokens, id, mode))])) } : {})
   }
 }
+
+/** The longest answer an agent is sure to read, in characters. Claude Code puts a longer one in a file, which Declar's own agent has no
+ *  tool to open: on an app with 592 typed colors it saw none of them, and took one used 32 times for the main one used 240 times */
+export const longest = 40_000
+/** The first of these answers, from the fullest to the shortest, that isn't too long to read */
+function firstThatFits<T>(answers: (() => T)[]): T {
+  for (const answer of answers.slice(0, -1)) { const made = answer(); if (JSON.stringify(made).length <= longest) return made }
+  return answers.at(-1)!()
+}
+/** How many files read_code_only names for each value, as many as fit */
+const fileCaps = [Infinity, 5, 1, 0]
 
 // pin: the version a kept-separate app reads (D080, its .declar/link.json); reading tools serve only that version
 type ToolContext = { author?: string; /** The person asked Declar to clean up */ cleanup?: boolean; base?: string; pin?: number; guard?: string; /** D114: a redraft on main: code edits read main's lines (this commit) */ main?: string; /** D140: the import waiting to be applied, read as if it were: questions only, nothing is drafted on it */ pending?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
@@ -217,7 +228,9 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     case 'propose_change': return propose(data)
     case 'read_hand_written': {
       const app = ownNames(repo), { literals, ...rest } = handWrittenOf(repo)
-      return { ...rest, ...namesOf(app), literals: literals.map(l => l.classes ? { ...l, ...app.match(l.value) } : l) }
+      const rows = literals.map(l => l.classes ? { ...l, ...app.match(l.value) } : l), often = rows.filter(l => l.uses >= 3)
+      const list = (some: typeof rows, places: number) => () => ({ ...rest, ...namesOf(app), ...(some.length < rows.length || places < 20 ? { note: 'A large app: ' + (some.length < rows.length ? 'it types ' + rows.length + ' colors, and these are the ' + some.length + ' used most. The other ' + (rows.length - some.length) + ' are each used ' + (rows[some.length].uses === 1 ? 'once' : 'at most ' + rows[some.length].uses + ' times') + '. ' : '') + 'uses, classes and files are full counts; places is only the first few.' } : {}), literals: some.map(l => ({ ...l, places: l.places.slice(0, places) })) })
+      return firstThatFits([list(rows, 20), list(rows, 5), ...[5, 3, 1, 0].map(n => list(often, n)), ...[400, 200, 100].map(n => list(rows.slice(0, n), 0))])
     }
     case 'make_cleanup': {
       if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')
@@ -241,11 +254,12 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       const part = toolSpecs.find(tool => tool.name === 'read_code_only')!.input.parse(data).part as string
       const own = part === 'Color' ? tailwindColors(repo) : [], app = part === 'Color' ? ownNames(repo) : undefined
       const names = app ? namesOf(app) : {}, facts = part === 'Color' ? colorFacts(repo, paletteOf(repo)) : undefined
-      if (own.length) return { part, ...names, groups: [{ title: 'Tailwind', values: own.map(v => ({ key: v.key, value: v.value, uses: v.uses, ...(v.dark ? { dark: v.dark } : {}), files: v.files, ...(v.kinds ? { kinds: v.kinds } : {}), ...app!.match(v.value), ...facts?.get(v.key) })) }],
-        note: 'Tailwind\u2019s own colors in this app\u2019s classes. The system has each under Tailwind\u2019s name, which doesn\u2019t say what it is for, so never say it has a name already: make_cleanup can give a role name to one used 3 or more times. When these repeat, there is something to clean up.' }
+      const inFiles = (files: string[], most: number) => files.length > most ? { files: files.slice(0, most), moreFiles: files.length - most } : { files }
+      if (own.length) return firstThatFits(fileCaps.map(most => () => ({ part, ...names, groups: [{ title: 'Tailwind', values: own.map(v => ({ key: v.key, value: v.value, uses: v.uses, ...(v.dark ? { dark: v.dark } : {}), ...inFiles(v.files, most), ...(v.kinds ? { kinds: v.kinds } : {}), ...app!.match(v.value), ...facts?.get(v.key) })) }],
+        note: 'Tailwind\u2019s own colors in this app\u2019s classes. The system has each under Tailwind\u2019s name, which doesn\u2019t say what it is for, so never say it has a name already: make_cleanup can give a role name to one used 3 or more times. When these repeat, there is something to clean up.' })))
       const reading = standardOf(repo).parts.find(p => p.part === part)
       if (!reading?.groups.length) return { part, ...names, state: 'not-found', groups: [] }
-      return { part, ...names, groups: reading?.groups.map(g => ({ title: g.title, values: g.values.map(v => ({ key: v.key, state: 'code-only', value: v.value, uses: v.uses, ...(v.dark ? { dark: v.dark } : {}), files: v.files, ...(v.kinds ? { kinds: v.kinds } : {}), ...app?.match(v.value), ...facts?.get(v.key) })) })) ?? [], ...(reading?.family ? { family: reading.family } : {}) }
+      return firstThatFits(fileCaps.map(most => () => ({ part, ...names, groups: reading.groups.map(g => ({ title: g.title, values: g.values.map(v => ({ key: v.key, state: 'code-only', value: v.value, uses: v.uses, ...(v.dark ? { dark: v.dark } : {}), ...inFiles(v.files, most), ...(v.kinds ? { kinds: v.kinds } : {}), ...app?.match(v.value), ...facts?.get(v.key) })) })), ...(reading.family ? { family: reading.family } : {}) })))
     }
     case 'make_color_tokens': {
       if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')
