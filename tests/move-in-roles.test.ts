@@ -15,7 +15,7 @@ process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + d
 mkdirSync(process.env.HOME, { recursive: true })
 const store = await import('../server/store.ts')
 const merge = await import('../server/merge.ts')
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 const hex = (h: string) => ({ colorSpace: 'srgb', components: [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255), hex: h })
 const color = (light: string) => ({ type: 'color', value: hex(light), description: '' })

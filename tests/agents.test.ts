@@ -34,7 +34,7 @@ mkdirSync(path)
 execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
 const repo = store.getRepo(path)
 store.initSystem(repo, { mode: 'starter' })
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 const state = (id: string) => agents.agentsStatus(repo, tools).agents.find(agent => agent.id === id)!
 
 test('the declar command is a script with this Node’s absolute path', { skip: process.platform === 'win32' && 'Windows writes its own command, tried in platform.test.ts' }, () => {

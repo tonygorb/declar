@@ -15,7 +15,7 @@ process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + delimiter + process.env.PATH
 const store = await import('../server/store.ts')
 const { compose } = await import('../server/composer.ts')
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 test('a fix request runs the agent, logs each step with what it found, and drafts one change that passes', async () => {
   const path = join(root, 'app'); mkdirSync(path)

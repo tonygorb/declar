@@ -14,7 +14,7 @@ process.env.FAKE_GH_DIR = join(root, 'gh')
 process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + delimiter + process.env.PATH
 const store = await import('../server/store.ts')
 const { previewPublish, updateFromMain } = await import('../server/publish.ts')
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const origin = 'https://github.com/declar-fixture/app.git'

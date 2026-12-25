@@ -13,7 +13,7 @@ process.env.FAKE_GH_DIR = join(root, 'gh')
 process.env.HOME = process.env.USERPROFILE = join(root, 'home')
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 mkdirSync(join(root, 'home', 'Projects'), { recursive: true })
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 const { cloneRepo, clonePlace, githubRepo, githubRepos } = await import('../server/github.ts')
 
 test('your repos, and the one already on this Mac says where it is', async () => {

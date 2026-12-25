@@ -20,7 +20,7 @@ const { namesBlocked, writesByHand } = await import('../server/standard.ts')
 const { configBlocked } = await import('../server/tailwind-colors.ts')
 const { sameColor } = await import('../shared/color-roles.ts')
 const { classSwapper, order3 } = await import('../server/class-colors.ts')
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 const start = '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n'
 const page = 'export default () => <main>\n  <i className="bg-[#9BDF26] p-2" />\n  <i className="hover:text-[#9bdf26]/50" />\n  <i className="bg-[#9BDF26] bg-opacity-50" />\n</main>\n'

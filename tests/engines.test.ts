@@ -21,7 +21,7 @@ function repo(name: string) {
   return store.getRepo(path)
 }
 const runs = () => readFileSync(process.env.FAKE_AGENT_LOG!, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { cli: string; args: string[]; cwd: string; env: Record<string, string> })
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 const image = { kind: 'image' as const, name: 'home.png', width: 1440, height: 900, palette: [{ hex: '#0d0d0d', share: 0.7 }, { hex: '#f5f5f5', share: 0.3 }] }
 async function run(target: ReturnType<typeof repo>, body: Record<string, unknown>) {

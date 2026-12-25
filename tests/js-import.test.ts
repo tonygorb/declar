@@ -46,7 +46,7 @@ test('Found: the sentence counts the tokens and the themes, and the import bring
   stopImport(repo)
 })
 
-test('Not installed: the sentence says so, Import asks to install it first, and nothing is drafted yet', () => {
+test('Not installed: the sentence says so, Import asks to install it first, and nothing is drafted yet', macOnly, () => {
   const repo = app('fluent-missing')
   const found = scan(repo)
   assert.deepEqual(found.js, { name: '@fluentui/tokens', state: 'missing' })
@@ -142,7 +142,7 @@ test('Screens skipped before the install: nothing came in, with Install it; Inst
   assert.match(store.threads(repo).find(thread => thread.id === after.thread)!.messages.at(-1)!.text, /^@fluentui\/tokens holds 2 colors and 2 other tokens, in 3 themes\./)
 })
 
-test('No dev script: the install is asked alone, with the manager the lockfile names; no package.json is the one refusal', () => {
+test('No dev script: the install is asked alone, with the manager the lockfile names; no package.json is the one refusal', macOnly, () => {
   const path = join(root, 'fluent-yarn')
   mkdirSync(path)
   execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })

@@ -20,7 +20,7 @@ const { proveInApp, commandsFor } = await import('../server/screen-proof.ts')
 const { keepParts } = await import('../server/parts.ts')
 const { systemTool, ownOnly } = await import('../server/tools.ts')
 const { previewPublish, publish } = await import('../server/publish.ts')
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const err = (text: string) => `<p role="alert" className="rounded bg-red-100 p-2 text-red-700">${text}</p>`, act = (text: string, on: string) => `<button type="button" className="rounded bg-red-600 px-3 text-white" onClick={${on}}>${text}</button>`

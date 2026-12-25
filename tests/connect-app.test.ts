@@ -25,7 +25,7 @@ const { createBlank } = await import('../server/blank.ts')
 const agents = await import('../server/agents.ts')
 const home = await import('../server/home.ts')
 const cli = fileURLToPath(new URL('../server/cli.ts', import.meta.url))
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const tools = ['search_system', 'read_entry', 'export_system', 'propose_change', 'propose_token_import', 'measure_contrast', 'read_source', 'read_styles']

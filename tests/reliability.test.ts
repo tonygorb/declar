@@ -13,7 +13,7 @@ process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + d
 process.env.FAKE_CLAUDE_STEP_MS = '400'
 const store = await import('../server/store.ts')
 const { compose, stopRun } = await import('../server/composer.ts')
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 test('a second send on a conversation that is still answering is refused, and a stop frees it without saving a draft', async () => {
   const path = join(root, 'app'); mkdirSync(path)

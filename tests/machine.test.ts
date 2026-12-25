@@ -15,7 +15,7 @@ process.env.PATH = bin + delimiter + process.env.PATH
 const { modelsFor, versionsReady } = await import('../server/machine.ts')
 const { createFolder } = await import('../server/blank.ts')
 const { noToolsLine } = await import('../shared/workspace.ts')
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 test('a typed model matches only what OpenCode lists; a name it doesn’t list matches nothing', async () => {
   assert.deepEqual((await modelsFor('deepseek')).opencode, ['openrouter/deepseek/deepseek-v4'])
