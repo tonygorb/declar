@@ -22,5 +22,6 @@ Fixed:
 - When a saved value doesn't reach your stylesheet, Declar now says so, and gives you a request to copy for your agent. Before, it didn't tell you.
 - Import from code now says how many names it left out because they don't have a value in every mode.
 - The color picker no longer starts from black for colors not written as a full hex, such as `hsl()` or `oklch()`. Before, changing only the opacity could replace your color.
+- In large apps, Declar's agent can now read the colors typed by hand: the most used first, with how often each is used. Before, the list was too long for it to read.
 
 Beta: expect rough edges. Declar is built on a Mac and tested most there. Its automatic tests also pass on Windows and Linux, but few people have used it there yet. Declar is AGPL-3.0.
