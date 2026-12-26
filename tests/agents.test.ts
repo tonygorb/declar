@@ -205,6 +205,13 @@ test('a folder without Git gets the same offer, and git init in the same chat is
     const after = await draft()
     assert.ok(!after.isError, after.content[0].text)
     assert.equal(store.proposalsOf(store.getRepo(app))[0].title, 'No Git')
+    const reads = async () => await client.callTool({ name: 'search_system', arguments: { query: 'brand' } }) as { isError?: boolean; content: { text: string }[] }
+    assert.match((await reads()).content[0].text, /“No Git” is the first one, and it is waiting for the person’s review\./)
+    // The person applies it, and the same chat goes on with the system
+    store.decideProposal(store.getRepo(app), store.proposalsOf(store.getRepo(app))[0].id, 'apply')
+    const read = await reads()
+    assert.ok(!read.isError, read.content[0].text)
+    assert.match(read.content[0].text, /color\.brand/)
   } finally { await client.close() }
 })
 

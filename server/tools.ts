@@ -102,10 +102,12 @@ const firstTools = new Set(['propose_change', 'propose_token_import', 'revise_ch
 /** Why a tool can't answer in a repo with no system yet, or nothing when it can */
 function beforeFirst(repo: Repo, name: string) {
   if (readSystem(repo).initialized) return undefined
+  const drafts = proposalsOf(repo), waiting = drafts.find(item => item.status === 'pending')
+  // With the first draft waiting, an agent told to draft one would only be refused below
+  if (!firstTools.has(name) && waiting) return noSystem(repo) + ' \u201c' + waiting.title + '\u201d is the first one, and it is waiting for the person\u2019s review. Once they apply it, this tool answers.'
   if (!firstTools.has(name)) return noSystem(repo) + (inList(repo) ? ' Draft the first one with propose_change, or open the folder in Declar to start one.' : ' Once the person has said yes to starting one, draft it with propose_change.')
   if (!name.startsWith('propose_')) return undefined
   // Two drafts of a first system can't both be applied: the second would be out of date
-  const drafts = proposalsOf(repo), waiting = drafts.find(item => item.status === 'pending')
   if (waiting) return 'Not drafted. \u201c' + waiting.title + '\u201d is already waiting for the person\u2019s review, and nothing else can be drafted until they decide. If it is your draft, change it with revise_change (id ' + waiting.id + ').'
   // They were offered the import and rejected it, so a fresh start is what they want
   if (drafts.length) return undefined
