@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.webp">
-  <img src="docs/assets/header-light.webp" alt="Declar open in a browser window, on the Components page: 51 components drawn from an app's own code, such as a button, a card and a chart." width="100%">
+  <img src="docs/assets/header-light.webp" alt="Declar open in a browser window. Someone asked it to make the violet the same everywhere. Declar lists eight violets that become one color, named brand, and waits for Apply change." width="100%">
 </picture>
 
 [![Version](https://img.shields.io/npm/v/declarapp?label=version&labelColor=0a0a0a&color=525252)](https://www.npmjs.com/package/declarapp) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-525252?labelColor=0a0a0a)](LICENSE) [![Check](https://github.com/tonygorb/declar/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/tonygorb/declar/actions/workflows/check.yml)
