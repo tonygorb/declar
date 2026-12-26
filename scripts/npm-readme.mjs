@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const readme = root + 'README.md', kept = root + '.README.github.md'
 const raw = 'https://raw.githubusercontent.com/tonygorb/declar/main/', blob = 'https://github.com/tonygorb/declar/blob/main/'
-const forNpm = text => text.replace(/<picture>[\s\S]*?(<img [^>]*>)\s*<\/picture>/, '$1')
+const forNpm = text => text.replace(/<picture>[\s\S]*?(<img [^>]*>)\s*<\/picture>/g, '$1')
   .replace(/src="(?!https?:)/g, 'src="' + raw).replace(/\]\((?!https?:|#)/g, '](' + blob)
 if (process.argv[2] === 'swap') {
   if (existsSync(kept)) throw new Error('README.md is already swapped: run node scripts/npm-readme.mjs restore first.')

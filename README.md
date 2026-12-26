@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.webp">
-  <img src="docs/assets/header-light.webp" alt="Declar open in a browser window. Someone asked it to make the violet the same everywhere. Declar lists eight violets that become one color, named brand, and waits for Apply change." width="100%">
+  <img src="docs/assets/header-light.webp" alt="Declar open in a browser window, on its home page: a box to describe your app's look, and six ways to start, from code to Figma." width="100%">
 </picture>
 
 [![Version](https://img.shields.io/npm/v/declarapp?label=version&labelColor=0a0a0a&color=525252)](https://www.npmjs.com/package/declarapp) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-525252?labelColor=0a0a0a)](LICENSE) [![Check](https://github.com/tonygorb/declar/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/tonygorb/declar/actions/workflows/check.yml)
@@ -17,10 +17,10 @@ It's for apps built with Claude Code, Codex or another agent. It runs on your co
   <tr>
     <td width="50%" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/start-dark.webp">
-        <img src="docs/assets/start-light.webp" alt="Declar's home: a box to describe your app's look, and six ways to start, from code to Figma." width="100%">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ask-dark.webp">
+        <img src="docs/assets/ask-light.webp" alt="Someone asked Declar to make the violet the same everywhere. Declar lists seven violets that become one color, named brand, and waits for Apply change." width="100%">
       </picture>
-      <br><b>Start</b><br>From your code, Figma, GitHub or scratch.
+      <br><b>Ask</b><br>Say what to change. Review it before it's applied.
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -33,10 +33,10 @@ It's for apps built with Claude Code, Codex or another agent. It runs on your co
   <tr>
     <td width="50%" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/color-dark.webp">
-        <img src="docs/assets/color-light.webp" alt="Declar's Color page for Tailwind CSS: a grid of colors, each in eleven shades." width="100%">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens-dark.webp">
+        <img src="docs/assets/screens-light.webp" alt="Declar's Screens page: pictures of an app's own pages, a dashboard first, each marked Approved." width="100%">
       </picture>
-      <br><b>Color</b><br>Every color, by name and shade.
+      <br><b>Screens</b><br>Your app's real pages, in one place.
     </td>
     <td width="50%" valign="top">
       <picture>
