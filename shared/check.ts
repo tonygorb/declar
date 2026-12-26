@@ -597,7 +597,7 @@ export function fixFor(system: System, finding: Finding, choice?: 'disabled' | '
   }
   if (finding.kind === 'unused' && finding.tokens?.length) return {
     title: finding.tokens.length === 1 ? 'Remove ' + finding.tokens[0] : 'Remove ' + finding.tokens.length + ' unused tokens',
-    rationale: 'No code reads ' + (finding.tokens.length === 1 ? finding.tokens[0] : 'these tokens') + ' and no token points at ' + (finding.tokens.length === 1 ? 'it' : 'them') + '.',
+    rationale: 'Nothing looks different. No code reads ' + (finding.tokens.length === 1 ? finding.tokens[0] + ' and no other token uses it, so it can go.' : 'these tokens and no other token uses them, so they can go.'),
     changes: finding.tokens.map(id => ({ kind: 'token' as const, id, value: null }))
   }
   if (finding.kind === 'duplicate' && finding.theme) return {
@@ -607,7 +607,7 @@ export function fixFor(system: System, finding: Finding, choice?: 'disabled' | '
   }
   if (finding.kind === 'duplicate' && finding.token && finding.tokens?.length) return {
     title: 'Point ' + finding.tokens.join(', ') + ' at ' + finding.token,
-    rationale: finding.tokens.join(', ') + (finding.tokens.length === 1 ? ' holds' : ' hold') + ' the same value as ' + finding.token + ' in every mode. As an alias ' + (finding.tokens.length === 1 ? 'it keeps' : 'they keep') + ' that value and follows ' + finding.token + ' from now on.',
+    rationale: 'Nothing looks different. ' + andList([...finding.tokens, finding.token]) + ' hold the same value today. After this, ' + andList(finding.tokens) + (finding.tokens.length === 1 ? ' follows ' + finding.token + ', so you change both in one place.' : ' follow ' + finding.token + ', so you change them all in one place.'),
     changes: finding.tokens.map(id => {
       const token = system.tokens[id]
       const { modes: _, ...rest } = token
@@ -917,9 +917,27 @@ const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('e
 // ---------- Fix all (D112): one change for every finding shown that has one fix; the others are left for you
 type Edit = { line: number; before: string; after: string }
 /** What a Fix all change holds, per area and per finding, for its card and its page (sc-check-many-fixed, -color-fixed) */
-export type FixOrigin = { version: number; area?: Area; total: number; tokens: number; lines: number; files: number
-  areas: { area: Area; tokens: number; lines: number; files: number; findings: { id: string; title: string; sub: string }[] }[]
-  left: { id: string; title: string; area: Area }[] }
+export type FixOrigin = { version: number; area?: Area; total: number; tokens: number; lines: number; files: number; /** Components it takes out of the system */ components?: number
+  areas: { area: Area; tokens: number; lines: number; files: number; components?: number; /** What it does, in words */ sub?: string; findings: { id: string; title: string; sub: string }[] }[]
+  left: { id: string; title: string; area: Area; /** What the choice is about */ sub?: string }[] }
+const andList = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
+/** What the fixes of one kind do, in the words of their row: "type.label-strong follows type.code, the same value" */
+function fixWords(system: System, findings: Finding[], lines: number, files: number): string {
+  const first = findings[0], ids = [...new Set(findings.flatMap(f => f.kind === 'contrast' && f.token ? [f.token] : f.tokens ?? []))], n = ids.length
+  if (first.kind === 'missing-source') { const gone = findings.length === 1 ? system.components[first.component!]?.name ?? '1 component' : findings.length + ' components'
+    return gone + (findings.length === 1 ? ' leaves' : ' leave') + ' the system: ' + (findings.length === 1 ? 'its' : 'their') + ' file is gone' }
+  if (first.kind === 'duplicate' && first.theme) return 'the old theme block goes: no page reads it'
+  if (first.kind === 'duplicate') return findings.length === 1 && n < 3 ? andList(ids) + (n === 1 ? ' follows ' : ' follow ') + first.token + ', the same value' : plural(n, 'token') + (n === 1 ? ' follows' : ' follow') + ' another with the same value'
+  if (first.kind === 'unused') return (n === 1 ? ids[0] + ' leaves' : n + ' tokens leave') + ' the system: nothing uses ' + (n === 1 ? 'it' : 'them')
+  if (first.kind === 'contrast') return n === 1 ? ids[0] + ' gets a value that reads where it’s too faint' : n + ' tokens get values that read where they’re too faint'
+  return plural(lines, 'line') + ' in ' + plural(files, 'file') + (lines === 1 ? ' reads ' : ' read ') + (findings.length === 1 && first.token ? first.token : lines === 1 ? 'its token' : 'their tokens')
+}
+const upper = (text: string, finding: Finding) => finding.kind === 'duplicate' && finding.theme ? text[0].toUpperCase() + text.slice(1) : text
+/** A finding only the person can settle, as its row under Left for you says it */
+function leftWords(finding: Finding) {
+  const modes = [...new Set((finding.pairs ?? []).filter(pair => pair.mode && pair.ratio < pair.needs).map(pair => pair.mode))]
+  return finding.asks && finding.token ? { title: finding.token + ' is too faint to read', sub: (modes.length ? 'In ' + andList(modes) + '. ' : '') + 'Fine if it’s only for disabled text' } : { title: finding.title, sub: 'More than one answer fits, so you pick' }
+}
 /** Two fixes on one line (a color and a spacing value): the second's replacement goes onto the first's result */
 function onto(done: Edit, next: Edit): Edit {
   if (next.before !== done.before) return done
@@ -933,13 +951,15 @@ function onto(done: Edit, next: Edit): Edit {
 export function fixAllDraft(system: System, findings: Finding[], version: number, only?: Area): { draft: Draft; origin: FixOrigin; left: Finding[]; color: boolean } {
   const left: Finding[] = [], areas: FixOrigin['areas'] = []
   const other = new Map<string, Draft['changes'][number]>(), code = new Map<string, Map<number, Edit>>()
-  const tokens = new Set<string>(), areaFiles = new Map<Area, Set<string>>(), areaLines = new Map<Area, Set<string>>()
+  const tokens = new Set<string>(), fixes = new Map<Area, Finding[]>(), areaFiles = new Map<Area, Set<string>>(), areaLines = new Map<Area, Set<string>>()
   for (const finding of findings) {
     // A finding with several answers (a type scale, text that may be disabled only) is a question, not part of the change
     const draft = finding.kind === 'type-scale' || finding.asks ? undefined : fixFor(system, finding)
     if (!draft) { left.push(finding); continue }
     let area = areas.find(item => item.area === finding.area)
     if (!area) areas.push(area = { area: finding.area, tokens: 0, lines: 0, files: 0, findings: [] })
+    fixes.set(finding.area, [...fixes.get(finding.area) ?? [], finding])
+    if (finding.kind === 'missing-source') area.components = (area.components ?? 0) + 1
     let lines = 0
     const files = new Set<string>(), own = new Set<string>()
     for (const change of draft.changes) {
@@ -955,20 +975,28 @@ export function fixAllDraft(system: System, findings: Finding[], version: number
     area.tokens += own.size; area.lines = areaLines.get(finding.area)?.size ?? 0
     const seen = areaFiles.get(finding.area) ?? new Set<string>(); files.forEach(file => seen.add(file)); areaFiles.set(finding.area, seen); area.files = seen.size
     area.findings.push({ id: finding.id, title: finding.title,
-      sub: lines ? plural(lines, 'line') + ' in ' + plural(files.size, 'file') + ' read ' + (finding.token ?? 'their tokens') : plural(own.size, 'token') + (own.size === 1 ? ' gets a value' : ' get values') + ' that read in the modes ' + (own.size === 1 ? 'it fails' : 'they fail') })
+      sub: upper(fixWords(system, [finding], lines, files.size), finding) })
+  }
+  // An area's row says what each kind of its fixes does
+  for (const area of areas) {
+    const all = fixes.get(area.area)!
+    area.sub = [...new Set(all.map(f => f.kind))].map((kind, i) => { const list = all.filter(f => f.kind === kind); const text = fixWords(system, list, area.lines, area.files); return kind === 'hard-coded' || i ? text : upper(text, list[0]) }).join(' · ')
   }
   const changes = [...other.values(), ...[...code].map(([file, edits]) => ({ kind: 'code' as const, id: file, value: { edits: [...edits.values()].sort((a, b) => a.line - b.line) } }))]
   const fixed = findings.length - left.length
   const lines = [...code.values()].reduce((n, edits) => n + edits.size, 0)
   // One area of written-out colors: the values stay the same (sc-check-many-color-fixed)
+  // A color typed where a token has it follows that token in the other modes, and a faint text gets a new value: those can be seen
+  const same = !areas.some(area => fixes.get(area.area)!.some(f => f.kind === 'contrast' || changesInModes(f)))
+  const removed = areas.reduce((n, area) => n + (area.components ?? 0), 0)
   const color = !!only && only === 'Color' && areas.length === 1 && areas[0].tokens === 0
   return {
     left, color,
-    origin: { version, ...(only ? { area: only } : {}), total: findings.length, tokens: tokens.size, lines, files: code.size, areas, left: left.map(f => ({ id: f.id, title: f.title, area: f.area })) },
+    origin: { version, ...(only ? { area: only } : {}), total: findings.length, tokens: tokens.size, lines, files: code.size, ...(removed ? { components: removed } : {}), areas, left: left.map(f => ({ id: f.id, area: f.area, ...leftWords(f) })) },
     draft: {
       title: 'Fix ' + fixed + (only ? ' ' + only : '') + (fixed === 1 ? ' finding' : ' findings'),
       rationale: color ? 'Every written-out color Check found reads its token instead. The values are the same, so nothing looks different.'
-        : 'Check found ' + plural(findings.length, 'finding') + ' on version ' + version + '. ' + (left.length ? fixed + (fixed === 1 ? ' has' : ' have') + ' one fix each, so they come in this one change, grouped by area.' : 'Each has one fix, so they come in this one change, grouped by area.') + ' Open an area to see each finding and its lines.',
+        : 'This fixes ' + (left.length ? fixed + ' of the ' + plural(findings.length, 'finding') : fixed === 1 ? 'the one finding' : 'all ' + fixed + ' findings') + '. ' + (same ? 'Nothing looks different in your app.' : 'Open an area to see what each one changes.'),
       changes
     }
   }

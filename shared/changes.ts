@@ -5,6 +5,7 @@ import { here } from './platform.ts'
 import { contrastPairs, ratioText, roleOf, type Pair } from './contrast.ts'
 import { applyChanges, linesTouched, modesOf, resolveToken, tokenValue, valueIn, type Change, type Proposal, type System, type Token } from './system.ts'
 import { isAlias, valueText } from './tokens.ts'
+import { textStyles, type TextStyle } from './text-styles.ts'
 import { areaOf } from './check.ts'
 import { fontKey, type FontSource } from './edits.ts'
 import { readValue } from './css-tokens.ts'
@@ -64,7 +65,7 @@ export function newModeOf(proposal: Pick<Proposal, 'changes' | 'before'> & { rat
   return copies ? { mode, from } : undefined
 }
 
-export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: Pick<Proposal, 'changes' | 'before'> & { rationale?: string }): Row[] {
+export function describe(current: Pick<System, 'modes' | 'settings'> & Partial<Pick<System, 'tokens'>>, proposal: Pick<Proposal, 'changes' | 'before'> & { rationale?: string }): Row[] {
   // Values read in the modes and settings the change leaves (an import brings its own), so every value shows
   const modesChange = proposal.changes.find(change => change.kind === 'modes')
   const settings = { ...current.settings, ...Object.fromEntries(proposal.changes.flatMap(change => change.kind === 'setting' && change.value ? [[change.id, change.value]] : [])) }
@@ -82,6 +83,8 @@ export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: 
       if (!now || !next) return { icon, name: change.id, what: 'Nothing changes', kind: change.kind, index }
       const modes = modesOf(system)
       const touched = changedModes(system, now, next)
+      // It follows another token that holds its value in every mode: nothing looks different (sc-fix-same)
+      if (current.tokens && isAlias(next.value) && !Object.keys(next.modes ?? {}).length && JSON.stringify(now.value) !== JSON.stringify(next.value) && holdsAlike(current.tokens, now, next, modes)) return { icon, name: change.id, what: 'follows ' + shown(next), kind: change.kind, index }
       // Only text changed, such as the description: say which field, as component rows do (recheck-271c2d1, 2)
       const fields = textFields(now, next)
       if (!touched.length && fields.length && JSON.stringify(now.value) === JSON.stringify(next.value)) return { icon, name: change.id, what: list(fields) + ' changed', kind: change.kind, index }
@@ -124,6 +127,10 @@ export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: 
     const what = lines.length === 1 ? 'line ' + lines[0] : lines.length ? 'lines ' + lines[0] + ' to ' + lines[lines.length - 1] + ' · ' + plural(lines.length, 'line') : 'no lines'
     return { icon: /\.(css|scss|less)$/.test(change.id) ? 'file-css' : 'file-code', name: change.id, what, kind: change.kind, index }
   }).filter(row => row.kind !== 'order' && row.kind !== 'setting' && row.kind !== 'library' && row.kind !== 'contrast-pairs')
+}
+const holdsAlike = (tokens: System['tokens'], a: Token, b: Token, modes: string[]) => {
+  const at = (token: Token, mode?: string) => JSON.stringify(resolveToken({ ...tokens, ' ': token }, ' ', mode).value)
+  try { return (modes.length ? modes : [undefined]).every(mode => at(a, mode) === at(b, mode)) } catch { return false }
 }
 export const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
 /** What a token gets in modes new to the system: "a brand_b_light value", or a plain list "a value in white, g10, g90 and g100" (recheck 96b6286, 4) */
@@ -218,12 +225,13 @@ export function touches(proposal: Pick<Proposal, 'changes'> & { rationale?: stri
 // ---------- The Now/After stage: the first color token the change touches, measured where it matters
 export type Measured = { lo: number; hi: number; surfaces: number; need: number; failing: number; worst: string; /** The range on the failing surfaces only */ failed?: { lo: number; hi: number } }
 /** What one side of the stage draws: the value in words, a color or shadow as CSS, and for a duration, easing or size the resolved value itself (D056: the area's own specimen) */
-export type Side = { value: string; css?: string; measured?: Measured; resolved?: unknown }
+export type Side = { value: string; css?: string; measured?: Measured; resolved?: unknown; /** A text style's own size, line height, weight and font */ style?: TextStyle }
 export type Stage = {
   key: string; mode: string; role?: 'ring' | 'text' | 'surface'; kind: Token['type']
   /** The mode the card and the page name: "All modes" when the token reads the same in every mode, before and after */
   label: string
   now?: Side; after?: Side
+  /** Every mode reads the same before and after: a token that follows another with its value (one picture, not two alike) */ same?: boolean
   surface?: string; ink?: string
 }
 
@@ -311,11 +319,8 @@ function lookOf(system: System, mode?: string, moving?: Set<string>, renamed: Ma
     charts: keys.filter(key => /^chart[.-]?\d+$/.test(key.toLowerCase())).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map(key => color(key)).filter((c): c is string => !!c),
     border: color(found('border')), field: color(found('field')), ring: color(found('ring') ?? Object.entries(system.tokens).find(([key, token]) => roleOf(key, token) === 'ring')?.[0]), radius: r && /^[\d.]+(px|rem|em)$/.test(r) ? r : undefined }
 }
-/** Now and After of the sample page for a change that moves two or more of the roles it paints; undefined otherwise. */
-export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin' | 'writeBack'>, applied = false, mode?: string, /** The change a revert undoes */ reverted?: Proposal['origin'], /** Drawn even while nothing it paints moves yet: every pair on Keep (D143) */ always = false): { now: Look; after: Look; modes: string[]; mode?: string } | undefined {
-  // D141, decided overnight 22 Dec: one token has a Preview too when the change edits the app's stylesheet, whose page showed only
-  // code values (test round 9: seven testers asked to see it). A token of the system alone keeps its large Now and After
-  if (!always && proposal.changes.filter(change => change.kind === 'token').length < (proposal.writeBack?.length ? 1 : 2)) return undefined
+/** The system before and after a change, and the look of each in a mode, for the screens of Now and After. */
+export function looksOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin'>, applied = false, /** The change a revert undoes */ reverted?: Proposal['origin']): { before: System; after: System; look: (mode?: string) => { now: Look; after: Look } } | undefined {
   let before: System, after: System
   try {
     if (applied) { after = applyChanges(system, proposal.changes); before = applyChanges(system, proposal.changes.map((c, i) => reverseOne(c, proposal.before[i]))) }
@@ -330,27 +335,17 @@ export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | '
       if (roles.length) { before = withRoles(before); after = withRoles(after) }
     }
   } catch { return undefined }
-  const modes = modesOf(system)
-  const m = mode && modes.includes(mode) ? mode : modes[0]
   const taken = proposal.origin?.kind === 'move-in' ? proposal.origin : reverted?.kind === 'move-in' ? reverted : undefined
   // What a Library look only adds moves nothing the app draws: with every row on Keep, Primer's outline was drawn as the app's border
   // (test round 9, Vic)
   const adds = new Set(taken?.added)
   const moving = new Set(proposal.changes.filter(change => change.kind === 'token' && !adds.has(change.id)).map(change => change.id))
   const renamed = new Map(taken?.pairs.filter(pair => pair.pick === 'use').map(pair => [pair.app, pair.incoming] as const))
-  const look = (mode?: string) => ({ now: lookOf(before, mode, moving, renamed), after: lookOf(after, mode, moving, renamed) })
-  const moves = ({ now, after }: { now: Look; after: Look }) => (Object.keys(lookNames) as (keyof Look)[]).some(role => String(now[role]) !== String(after[role]))
-  // A change that moves only Dark has a Preview too, and opens on Dark (test round 9, Lena: a fainter border in Dark showed none)
-  const picked = look(m || undefined)
-  const shown = moves(picked) ? picked : mode ? modes.some(other => moves(look(other))) ? picked : undefined : modes.map(look).find(moves)
-  const drawn = shown ?? (always ? picked : undefined)
-  // An undo of the change that brought the system in leaves none to draw: no After made of nothing (Mina)
-  if (!drawn || !drawn.now.page || !drawn.now.ink || !drawn.after.page || !drawn.after.ink) return undefined
-  return { ...drawn, modes, mode: drawn === picked ? m : modes.find(other => moves(look(other))) }
+  return { before, after, look: mode => ({ now: lookOf(before, mode, moving, renamed), after: lookOf(after, mode, moving, renamed) }) }
 }
 
 /** The stage a change page and its card draw, from the system before and after the change. Undefined when the change has no token. */
-export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'before'>, applied = false): Stage | undefined {
+export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'before'>, applied = false, /** Shown when the change touches it: the mode Declar itself is in */ prefer?: string): Stage | undefined {
   const index = proposal.changes.findIndex(change => change.kind === 'token')
   if (index < 0) return undefined
   const change = proposal.changes[index] as Extract<Change, { kind: 'token' }>
@@ -367,7 +362,8 @@ export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'be
   const token = next ?? now
   if (!token) return undefined
   const modes = modesOf(system)
-  const mode = (now && next ? changedModes(system, now, next) : modes)[0] ?? ''
+  const changed = now && next ? changedModes(system, now, next) : modes
+  const mode = prefer && changed.includes(prefer) ? prefer : changed[0] ?? ''
   const m = mode || undefined
   const role = roleOf(change.id, token) as Stage['role']
   const pairsNow = role === 'ring' || role === 'text' ? contrastPairs(before) : [], pairsAfter = role === 'ring' || role === 'text' ? contrastPairs(after) : []
@@ -376,11 +372,13 @@ export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'be
   const surface = nowMeasured?.worst ?? afterMeasured?.worst ?? firstSurface(after), ink = firstInk(after)
   // A token with no per-mode values whose value resolves alike in every mode changes in all of them, as "What changes" says
   const alike = (system: System, t: Token | undefined) => !t || (!t.modes && modes.every(each => JSON.stringify(resolvedValue(system, change.id, each)) === JSON.stringify(resolvedValue(system, change.id, modes[0]))))
+  const same = !!now && !!next && (modes.length ? modes : [undefined]).every(each => JSON.stringify(resolvedValue(before, change.id, each)) === JSON.stringify(resolvedValue(after, change.id, each)))
+  const style = (system: System) => token.type === 'typography' ? textStyles(system).find(item => item.key === change.id) : undefined
   const label = modes.length > 1 && alike(before, now) && alike(after, next) ? 'All modes' : mode
   return {
-    key: change.id, mode, label, role, kind: token.type,
-    now: now ? { value: shown(now, m), css: token.type === 'shadow' ? cssFlat(before, change.id, m) : cssColor(before, change.id, m), measured: nowMeasured, resolved: resolvedValue(before, change.id, m) } : undefined,
-    after: next ? { value: shown(next, m), css: token.type === 'shadow' ? cssFlat(after, change.id, m) : cssColor(after, change.id, m), measured: afterMeasured, resolved: resolvedValue(after, change.id, m) } : undefined,
+    key: change.id, mode, label, role, kind: token.type, same,
+    now: now ? { value: shown(now, m), css: token.type === 'shadow' ? cssFlat(before, change.id, m) : cssColor(before, change.id, m), measured: nowMeasured, resolved: resolvedValue(before, change.id, m), style: style(before) } : undefined,
+    after: next ? { value: shown(next, m), css: token.type === 'shadow' ? cssFlat(after, change.id, m) : cssColor(after, change.id, m), measured: afterMeasured, resolved: resolvedValue(after, change.id, m), style: style(after) } : undefined,
     surface: surface && role !== 'surface' ? cssColor(after, surface, m) : undefined, ink: ink && role === 'surface' ? cssColor(after, ink, m) : undefined
   }
 }

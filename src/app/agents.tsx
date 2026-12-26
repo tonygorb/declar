@@ -5,7 +5,8 @@ import { Prose } from './reply.tsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { cssValue, modesOf, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
 import { stageOf } from '../../shared/changes.ts'
-import { ChangeRows, ColorRolesAgent, CompareStage, LookPreview, previewFor, writeBackCounts, WriteBackRows, WriteBackTable } from './changes.tsx'
+import { Compare, useScreens } from './compare.tsx'
+import { ChangeRows, ColorRolesAgent, compareOf, CompareStage, useOwnMode, writeBackCounts, WriteBackRows, WriteBackTable } from './changes.tsx'
 import type { Workspace } from '../../shared/workspace.ts'
 import type { AgentId, AgentStatus, AgentsStatus } from '../../server/agents.ts'
 import { api } from '../api.ts'
@@ -15,7 +16,7 @@ import { plural } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { OldValues, StaleBanner } from './states.tsx'
-import { AppliedBar, ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, useCompact, useRowMenu } from './shell.tsx'
+import { AppliedBar, ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, UndoReject, useCompact, useRowMenu } from './shell.tsx'
 
 // Each agent's own install page, for "How to install" when it isn't on this computer
 const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claude.com/docs/en/setup', 'claude-desktop': 'https://claude.ai/download', codex: 'https://github.com/openai/codex', grok: 'https://docs.grok.com/build', opencode: 'https://opencode.ai' }
@@ -118,7 +119,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
 
 // ---------- A change an outside agent drafted (sc-agent-draft): why, what changes, and what the agent did first
 const show = (token: Token | null | undefined) => { if (!token) return ''; try { return cssValue(resolveToken({ x: token }, 'x') as Token) } catch { return '' } }
-export function AgentDraft({ workspace, proposal, using, onDecide, checks, onRedraft, onPublish }: { workspace: Workspace; /** The agent in use, by name */ using?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; checks?: string; onRedraft: () => void; onPublish?: () => void }) {
+export function AgentDraft({ workspace, proposal, using, onUndo, onDecide, checks, onRedraft, onPublish }: { workspace: Workspace; /** The agent in use, by name */ using?: string; proposal: Proposal; onUndo?: () => Promise<void>; onDecide: (decision: 'apply' | 'reject') => Promise<void>; checks?: string; onRedraft: () => void; onPublish?: () => void }) {
   const [error, setError] = useState('')
   // D119: an agent's colors change carries its calls on the colors origin (sc-agent-draft)
   const roles = proposal.origin?.kind === 'color-roles' ? proposal.origin : undefined
@@ -130,15 +131,16 @@ export function AgentDraft({ workspace, proposal, using, onDecide, checks, onRed
   // Apply stays off until the change is redrafted when the system moved on after it was drafted (sc-states, Out of date)
   const stale = (pending && proposal.base !== workspace.revision && proposal.base !== 'empty') || (pending && !!roles?.questions.length)
   const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button><button className={cx('d-btn primary', stale && 'is-disabled')} aria-disabled={stale} onClick={() => { if (!stale) void decide('apply') }}>Apply change</button></>
+    || proposal.status === 'rejected' && onUndo && <UndoReject run={onUndo} />
   const tokens = proposal.changes.filter(c => c.kind === 'token').length
   const applied = proposal.status === 'applied'
-  // The same Preview as a change from Declar's own chat; one it can't draw keeps its large Now and After
-  const preview = useMemo(() => !!previewFor(workspace, proposal, applied), [workspace, proposal, applied])
+  // The same Now and After as a change from Declar's own chat
+  const screens = useScreens(compareOf(workspace, proposal, applied)), prefer = useOwnMode(workspace.system)
   // A change that edits the app's stylesheet lists its lines in the same table too (sc-reach-apply-css)
   const wrote = proposal.writeBack?.length ? proposal.writeBack : undefined
-  const stage = useMemo(() => stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
+  const stage = useMemo(() => stageOf(workspace.system, proposal, applied, prefer), [workspace.system, proposal, applied, prefer])
   const status = <><span className={cx('d-status', !pending && proposal.status)}>{pending ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
-    <span className="dim">&nbsp;· from {agent}, {ago(proposal.created)}</span></>
+    <span className="dim">&nbsp;· {pending || !proposal.decided ? 'from ' + agent + ', ' + ago(proposal.created) : 'from ' + agent + ' · by you, ' + ago(proposal.decided)}</span></>
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: workspace.repo.id, area: 'changes' }) }} line={stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· from {agent}, {ago(proposal.created)}</span></> : status} acts={acts || undefined} />
     {/* On a phone the actions sit in the bar, as on every change page (sc-phone-change) */}
@@ -148,7 +150,7 @@ export function AgentDraft({ workspace, proposal, using, onDecide, checks, onRed
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {applied && !!proposal.missed?.length && <OldValues missed={proposal.missed} modes={modesOf(workspace.system)} agent={using} />}
       {roles ? <ColorRolesAgent proposal={proposal} applied={proposal.status === 'applied'} modes={modesOf(workspace.system)} why={<div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>} /> : <>
-      {preview ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} /> : stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
+      {screens ? <Compare screens={screens} applied={applied} /> : stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
       <div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>
       <div className="blk"><h2 className="s">What changes<small>{wrote ? plural(tokens, 'token') + ' · ' + writeBackCounts(wrote) : tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
         {wrote ? <WriteBackTable files={wrote} applied={applied} system={workspace.system} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>

@@ -115,7 +115,8 @@ try {
     expect(rowSays === 'Don’t point focus rings at text colors.', at('ah-changes-reason: the row shows the reason, ' + rowSays))
     await row.click(); await page.waitForTimeout(1000)
     const line = await page.locator('.d-ph p').first().innerText()
-    expect(/^Rejected\s*· Don’t point focus rings at text colors\. · by Declar, /.test(line), at('ah-changes-reason: the page line, ' + JSON.stringify(line)))
+    expect(/^Rejected\s*· Don’t point focus rings at text colors\. · by you, /.test(line), at('ah-changes-reason: the page line, ' + JSON.stringify(line)))
+    if (width === 390) expect(await page.locator('.d-cbar').getByRole('button', { name: 'Undo' }).isVisible().catch(() => false), at('sc-phone-change-rejected: no Undo in the bottom bar'))
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '-page-' + width + '.png' })
 
     // D133 (ah-page-reject, ah-page-reject-phone): Reject on the change's page asks the same, in the composer beside it; a

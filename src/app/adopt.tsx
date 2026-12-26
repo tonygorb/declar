@@ -17,7 +17,7 @@ import { ChangeCard, earlierDay } from './conversation.tsx'
 import { Icon } from './icons.tsx'
 import { css, duration, plural, totalsAfter, underPage, writesNote } from './model.ts'
 import { href } from './route.ts'
-import { AppliedBar, ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
+import { AppliedBar, ChangeBar, Dialog, FloatBar, Mark, PageHead, UndoReject, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
 import { Banner, Empty } from './states.tsx'
@@ -595,7 +595,7 @@ function AddScreen({ repo, run, close, onAdded }: { repo: string; run: ImportRun
 }
 
 // ---------- The import's proposal: one change, grouped by area; questions only where Declar can't decide
-export function ImportProposal({ workspace, state, proposal, onDecide, onRevert, onPublish }: { workspace: Workspace; state: ImportState; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onRevert?: () => Promise<void>; onPublish?: () => void }) {
+export function ImportProposal({ workspace, state, proposal, onUndo, onDecide, onRevert, onPublish }: { workspace: Workspace; state: ImportState; proposal: Proposal; onUndo?: () => Promise<void>; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onRevert?: () => Promise<void>; onPublish?: () => void }) {
   const { run, detail } = state
   const [error, setError] = useState('')
   const repo = workspace.repo.id
@@ -616,11 +616,12 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert,
   const revert = undo && <button className="d-btn" onClick={undo}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
   const acts = revert || pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button>
     <button className={cx('d-btn primary', open.length > 0 && 'is-disabled')} disabled={open.length > 0} title={open.length ? 'Answer the ' + plural(open.length, 'question') + ' first' : undefined} onClick={() => void decide('apply')}>Apply change</button></>
+    || proposal.status === 'rejected' && onUndo && <UndoReject run={onUndo} />
   const st = statusOf(workspace.proposals, proposal)
   const status = proposal.status === 'applied' ? <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span>
     <span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · ') || (proposal.base === 'empty' ? 'version 1' : ''), 'by you, ' + ago(proposal.decided ?? proposal.created), ''].filter(Boolean).join(' · ')}</span></>
     : <><span className={cx('d-status', proposal.status !== 'pending' && proposal.status)}>{proposal.status === 'pending' ? 'Pending' : 'Rejected'}</span>
-    <span className="dim">&nbsp;· {pending && open.length ? plural(open.length, 'question') + ' before you can apply' : pending && run.questions.length ? 'ready to apply as version ' + (1 + workspace.proposals.filter(p => p.status === 'applied').length) : changeTail(plural(importCounts(proposal.changes).total, 'token') + ' from ' + detail.source.file, proposal.author, ago(proposal.created))}</span></>
+    <span className="dim">&nbsp;· {pending && open.length ? plural(open.length, 'question') + ' before you can apply' : pending && run.questions.length ? 'ready to apply as version ' + (1 + workspace.proposals.filter(p => p.status === 'applied').length) : changeTail(plural(importCounts(proposal.changes).total, 'token') + ' from ' + detail.source.file, pending || !proposal.decided ? proposal.author : 'you', ago(pending || !proposal.decided ? proposal.created : proposal.decided))}</span></>
   const kept = c.keptColors
   const bar = c.colors + kept > 0 && <div className="flow39">
     <div className="bar39">{kept > 0 && <i className="a" style={{ flex: kept }} />}{c.newColors > 0 && <i className="b" style={{ flex: c.newColors }} />}{c.changedColors > 0 && <i className="c" style={{ flex: c.changedColors }} />}</div>
@@ -654,7 +655,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert,
         </div></section>}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
-    {compact && (pending ? <ChangeBar>{acts}</ChangeBar> : undo && <AppliedBar published={proposal.published} revert={{ run: undo }} onPublish={onPublish}>{acts}</AppliedBar>)}
+    {compact && (acts && !undo ? <ChangeBar>{acts}</ChangeBar> : undo && <AppliedBar published={proposal.published} revert={{ run: undo }} onPublish={onPublish}>{acts}</AppliedBar>)}
   </>
   return <>
     <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={writesNote(proposal)} acts={acts || undefined} />
@@ -681,7 +682,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert,
         </div></section>}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
-    {compact && (pending ? <ChangeBar>{acts}</ChangeBar> : undo && <AppliedBar published={proposal.published} revert={{ run: undo }} onPublish={onPublish}>{acts}</AppliedBar>)}
+    {compact && (acts && !undo ? <ChangeBar>{acts}</ChangeBar> : undo && <AppliedBar published={proposal.published} revert={{ run: undo }} onPublish={onPublish}>{acts}</AppliedBar>)}
   </>
 }
 

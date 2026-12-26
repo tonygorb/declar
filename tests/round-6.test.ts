@@ -33,28 +33,28 @@ test('a bare HSL triple the stylesheet wraps in hsl(var()) reads as a color and 
   assert.equal(colorLike('0 0% 98%', { colorSpace: 'srgb', components: [0, 0, 0], hex: '#000000' } as never), '0 0% 0%')
 })
 
-test('D130: Preview paints a sample page Now and After from the roles a change moves; shadcn primary wins over accent', async () => {
-  const { previewOf } = await import('../shared/changes.ts')
+test('Now and After paint the sign-in screen from the roles a change moves; shadcn primary wins over accent', async () => {
+  const { screensOf } = await import('../src/app/preview-roles.ts')
   const hsl = (h: number, s: number, l: number) => ({ colorSpace: 'hsl', components: [h, s, l] })
   const color = (v: object) => ({ type: 'color', value: v })
   const starter = JSON.parse((await import('node:fs')).readFileSync(new URL('../.declar/system.json', import.meta.url), 'utf8'))
   const system = { ...starter, modes: undefined, tokens: { accent: color(hsl(240, 5, 96)), background: color(hsl(0, 0, 100)), foreground: color(hsl(240, 10, 4)), primary: color(hsl(240, 6, 10)), 'primary.foreground': color(hsl(0, 0, 98)) } } as any
   const changes = [{ kind: 'token', id: 'primary', value: color(hsl(235, 70, 60)) }, { kind: 'token', id: 'background', value: color(hsl(240, 20, 98)) }] as any
-  const preview = previewOf(system, { changes, before: [system.tokens.primary, system.tokens.background] })!
-  assert.equal(preview.now.primary, 'hsl(240 6 10)')
-  assert.equal(preview.after.primary, 'hsl(235 70 60)')
-  assert.equal(preview.after.page, 'hsl(240 20 98)')
-  assert.equal(previewOf(system, { changes: changes.slice(0, 1), before: [system.tokens.primary] }), undefined)
+  const screens = screensOf(system, { changes, before: [system.tokens.primary, system.tokens.background] })!
+  assert.deepEqual([screens.now['--p-primary'], screens.after['--p-primary'], screens.after['--p-canvas']], ['HSL(240 6 10)', 'HSL(235 70 60)', 'HSL(240 20 98)'])
+  // One token is enough when the screen shows it; a text color alone keeps its close-up, with its contrast
+  assert.equal(screensOf(system, { changes: changes.slice(0, 1), before: [system.tokens.primary] })?.after['--p-primary'], 'HSL(235 70 60)')
+  assert.equal(screensOf(system, { changes: [{ kind: 'token', id: 'foreground', value: color(hsl(0, 0, 0)) }], before: [system.tokens.foreground] } as any), undefined)
 })
 
 test('The Preview’s button takes the text color that goes with the color it is drawn in', async () => {
-  const { previewOf } = await import('../shared/changes.ts')
+  const { screensOf } = await import('../src/app/preview-roles.ts')
   const starter = JSON.parse((await import('node:fs')).readFileSync(new URL('../.declar/system.json', import.meta.url), 'utf8')) as System
   const color = (hex: string) => ({ type: 'color' as const, value: { colorSpace: 'srgb', components: [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), hex }, description: '' })
   const after = (tokens: Record<string, string>, next: Record<string, string>) => {
     const system = { ...starter, modes: undefined, components: {}, tokens: Object.fromEntries(Object.entries({ page: '#ffffff', ink: '#111111', ...tokens }).map(([id, hex]) => [id, color(hex)])) } as unknown as System
-    const look = previewOf(system, { changes: Object.entries(next).map(([id, hex]) => ({ kind: 'token' as const, id, value: color(hex) })), before: Object.keys(next).map(id => system.tokens[id]) } as never, false, undefined, undefined, true)!
-    return [look.now.primary, look.now.onPrimary, look.after.primary, look.after.onPrimary]
+    const look = screensOf(system, { changes: Object.entries(next).map(([id, hex]) => ({ kind: 'token' as const, id, value: color(hex) })), before: Object.keys(next).map(id => system.tokens[id]) } as never, { always: true })!
+    return [look.now, look.after].flatMap(side => [side['--p-primary'], side['--p-on']].map(value => value.toLowerCase()))
   }
   // An app with accent and on.accent, and no primary
   assert.deepEqual(after({ accent: '#2255ee', 'on.accent': '#ffffff' }, { accent: '#ff6000', 'on.accent': '#0a0a0a' }), ['#2255ee', '#ffffff', '#ff6000', '#0a0a0a'])
@@ -67,7 +67,7 @@ test('The Preview’s button takes the text color that goes with the color it is
 
 // Test round 9 (Vera): with Primer taken, primary is button.primary.bgColor.rest, and the sample drew the pale accent as the button
 test('The Preview follows the names a Library look renamed, on the change and on its revert, and shows before any pair is picked', async () => {
-  const { previewOf } = await import('../shared/changes.ts')
+  const { screensOf } = await import('../src/app/preview-roles.ts')
   const starter = JSON.parse((await import('node:fs')).readFileSync(new URL('../.declar/system.json', import.meta.url), 'utf8')) as System
   const color = (hex: string) => ({ type: 'color' as const, value: { colorSpace: 'srgb', components: [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), hex }, description: '' })
   const app = { ...starter, components: {}, tokens: { background: color('#ffffff'), foreground: color('#111111'), primary: color('#222222'), accent: color('#f1f1f1') } } as unknown as System
@@ -75,23 +75,24 @@ test('The Preview follows the names a Library look renamed, on the change and on
   const pair = (pick: 'use' | 'keep') => ({ app: 'primary', incoming: 'button.main', by: 'role' as const, reason: '', pick, elsewhere: [], look: { app: { text: '' }, incoming: { text: '' } } })
   const taken = (pick: 'use' | 'keep') => ({ kind: 'move-in' as const, from: 'Other', pairs: [pair(pick)], added: [], left: [] })
   const use = { changes: [token('button.main', color('#1f883d')), token('primary', null)], before: [null, app.tokens.primary], origin: taken('use') } as never
-  assert.equal(previewOf(app, use)?.after.primary, '#1f883d')
+  const button = (side?: Record<string, string>) => side?.['--p-primary'].toLowerCase()
+  assert.equal(button(screensOf(app, use)?.after), '#1f883d')
   const applied = { ...app, tokens: { ...app.tokens, 'button.main': color('#1f883d') } as Record<string, unknown> }
   delete applied.tokens.primary
   const revert = { changes: [token('primary', app.tokens.primary), token('button.main', null)], before: [null, color('#1f883d')] } as never
-  const back = previewOf(applied as never, revert, false, undefined, taken('use') as never)
-  assert.deepEqual([back?.now.primary, back?.after.primary], ['#1f883d', '#222222'])
+  const back = screensOf(applied as never, revert, { reverted: taken('use') as never })
+  assert.deepEqual([button(back?.now), button(back?.after)], ['#1f883d', '#222222'])
   const keep = { changes: [token('button.main', color('#1f883d'))], before: [null], origin: taken('keep') } as never
-  assert.equal(previewOf(app, keep), undefined)
-  assert.equal(previewOf(app, keep, false, undefined, undefined, true)?.after.primary, '#222222')
+  assert.equal(screensOf(app, keep), undefined)
+  assert.equal(button(screensOf(app, keep, { always: true })?.after), '#222222')
   // What the look only adds never draws in the app's place (Vic: borders darkened with every row on Keep)
   const adds = { changes: [token('outline', color('#000000')), token('surface', color('#000000'))], before: [null, null], origin: { ...taken('keep'), added: ['outline', 'surface'] } } as never
-  const still = previewOf({ ...app, tokens: { ...app.tokens, border: color('#eeeeee') } } as never, adds, false, undefined, undefined, true)
+  const still = screensOf({ ...app, tokens: { ...app.tokens, border: color('#eeeeee') } } as never, adds, { always: true })
   assert.deepEqual(still?.after, still?.now)
   // The undo of a whole look (Mina): primary before accent, whatever their order; and none when the undo leaves no system
   const all = { ...app, tokens: { accent: color('#f1f1f1'), background: color('#ffffff'), foreground: color('#111111'), primary: color('#222222') } } as never
   const other = { accent: '#eeeeee', background: '#fefefe', foreground: '#121212', primary: '#333333' }
   const undo = (to: (id: keyof typeof other) => unknown) => ({ changes: (Object.keys(other) as (keyof typeof other)[]).map(id => token(id, to(id))), before: [null, null, null, null] }) as never
-  assert.equal(previewOf(all, undo(id => color(other[id])))?.now.primary, '#222222')
-  assert.equal(previewOf(all, undo(() => null)), undefined)
+  assert.equal(button(screensOf(all, undo(id => color(other[id])))?.now), '#222222')
+  assert.equal(screensOf(all, undo(() => null)), undefined)
 })

@@ -10,18 +10,20 @@ import { api } from '../api.ts'
 import { stylesTip } from './open-rows.tsx'
 import { revertedBy } from '../../shared/changes.ts'
 import { Icon } from './icons.tsx'
-import { AppliedBar, ChangeBar, PageHead, Popover, cx, useCompact, useRowMenu } from './shell.tsx'
+import { ago } from './pages.tsx'
+import { AppliedBar, ChangeBar, PageHead, Popover, UndoReject, cx, useCompact, useRowMenu } from './shell.tsx'
 import { href } from './route.ts'
 import { diffRows } from './check.tsx'
-import { LookPreview } from './changes.tsx'
+import { compareOf } from './changes.tsx'
+import { Compare, useScreens } from './compare.tsx'
 
 type Origin = Extract<NonNullable<Proposal['origin']>, { kind: 'move-in' }>
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 // A Library system can add hundreds: the first dozen by name, then the count
 const names = (ids: string[]) => ids.length <= 12 ? ids.join(', ') : ids.slice(0, 12).join(', ') + ' and ' + (ids.length - 12) + ' more'
 
-export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChanged, onRevert, onPublish }: {
-  workspace: Workspace; proposal: Proposal; agentReady: boolean; onDecide: (decision: 'apply' | 'reject') => void; onChanged: (next: Workspace) => void
+export function MoveInChange({ workspace, proposal, agentReady, onUndo, onDecide, onChanged, onRevert, onPublish }: {
+  workspace: Workspace; proposal: Proposal; agentReady: boolean; onUndo?: () => Promise<void>; onDecide: (decision: 'apply' | 'reject') => void; onChanged: (next: Workspace) => void
   /** Applied, Revert, as every change page has it until it's merged (test round 7, Kai: a duplicated Library system had no way back) */ onRevert?: () => Promise<void>; /** On a phone, in the bar */ onPublish?: () => void
 }) {
   const [reverting, setReverting] = useState(false)
@@ -48,10 +50,11 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
     setBusy(true); setError(''); setMenu(undefined); setSetAll(false)
     try { onChanged(await api.movePick(workspace.repo.id, proposal.id, choice, pair)) } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
+  const screens = useScreens({ ...compareOf(workspace, proposal, proposal.status === 'applied'), always: true })
   const allUse = origin.pairs.every(pair => pair.pick === 'use')
   const edited = proposal.changes.filter(change => change.kind === 'code')
   const renamed = origin.pairs.filter(pair => pair.pick === 'use' && pair.app !== pair.incoming)
-  const line = (proposal.status === 'pending' ? 'One change' : proposal.status === 'applied' ? 'Applied' : 'Rejected') + ' · ' + plural(origin.pairs.length, 'pair') + (renamed.length ? ' · ' + renamed.length + ' renamed' : '') + ' · ' + origin.added.length + ' added · nothing deleted'
+  const line = (proposal.status === 'pending' ? 'One change' : proposal.status === 'applied' ? 'Applied' : 'Rejected') + ' · ' + plural(origin.pairs.length, 'pair') + (renamed.length ? ' · ' + renamed.length + ' renamed' : '') + ' · ' + origin.added.length + ' added · nothing deleted' + (proposal.status === 'rejected' && proposal.decided ? ' · by you, ' + ago(proposal.decided) : '')
   // Apply with every row on Keep leaves the app looking as it did: said here, before Apply, not found out after (23 Dec)
   const kept = origin.pairs.filter(pair => pair.pick === 'keep').length
   const keeps = !pending || !kept ? '' : origin.pairs.length === 1 ? 'The pair below keeps ' + app + '’s name and value. Pick “Use ' + from + '’s” to switch it.'
@@ -70,6 +73,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
   const undo = proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert ? () => { setReverting(true); void onRevert().finally(() => setReverting(false)) } : undefined
   const decideActs = pending && <><button className="d-btn quiet" disabled={busy} onClick={() => onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={busy || renamingNow} onClick={() => onDecide('apply')}>Apply</button></>
     || undo && <button className="d-btn" disabled={reverting} onClick={undo}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
+    || proposal.status === 'rejected' && onUndo && <UndoReject run={onUndo} />
   return <>
     {/* Design answer (D077 undrawn states): the import note is one quiet line under the header's summary */}
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: workspace.repo.id, area: 'changes' }) }}
@@ -77,9 +81,9 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
       acts={decideActs} />
     <div className="body" aria-busy={busy || undefined}>
       {origin.roles === 'running' && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">Pairing by use</span></div>}
-      {/* D143, decided overnight 22 Dec: the Preview of D130, from the first pair on, so a row picked shows at once and never moves
+      {/* D143, decided overnight 22 Dec: Now and After, from the first pair on, so a row picked shows at once and never moves
           the rows (test round 9, Vera took Primer without seeing it) */}
-      {origin.pairs.length > 0 && proposal.status !== 'rejected' && <LookPreview workspace={workspace} proposal={proposal} applied={proposal.status === 'applied'} always />}
+      {origin.pairs.length > 0 && proposal.status !== 'rejected' && screens && <Compare screens={screens} applied={proposal.status === 'applied'} />}
       {origin.pairs.length > 0 && <>
         <div className="mvh"><span>{app} has</span><span>{from} has</span>
           <span className="sa">Set all to<span style={{ position: 'relative' }}>
@@ -118,6 +122,6 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
       {stylesTip(proposal, revertedBy(workspace.proposals, proposal))}
     </div>
     {/* On a phone the decision sits in the floating bar, as on the Library's duplicate change */}
-    {compact && (pending ? <ChangeBar>{decideActs}</ChangeBar> : undo && <AppliedBar published={proposal.published} revert={{ busy: reverting, run: undo }} onPublish={onPublish}>{decideActs}</AppliedBar>)}
+    {compact && (decideActs && !undo ? <ChangeBar>{decideActs}</ChangeBar> : undo && <AppliedBar published={proposal.published} revert={{ busy: reverting, run: undo }} onPublish={onPublish}>{decideActs}</AppliedBar>)}
   </>
 }

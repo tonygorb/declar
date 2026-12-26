@@ -310,7 +310,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onR
   // The status and version every other place says; this page counted its own and was one ahead (rounds 8 and 9: version 3 beside 2)
   const st = statusOf(workspace.proposals, proposal), [name, ...rest] = st.label.split(' · ')
   const status = <><span className={cx('d-status', st.cls)}>{name}</span>
-    <span className="dim">&nbsp;· {[...rest, plural(changed, 'line') + ' of code'].join(' · ')} · by {proposal.author}, {ago(proposal.created)}</span></>
+    <span className="dim">&nbsp;· {[...rest, plural(changed, 'line') + ' of code'].join(' · ')} · {pending || !proposal.decided ? 'by ' + proposal.author + ', ' + ago(proposal.created) : 'by you, ' + ago(proposal.decided)}</span></>
   const places = new Map((finding?.places ?? []).map(p => [p.file + ':' + p.line, p]))
   const literal = finding?.literal
   const token = finding?.token
@@ -324,8 +324,8 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onR
   }
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={undone ? undefined : wroteNote(proposal)} acts={acts} />
-    {/* On a phone the actions sit in the bar, as on every change page (sc-phone-change); a rejected change shows none */}
-    {compact && acts && proposal.status !== 'rejected' && (pending ? <ChangeBar>{acts}</ChangeBar> : <AppliedBar published={proposal.published} revert={onRevert && !undone ? { busy, run: () => run(onRevert) } : undefined} onPublish={onPublish}>{acts}</AppliedBar>)}
+    {/* On a phone the actions sit in the bar, as on every change page (sc-phone-change), a rejected change's Undo too */}
+    {compact && acts && (proposal.status !== 'applied' ? <ChangeBar>{acts}</ChangeBar> : <AppliedBar published={proposal.published} revert={onRevert && !undone ? { busy, run: () => run(onRevert) } : undefined} onPublish={onPublish}>{acts}</AppliedBar>)}
     <div className="body">
       <div className="blk"><div className="why"><Prose text={proposal.rationale} system={workspace.system} /></div></div>
       <div className="blk"><h2 className="s">What changes<small>{plural(changed, 'line')}{finding ? steady ? ' · same value' : ' · other modes follow the token' : ''}</small></h2>

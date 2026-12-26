@@ -61,21 +61,12 @@ a.li { color: inherit; text-decoration: none; }
 /* A phone has no room for two sides: yours, then the new one (build questions, 21 Dec: K2 has no phone frame yet) */
 .phone .k2 { grid-template-columns: minmax(0, 1fr); }
 
-/* D130, sc-change-preview: Now and After of a small page in the system's own colors */
-.lkh { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); } .lkh h2.s { margin: 0; }
-.lkg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); margin-top: var(--space-3); }
-.lkl { font: var(--type-label-strong); color: var(--ink-3); margin-bottom: var(--space-2); }
-.lks { border-radius: var(--r-object); padding: var(--space-6); box-shadow: inset 0 0 0 1px var(--line); min-height: 220px; display: grid; place-items: center; }
-.lk-card { width: 100%; max-width: 300px; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border: 1px solid; box-sizing: border-box; }
-.lk-card b { font: var(--type-body-strong); } .lk-card small { font: var(--type-label); }
-.lk-in { display: flex; align-items: center; height: 32px; padding: 0 var(--space-3); border: 1px solid; font: var(--type-label); margin-top: var(--space-1); box-sizing: border-box; }
-.lk-acts { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
-.lk-b { display: inline-flex; align-items: center; height: 32px; padding: 0 var(--space-3); font: var(--type-label-strong); border: 1px solid transparent; }
-.phone .lkg { grid-template-columns: 1fr; }
-/* On a phone a change that opens with its Preview or its why starts 24px under the status line (sc-change-revised-adds-phone,
+/* Now and After: the same screen twice, side by side, or one at a time on a phone (sc-change-color, sc-phone-change-color) */
+.d-cmp.sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }
+.phone .d-cmp { padding-top: var(--space-3); } .d-cmp [data-mt] { display: block; margin-bottom: var(--space-3); }
+/* On a phone a change that opens with its why starts 24px under the status line (sc-change-revised-adds-phone,
    sc-phone-std-change); the filled Now and After card stays at 4px (sc-phone-change) */
-.phone .d-ph ~ .body:is(:has(> .sum:first-child), :has(> .ovtop:first-child), :has(> .ovm:first-child), :has(> .lkp:first-child), :has(> .blk:first-child > .why:first-child), :has(> .std:first-child > .cwhy:first-child)) { padding-top: var(--space-6); }
-.lk-ch { display: flex; align-items: flex-end; gap: 6px; height: 48px; margin-top: var(--space-3); } .lk-ch i { flex: 1; display: block; }
+.phone .d-ph ~ .body:is(:has(> .sum:first-child), :has(> .ovtop:first-child), :has(> .ovm:first-child), :has(> .blk:first-child > .why:first-child), :has(> .std:first-child > .cwhy:first-child)) { padding-top: var(--space-6); }
 /* D131 (sc-change-revised-adds): what the last follow-up did to the pending draft, with Undo revision; on a phone the button
    goes below the line (sc-change-revised-adds-phone) */
 .rev { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--r-app); background: var(--window); }

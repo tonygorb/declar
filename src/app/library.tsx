@@ -14,11 +14,12 @@ import { api } from '../api.ts'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import './library.css'
 import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
+import { ago } from './pages.tsx'
 import { areaOf, counts, keptText, plural, writesNote, type Kept } from './model.ts'
 import { partStep } from './part-words.ts'
 import type { Area } from './route.ts'
 import { Overview } from './pages.tsx'
-import { AppliedBar, ChangeBar, Dialog, cx, useCompact, useEdgeCut } from './shell.tsx'
+import { AppliedBar, ChangeBar, Dialog, UndoReject, cx, useCompact, useEdgeCut } from './shell.tsx'
 
 export type LibraryItem = LibraryEntry & { workspace: string }
 const home = shortPath
@@ -157,8 +158,8 @@ export function turnExtras({ workspace, onAnswer, onNext, publish }: {
 // ---------- The duplicate as one change (library.proposal): the same plain group list as Import from Figma
 const rows = 40
 import { LibraryUpdateBody, updateLine } from './library-update.tsx'
-export function LibraryProposal({ workspace, proposal, onApply, onReject, question, onKeep, onRevert, onPublish }: {
-  workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; question?: ReactNode
+export function LibraryProposal({ workspace, proposal, onUndo, onApply, onReject, question, onKeep, onRevert, onPublish }: {
+  workspace: Workspace; proposal: Proposal; onUndo?: () => Promise<void>; onApply: () => void; onReject: () => void; question?: ReactNode
   /** Applied, Revert, as every change page has it until it's merged (test round 7, Kai found no way back) */ onRevert?: () => Promise<void>; /** On a phone, in the bar */ onPublish?: () => void
   /** Keep current on a Replaces row, and its Undo (sc-library-replaces) */ onKeep?: (token: string, keep: boolean) => void
 }) {
@@ -194,10 +195,11 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
   const decide = proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
     <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? 'Answer the question first' : undefined} onClick={() => { if (!waiting) onApply(); else askFirst() }}>Apply change</button></>
     || undo && <button className="d-btn" disabled={reverting} onClick={undo}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
+    || proposal.status === 'rejected' && onUndo && <UndoReject run={onUndo} />
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{origin?.update ? proposal.title : 'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
-      <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {origin?.update ? updateLine(origin.update) : count(ids.length + Object.keys(keptOf(proposal)).length, 'token') + (modes.length > 1 ? ' · ' + modes.length + ' themes' : '')}</p>{writesNote(proposal) && <p className="dim">{writesNote(proposal)}</p>}</div>
+      <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {origin?.update ? updateLine(origin.update) : count(ids.length + Object.keys(keptOf(proposal)).length, 'token') + (modes.length > 1 ? ' · ' + modes.length + ' themes' : '')}{proposal.status === 'rejected' && proposal.decided ? ' · by you, ' + ago(proposal.decided) : ''}</p>{writesNote(proposal) && <p className="dim">{writesNote(proposal)}</p>}</div>
     {error && <div className="body" style={{ paddingBottom: 0 }}><p className="d-err" role="alert">{error}</p></div>}
     {origin?.update ? <div className="body">{question}<LibraryUpdateBody system={workspace.system} update={origin.update} pending={proposal.status === 'pending'} onKeep={onKeep ?? (() => undefined)} /></div> :
     <div className="body">{question && <div id="lib-question">{question}</div>}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{data ? 'all of ' + name + ' ' + data.entry.package.split(' ').pop() + ', under its own names' : plural(groups.length, 'group') + ', all new'}</small></div>

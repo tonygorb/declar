@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { System } from '../shared/system.ts'
-import { matchesPattern, onFor, previewRoles, lightDark } from '../src/app/preview-roles.ts'
+import { matchesPattern, onFor, previewRoles, lightDark, screensOf } from '../src/app/preview-roles.ts'
 
 const hex = (h: string) => ({ colorSpace: 'srgb', components: [1, 3, 5].map(i => Number((parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4))) })
 const color = (h: string, dark?: string) => ({ type: 'color', value: hex(h), ...(dark ? { modes: { Dark: hex(dark) } } : {}), description: '' })
@@ -101,4 +101,15 @@ test('the 14:50 additions: a Declar-made system maps quiet text, lines and dange
   // status.error too; "error" alone still only at the top level
   assert.equal(previewRoles(named(['status.error'])).colors.bad, 'status.error')
   assert.equal(previewRoles(named(['alert.error'])).colors.bad, undefined)
+})
+
+test('unused tokens leaving the system draw no Now and After: nothing looks different (sc-fix-unused)', () => {
+  const held = system({ canvas: color('#FFFFFF'), ink: color('#111111'), primary: color('#304EE2'), 'ink.2': color('#666666') })
+  const gone = (...ids: string[]) => ({ changes: ids.map(id => ({ kind: 'token' as const, id, value: null })), before: ids.map(id => held.tokens[id]) })
+  assert.equal(screensOf(held, gone('primary', 'ink.2')), undefined)
+  // Beside a color that does move, only the color that moves is drawn
+  const both = gone('ink.2')
+  const change = { changes: [...both.changes, { kind: 'token' as const, id: 'primary', value: color('#AA0000') }], before: [...both.before, held.tokens.primary], origin: { kind: 'check' } }
+  const screens = screensOf(held, change as never)
+  assert.ok(screens && screens.now['--p-primary'] !== screens.after['--p-primary'])
 })

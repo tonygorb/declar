@@ -101,12 +101,11 @@ try {
       const review = said => /#\/[^\s"')]+/.exec(said)?.[0] ?? ''
       const other = await browser.newPage({ viewport: page.viewportSize() })
       await other.goto(url + '/' + review(look)); await other.locator('.via').waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'the draft didn’t open: ' + look.slice(0, 200)))
-      const samples = await other.locator('.lkp .lks, .lkp .lk').count()
-      expect(await other.locator('.lkp').count() === 1 && await other.locator('.cmp').count() === 0, at + 'an agent’s two colors: ' + await other.locator('.lkp').count() + ' previews, ' + await other.locator('.cmp').count() + ' swatch pairs')
-      expect(/Now[\s\S]*After/.test(await other.locator('.lkp').innerText().catch(() => '')) && await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth), at + 'the preview of an agent’s draft doesn’t read Now and After, or runs off the screen (' + samples + ')')
+      expect(await other.locator('.d-cmp').count() === 1 && await other.locator('.cmp').count() === 0, at + 'an agent’s two colors: ' + await other.locator('.d-cmp').count() + ' previews, ' + await other.locator('.cmp').count() + ' swatch pairs')
+      expect(/Now[\s\S]*After/.test(await other.locator('.d-cmp').innerText().catch(() => '')) && await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth), at + 'the preview of an agent’s draft doesn’t read Now and After, or runs off the screen (' + samples + ')')
       await other.goto(url + '/' + review(one)); await other.getByRole('heading', { name: 'A darker ink' }).first().waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'the one-token draft didn’t open'))
       await other.waitForTimeout(300)
-      expect(await other.locator('.cmp').count() === 1 && await other.locator('.lkp').count() === 0, at + 'an agent’s one token lost its large Now and After')
+      expect(await other.locator('.cmp').count() === 1 && await other.locator('.d-cmp').count() === 0, at + 'an agent’s one token lost its large Now and After')
       await other.close()
 
       // Right-click on a connected agent's row opens the same menu as its …, at the pointer (build questions 16 Dec 21:50)

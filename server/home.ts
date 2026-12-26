@@ -15,7 +15,7 @@ import { reach, say, signedIn, slugOf } from './publish.ts'
 import { repoFiles, scan } from './adopt.ts'
 import { appTokens, draftMoveIn, runRolePass } from './merge.ts'
 import { dropRepo, getRepo, proposalsOf, readData, readSystem, rememberRepo, systemFile, threads, workspace, writeData } from './store.ts'
-import { versionOf, type Repo } from '../shared/workspace.ts'
+import { versionOf, type FoundStyles, type Repo } from '../shared/workspace.ts'
 
 const git = (cwd: string, ...args: string[]) => command('git', args, cwd, 45000)
 const gh = (cwd: string, args: string[]) => command('gh', args, cwd, 45000)
@@ -26,7 +26,7 @@ const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('e
 // (`proposal`, D077), and its pull request is the one Publish opens
 export type Moving = { app: string; slug?: string; base?: string; branch?: string; number?: number; url?: string; thread?: string; proposal?: string }
 export type HomeApp = ReturnType<typeof connectedApps>[number] & { update?: { number: number; url: string; version: number } }
-export type HomeState = { standalone: boolean; /** The app's code holds a look Declar can't read, while the system is empty; `config`: why its Tailwind config isn't read */ unread?: { config?: string }; version: number; apps: HomeApp[]; moving?: { app: string; name: string; number?: number; url?: string; change?: { project: string; proposal: string } }; moveOff?: string; moved?: string }
+export type HomeState = { standalone: boolean; /** The app's code holds a look Declar can't read, while the system is empty; `config`: why its Tailwind config isn't read */ unread?: { config?: string }; /** What the app's stylesheet holds, while the system is empty */ styles?: FoundStyles; version: number; apps: HomeApp[]; moving?: { app: string; name: string; number?: number; url?: string; change?: { project: string; proposal: string } }; moveOff?: string; moved?: string }
 
 const marker = 'standalone.json'
 /** Start blank and references make the system's own folder: Declar marks it so the project menu offers Connect to an app. */
@@ -57,17 +57,17 @@ function moveOff(repo: Repo) {
 }
 
 /** An empty system in an app whose code Declar read and found nothing in: the empty page says so, not only that it's empty (22 Dec) */
-function unreadOf(repo: Repo) {
+function codeStyles(repo: Repo): Pick<HomeState, 'unread' | 'styles'> | undefined {
   if (Object.keys(readSystem(repo).system.tokens).length || !repoFiles(repo, ['*.css', '*.scss', '*.sass', '*.less', '*.tsx', '*.jsx', '*.vue', '*.svelte', '*.astro']).length) return undefined
-  try { const found = scan(repo); return found.file || found.js ? undefined : found.tailwind ? { config: found.tailwind } : {} } catch { return undefined }
+  try { const found = scan(repo); return found.file && found.kind === 'css' && !found.unset ? { styles: { file: found.file, tokens: found.tokens, colorValues: found.colorValues, modes: found.modes } } : found.file || found.js ? undefined : { unread: found.tailwind ? { config: found.tailwind } : {} } } catch { return undefined }
 }
 
 export function homeState(repo: Repo): HomeState {
   const moving = movingOf(repo)
   const updates = updatesOf(repo)
   const apps = connectedApps(repo).map(app => { const u = updates.find(item => item.app === app.path); return u ? { ...app, update: { number: u.number, url: u.url, version: u.version } } : app })
-  const alone = isStandalone(repo), unread = alone ? undefined : unreadOf(repo)
-  return { standalone: alone, ...(unread ? { unread } : {}), version: versionOf(proposalsOf(repo)), apps, ...(moving ? { moving: { app: moving.app, name: basename(moving.app), ...movingPr(moving), ...(moving.proposal ? { change: { project: getRepo(moving.app).id, proposal: moving.proposal } } : {}) } } : {}), ...(moveOff(repo) ? { moveOff: moveOff(repo) } : {}) }
+  const alone = isStandalone(repo), styles = alone ? undefined : codeStyles(repo)
+  return { standalone: alone, ...styles, version: versionOf(proposalsOf(repo)), apps, ...(moving ? { moving: { app: moving.app, name: basename(moving.app), ...movingPr(moving), ...(moving.proposal ? { change: { project: getRepo(moving.app).id, proposal: moving.proposal } } : {}) } } : {}), ...(moveOff(repo) ? { moveOff: moveOff(repo) } : {}) }
 }
 
 // One branch from the app's latest main with the given files, pushed, and a pull request on it (Move in, Update)

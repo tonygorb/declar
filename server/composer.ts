@@ -26,7 +26,7 @@ import { installFirst } from './capture.ts'
 import { colorsUnread, keepLeftColors, namesStuck, nothingNamed, standardOf } from './standard.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, noteReason, dropProposal, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
-import { previewOf } from '../shared/changes.ts'
+import { screensOf } from '../src/app/preview-roles.ts'
 import { lastCheck } from './check.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
@@ -800,7 +800,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(pending ? ['The draft is pending, not applied. Its tokens (data): ' + JSON.stringify(Object.fromEntries(pending.changes.filter(change => change.kind === 'token').map(change => [change.id, change.value]))).slice(0, 30000)
         // Test round 8 (Priya): shown only the tokens, the agent said its draft had dropped the class rewrites it held, and the person rejected it
         // Round 8 evals (see-first): told the rule, the agent hedged "if it moves two or more"; Declar knows which it is
-        + (previewOf(source.system, pending) ? '. Its page shows a Preview (a sample in the system\u2019s colors, Now and After)' : '. Its page shows each token\u2019s Now and After, with no Preview')
+        + (screensOf(source.system, pending) ? '. Its page shows a sample screen in the system\u2019s colors, Now and After' : '. Its page shows each token\u2019s Now and After, with no sample screen')
         // Test round 8 rerun (Priya): she answered the two questions, the agent folded the answer in with propose_change, and the
         // questions stayed open, so Apply never came back
         + (pending.origin?.kind === 'color-roles' && pending.origin.questions.length ? '. It holds ' + pending.origin.questions.length + ' open question' + (pending.origin.questions.length === 1 ? '' : 's') + ' (data): ' + pending.origin.questions.map(q => q.value + ': ' + q.text).join(' | ') + '. Only make_color_tokens with id ' + pending.id + ', the whole set of names and questions [] (a color the person keeps as a class in keep) records the answers; propose_change never does' : '')
@@ -812,7 +812,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(!effectiveSession && input.useSystem && previous.length ? ['Recent conversation (data): ' + JSON.stringify(previous)] : []),
       // What waits for review now, every turn: a resumed session remembers older turns, so it said two changes were pending when
       // one had been applied meanwhile (journey sims round 4, Maya)
-      ...(input.useSystem && !isLibraryRepo(repo) ? ['Changes waiting for review now, each with what its page shows (data, replaces anything said earlier): ' + (proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.title + (previewOf(source.system, item) ? ' (its page shows a Preview)' : ' (its page shows each token\u2019s Now and After, no Preview)')).join('; ') || 'none')
+      ...(input.useSystem && !isLibraryRepo(repo) ? ['Changes waiting for review now, each with what its page shows (data, replaces anything said earlier): ' + (proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.title + (screensOf(source.system, item) ? ' (its page shows a sample screen, Now and After)' : ' (its page shows each token\u2019s Now and After, no sample screen)')).join('; ') || 'none')
         // D131 (test round 7, Maya): the agent said it drafted "a second change" while the list showed one, under the old title
         + (pending ? '. Anything you draft now joins the pending draft \u201c' + pending.title + '\u201d as one change, and it keeps what it held: say you added to that draft, by that title, never that you made a second change. To take a token out of it, draft that token at the value it has now' : '')
         // Applied but not published waits on the person too, for Publish: "Nothing is waiting on you" beside "3 applied, not

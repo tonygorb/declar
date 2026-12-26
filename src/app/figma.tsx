@@ -15,7 +15,7 @@ import { GroupList, keptOf, withKeptGroups } from './library.tsx'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { plural, wroteNote } from './model.ts'
 import { WorkStage, type StagePill } from './references.tsx'
-import { AppliedBar, ChangeBar, Dialog, Mark, Popover, cx, useCompact } from './shell.tsx'
+import { AppliedBar, ChangeBar, Dialog, Mark, Popover, UndoReject, cx, useCompact } from './shell.tsx'
 import { Banner } from './states.tsx'
 import './figma.css'
 
@@ -233,7 +233,7 @@ function NameRows({ workspace, proposal, from, onChanged }: { workspace: Workspa
   </div>
 }
 
-export function FileImportProposal({ workspace, proposal, onApply, onReject, onRevert, onPublish, question, onChanged }: { workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; onRevert?: () => Promise<void>; onPublish?: () => void; question?: ReactNode; onChanged?: (next: Workspace) => void }) {
+export function FileImportProposal({ workspace, proposal, onUndo, onApply, onReject, onRevert, onPublish, question, onChanged }: { workspace: Workspace; proposal: Proposal; onUndo?: () => Promise<void>; onApply: () => void; onReject: () => void; onRevert?: () => Promise<void>; onPublish?: () => void; question?: ReactNode; onChanged?: (next: Workspace) => void }) {
   const compact = useCompact()
   const origin = proposal.origin?.kind === 'figma' ? proposal.origin : undefined
   const [detail, setDetail] = useState<Detail>()
@@ -270,11 +270,12 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, onR
     && <button className="d-btn" onClick={() => void onRevert()}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
   const decide = proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
     <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? (open.length === 1 ? 'Answer the question first' : 'Answer the ' + open.length + ' questions first') : undefined} onClick={() => { if (!waiting) onApply() }}>Apply change</button></>
+    || proposal.status === 'rejected' && onUndo && <UndoReject run={onUndo} />
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{proposal.title}</h1><div className="acts">{decide || revert}</div></div>
       {proposal.status === 'applied' ? <><p><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · ') || 'version ' + (versionAt(workspace.proposals, proposal.id) ?? 1), 'by you, ' + ago(proposal.decided ?? proposal.created), ''].filter(Boolean).join(' · ')}</span></p>{wroteNote(proposal) && <p className="dim">{wroteNote(proposal)}</p>}</>
-        : <p><span className={cx('d-status', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {counted}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p>}</div>
+        : <p><span className={cx('d-status', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {counted}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}{proposal.status === 'rejected' && proposal.decided ? ' · by you, ' + ago(proposal.decided) : ''}</p>}</div>
     <div className="body">{question}{origin?.names?.length && detail ? <NameRows workspace={workspace} proposal={proposal} from={detail.name} onChanged={onChanged} /> : null}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {existing ? plural(ids.length - existing, 'new token') + ', ' + changed + ' changed' + (moded ? ', ' + moded + ' ' + (moded === 1 ? 'gets ' : 'get ') + (newModes.length === 1 ? 'a ' + newModes[0] : newModes.join(' and ')) + ' value' : '') : 'all new'}</small></div>
       <GroupList groups={groups} tokens={tokens} kept={kept} strip={group => group === firstColors}
         tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>

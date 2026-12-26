@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { check, checkSteps, declarations, fixAllDraft, fixFor, joinSteps, unsteppedAreas, type CheckStep } from '../shared/check.ts'
+import { check, checkSteps, declarations, fixAllDraft, fixFor, joinSteps, unsteppedAreas, type CheckStep, type Finding } from '../shared/check.ts'
 import { cssToResolver } from '../shared/css-tokens.ts'
 import { applyChanges, importTokens, validateSystem, emptySystem, type System } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
@@ -832,6 +832,23 @@ test('Fix all drafts one change for every finding with one fix, grouped by area,
   assert.deepEqual(color.origin.areas.map(a => a.area), color.origin.areas.length ? ['Color'] : [])
 })
 
+test('Fix all says what it does in words: what looks the same, which components leave, and what is left with its choice (sc-fix-all)', () => {
+  const color = (l: string, d: string) => ({ type: 'color' as const, value: l, modes: { Dark: d } })
+  const system = { version: 2, name: 'x', description: '', modes: ['Light', 'Dark'], guidelines: {}, components: { a: { name: 'Badge' }, b: { name: 'Table' } }, tokens: { 'type.code': color('#111111', '#EEEEEE'), 'type.label-strong': color('#111111', '#EEEEEE'), 'ink.4': color('#BBBBBB', '#444444') } } as unknown as System
+  const findings = [
+    { id: '1', kind: 'duplicate', area: 'Typography', title: 'Same value twice', sub: '', token: 'type.code', tokens: ['type.label-strong'] },
+    { id: '2', kind: 'missing-source', area: 'Components', title: 'Badge has no file', sub: '', component: 'a' }, { id: '3', kind: 'missing-source', area: 'Components', title: 'Table has no file', sub: '', component: 'b' },
+    { id: '4', kind: 'contrast', area: 'Contrast', title: 'Faint', sub: '', token: 'ink.4', asks: true, pairs: [{ fg: 'ink.4', bg: 'x', mode: 'Light', ratio: 2, needs: 4.5 }, { fg: 'ink.4', bg: 'x', mode: 'Dark', ratio: 2, needs: 4.5 }] }
+  ] as unknown as Finding[]
+  const { draft, origin } = fixAllDraft(system, findings, 1)
+  assert.equal(draft.rationale, 'This fixes 3 of the 4 findings. Nothing looks different in your app.')
+  assert.deepEqual(origin.areas.map(a => a.sub), ['type.label-strong follows type.code, the same value', '2 components leave the system: their file is gone'])
+  assert.deepEqual([origin.tokens, origin.components, origin.lines], [1, 2, 0])
+  assert.deepEqual(origin.left, [{ id: '4', area: 'Contrast', title: 'ink.4 is too faint to read', sub: 'In Light and Dark. Fine if it’s only for disabled text' }])
+  assert.equal(fixFor(system, findings[0])!.rationale, 'Nothing looks different. type.label-strong and type.code hold the same value today. After this, type.label-strong follows type.code, so you change both in one place.')
+  assert.equal(fixFor(system, { ...findings[0], kind: 'unused', tokens: ['ink.4', 'type.code'] })!.rationale, 'Nothing looks different. No code reads these tokens and no other token uses them, so they can go.')
+})
+
 test('Fix all on a repo: one pending change, the turn in Check’s conversation, and the rows read Review fix (D112)', async () => {
   const repo = shadcnRepo('fixall')
   store.rememberRepo(repo)
@@ -957,4 +974,17 @@ test('A color only a plain .ts or .js file names in a class is used, so Check ne
   const unused = (files: { path: string; text: string }[]) => check(system, [css, page, ...files]).findings.filter(f => f.kind === 'unused').flatMap(f => f.tokens!)
   assert.deepEqual(unused([]).sort(), ['color.brand', 'color.old'])
   for (const path of ['src/variants.ts', 'src/variants.js', 'src/variants.mjs']) assert.deepEqual(unused([{ path, text: "export const b = { button: 'p-2 hover:bg-brand' }" }]), ['color.old'], path)
+})
+
+test('An app whose stylesheet holds a look and has no system yet says so, with Import from code first (sc-import-rejected)', async () => {
+  const { homeState } = await import('../server/home.ts'), { blankTurn } = await import('../shared/workspace.ts')
+  const repo = shadcnRepo('no-system-yet')
+  store.rememberRepo(repo)
+  const { styles, unread } = homeState(repo)
+  assert.equal(unread, undefined)
+  assert.equal(styles?.file, 'app/globals.css')
+  const turn = blankTurn('shop', true, undefined, styles)
+  assert.match(turn.text, /^shop has no system yet, but app\/globals\.css holds \d+ colors and a Dark theme\. Import them, or tell me the look you want/)
+  assert.deepEqual(turn.next?.map(n => n.label), ['Import from code', 'Start from references', 'Add tokens'])
+  assert.match(blankTurn('shop').text, /^shop is empty\./)
 })

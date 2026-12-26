@@ -73,6 +73,7 @@ const chipOf = (f: { kind: string; area?: string; tokens?: string[]; action?: st
   : f.kind === 'duplicate' && f.action === 'Remove the old block' ? 'Remove the duplicate theme block'
   : (f.action ?? '') + (f.literal ? ' for ' + f.literal : '')
 
+const describeLook = 'Describe the look in the conversation and Declar drafts every area as one change.'
 function useScrollMemory(place: string) {
   const saved = useRef(new Map<string, number[]>())
   useEffect(() => {
@@ -803,7 +804,7 @@ function App() {
       // With the conversation folded away, the change's open question shows on its page, above Apply (D055)
       const inline = (id: string) => { const open = folded ? conversation.list.flatMap(t => t.messages).find(m => m.question?.proposal === id && !m.question.answer)?.question : undefined; return open && <QuestionCard workspace={workspace} question={open} onAnswer={answerQuestion} /> }
       // A new conversation is never blank (D086): Declar's line and up to three next steps, for a system that has something in it
-      const first = isPublic ? (lib ? libraryOpening(lib) : opening) : blank ? blankTurn(workspace.system.name || workspace.repo.name, homeInfo?.standalone === false, homeInfo?.unread) : workspace.initialized && !blank && !lib ? opener({
+      const first = isPublic ? (lib ? libraryOpening(lib) : opening) : blank ? blankTurn(workspace.system.name || workspace.repo.name, homeInfo?.standalone === false, homeInfo?.unread, workspace.initialized ? undefined : homeInfo?.styles) : workspace.initialized && !blank && !lib ? opener({
         name: workspace.system.name || workspace.repo.name, version: version(workspace),
         pending: workspace.proposals.filter(item => item.status === 'pending').map(item => ({ id: item.id, title: item.title })),
         findings: (checker.run?.findings ?? []).filter(f => f.action && !checker.pendingFix(f)).map(f => ({ id: f.id, label: chipOf(f) })),
@@ -837,6 +838,8 @@ function App() {
       const draft = draftOf(workspace)
       // An area of the draft, before Apply (sc-references-draft-color): Apply draft sits where Publish does
       const draftArea = !!draft && isAreaPage(area)
+      // Nothing to publish while the app's styles are still only in its code (sc-import-rejected)
+      const unimported = blank && !workspace.initialized ? homeInfo?.styles : undefined
       const publish = draftArea ? <button className="d-btn primary" onClick={() => void applyDraft(draft.id, 'Apply')}>Apply draft</button> : lib ? <button className="d-btn primary" onClick={() => { setDuplicating(lib); setOverlay('duplicate') }}><Icon name="copy" size={14} />Duplicate</button>
         : workspace.initialized ? <button className="d-btn primary" disabled={allMerged(workspace)} onClick={() => setOverlay('publish')}>Publish</button> : null
       canPublish.current = !draftArea && !lib && workspace.initialized && !allMerged(workspace)
@@ -866,9 +869,9 @@ function App() {
             if (!imports.run) return captureScreens()
             const open = conversation.thread?.id
             return imports.again(open && (behind || open !== imports.run?.thread) ? open : undefined, behind) }} />}</>
-      else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} onPublish={onPublish}
+      else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} onPublish={onPublish} onUndo={() => undo(entry.id)}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /><FloatBar checks={checker.label} /></>
-      else if (entry?.origin?.kind === 'agent' || (entry?.origin?.kind === 'color-roles' && !!entry.origin.calls)) page = <>{bar}<AgentDraft using={providerNames[profile.provider]} workspace={workspace} proposal={entry} onPublish={onPublish} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
+      else if (entry?.origin?.kind === 'agent' || (entry?.origin?.kind === 'color-roles' && !!entry.origin.calls)) page = <>{bar}<AgentDraft onUndo={() => undo(entry.id)} using={providerNames[profile.provider]} workspace={workspace} proposal={entry} onPublish={onPublish} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
       else if (entry && isCodeChange(entry) && entry.origin?.kind !== 'part' && entry.origin?.kind !== 'check' && entry.origin?.kind !== 'color-roles') page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} onPublish={onPublish} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} checks={checker.label} /></>
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
         acts={compact ? undefined : <a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
@@ -880,17 +883,17 @@ function App() {
       else if (draft && (area === 'overview' || (area === 'changes' && entry?.id === draft.id))) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
         acts={<button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button>} />
         <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id, 'Apply')} onReject={() => void rejectInChat(draft.id)} /></div><FloatBar /></>
-      else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onPublish={onPublish} onApply={() => void applyDraft(entry.id)} onReject={() => void rejectInChat(entry.id)} question={inline(entry.id)} onChanged={setWorkspace}
+      else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal onUndo={() => undo(entry.id)} workspace={workspace} proposal={entry} onPublish={onPublish} onApply={() => void applyDraft(entry.id)} onReject={() => void rejectInChat(entry.id)} question={inline(entry.id)} onChanged={setWorkspace}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && entry && (isPlainChange(entry) || ((entry.origin?.kind === 'references' || entry.origin?.kind === 'described') && entry.id !== draftOf(workspace)?.id))) page = <>{bar}<PartOrChange agent={providerNames[profile.provider]} parts={parts} you={profile.name} workspace={workspace} proposal={entry} onPicked={setWorkspace} fromCheck={!!checker.run?.fixes[entry.id] || entry.author === 'Declar' && !!checker.run?.findings.some(f => f.kind === 'contrast' && !!f.token && entry.changes.some(c => c.kind === 'token' && c.id === f.token))} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
         onPublish={onPublish}
         onReady={async number => { await changesApi.ready(workspace.repo.id, number); await refresh(); void conversation.reload() }}
         onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} /></>
-      else if (area === 'changes' && entry?.origin?.kind === 'move-in') page = <>{bar}<MoveInChange workspace={workspace} proposal={entry} onPublish={onPublish} onDecide={decide(entry.id)} onChanged={setWorkspace}
+      else if (area === 'changes' && entry?.origin?.kind === 'move-in') page = <>{bar}<MoveInChange onUndo={() => undo(entry.id)} workspace={workspace} proposal={entry} onPublish={onPublish} onDecide={decide(entry.id)} onChanged={setWorkspace}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }}
         agentReady={connections?.[profile.provider as keyof typeof connections]?.state === 'ready'} /></>
-      else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onPublish={onPublish} onApply={() => void applyDraft(entry.id)}
+      else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal onUndo={() => undo(entry.id)} workspace={workspace} proposal={entry} onPublish={onPublish} onApply={() => void applyDraft(entry.id)}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} onReject={() => void rejectInChat(entry.id)} question={inline(entry.id)}
         onKeep={(token, keep) => void api.keepLibraryToken(workspace.repo.id, entry.id, token, keep).then(() => refresh())} /></>
       // A blank system (sc-blank-overview, D056 as redone on #172-#175): Primer's Blankslate, the system's own parts drawn
@@ -898,8 +901,8 @@ function App() {
       else if (area === 'overview' && blank) page = <>{bar}
         <div className="body"><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void signIn(tool).then(loadConnections)} /></div>
         <div className="bs"><div className="bs-v" aria-hidden="true"><i className="sw" /><i>Aa</i><i className="co" /></div>
-          <h2>{(workspace.system.name || workspace.repo.name) + ' is empty'}</h2><p>{homeInfo?.unread ? 'Declar can’t read its styles yet. ' : ''}Describe the look in the conversation and Declar drafts every area as one change.</p></div>
-        <FloatBar checks="No findings" /></>
+          <h2>{(workspace.system.name || workspace.repo.name) + (unimported ? ' has no system yet' : ' is empty')}</h2><p>{unimported ? 'Its styles are still in ' + unimported.file + '. Import them, or describe the look in the conversation.' : homeInfo?.unread ? 'Declar can’t read its styles yet. ' + describeLook : describeLook}</p></div>
+        {!unimported && <FloatBar checks="No findings" />}</>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} rename={isPublic || !workspace.initialized ? undefined : name => api.saveSettings(workspace.repo.id, { name }).then(() => { void refresh(); void loadProjects() }, e => toast((e as Error).message))} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized || conversation.busy} title={conversation.busy ? busyNote : undefined} onClick={askCheck}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
         <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void signIn(tool).then(loadConnections)} /><AgentAtWork watch={watch} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{<Overview workspace={workspace} onReview={review} onMake={isPublic ? undefined : () => { setPhoneTab('conv'); void conversation.send('Make tokens from them.', ['part:Color'], undefined, undefined, true) }} screens={screensCard(workspace.repo.id, imports)} findings={shownFindings(checker).length ? <FindingRows state={checker} onReview={review} /> : undefined}
@@ -918,7 +921,7 @@ function App() {
       // The findings count opens Check; from an area page, filtered to that area (build questions 16 Dec 17:05)
       const checkOf: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
       // Color holds contrast: its count opens on Color, or on Contrast when only contrast fails; a filter Check has no tab for opens on All
-      const openCheck = () => { setCheckArea(area === 'color' && ownFindings.length && !ownFindings.some(f => f.area === 'Color') ? 'Contrast' : checkOf[area]); go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }) }
+      const openCheck = (only?: string) => { setCheckArea(only ?? (area === 'color' && ownFindings.length && !ownFindings.some(f => f.area === 'Color') ? 'Contrast' : checkOf[area])); go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }) }
       // A Library system on a phone: Duplicate moves from the page bar to the bottom bar (sc-phone-library-system); its area pages keep none, as sc-phone-library-color and -contrast draw
       if (compact && lib && area === 'overview' && !watch.problem) page = <>{page}<ChangeBar label="Library actions">{publish}</ChangeBar></>
       page = <OpenCheck.Provider value={openCheck}><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} />{page}</OpenCheck.Provider>

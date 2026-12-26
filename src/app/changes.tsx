@@ -4,8 +4,8 @@
 // Every number is measured from the system (shared/changes.ts); every value is the system's own.
 import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, systemAt, type Row, type Stage } from '../../shared/changes.ts'
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, systemAt, type Row, type Stage } from '../../shared/changes.ts'
 import { writtenLines } from '../../shared/css-writeback.ts'
 import { linesTouched, type Change, type Proposal, type Token } from '../../shared/system.ts'
 import { blocksOf, holdsExact, configPlaces, editedLine, stuckLine, listed, typedKinds, utility, type ColorRoles, type TypedKind, type TypedName } from '../../shared/color-roles.ts'
@@ -14,7 +14,10 @@ import { leftLine, restLines, restOf } from '../../shared/left-colors.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import { modesOf, type System } from '../../shared/system.ts'
 import { isPublic, request } from '../api.ts'
-import { DemoCompare } from '../demo/compare.tsx'
+import { Compare, sideNames, useScreens, type CompareOf } from './compare.tsx'
+import { useAppearance } from './preview.tsx'
+import { lightDark } from './preview-roles.ts'
+import { firstFont, fontLabel } from '../../shared/text-styles.ts'
 import { diffRows } from './check.tsx'
 import { nearby, type Around } from './diff-lines.ts'
 import { lineCount } from './diff-lines.ts'
@@ -24,7 +27,7 @@ import { stylesTip } from './open-rows.tsx'
 import { ago } from './pages.tsx'
 import { partOf, placesLine, runsLine, valuesAsk, valuesEdited, valuesOf, valuesStuck } from './part-words.ts'
 import { href } from './route.ts'
-import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
+import { ChangeBar, FloatBar, OpenCheck, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
 import { ModePick, copy } from './areas-parts.tsx'
 import { Empty, OldValues, StaleBanner } from './states.tsx'
 import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
@@ -59,6 +62,8 @@ export const isPlainChange = (proposal: Proposal) => proposal.origin?.kind === '
 function Specimen({ stage, side, small }: { stage: Stage; side: 'now' | 'after'; small?: boolean }) {
   const v = stage[side]
   if (!v) return <span className="dim">Not in the system</span>
+  // A text style is its own name, set in it (sc-fix-type, sc-fix-same)
+  if (v.style) return <span style={{ font: (v.style.weights[0] ?? 400) + ' ' + v.style.size + 'px/' + (v.style.line === undefined ? 'normal' : v.style.line + 'px') + ' ' + (v.style.family ?? 'var(--sans)') }}>{v.style.label}</span>
   const ground = stage.surface || 'transparent'
   if (stage.role === 'ring') return small
     ? <span className="pbtn" style={{ boxShadow: `0 0 0 2px ${ground}, 0 0 0 4px ${v.css}` }}>Save</span>
@@ -82,7 +87,8 @@ function Specimen({ stage, side, small }: { stage: Stage; side: 'now' | 'after';
 const fact = (stage: Stage, side: 'now' | 'after', same = false): ReactNode => {
   const v = stage[side]
   if (!v) return stage.label || 'Not in the system'
-  const m = v.measured
+  const m = v.measured, t = v.style
+  if (t) return [t.weights[0], t.size + (t.line === undefined ? '' : ' / ' + t.line), t.family && fontLabel(firstFont(t.family))].filter(Boolean).join(' · ')
   if (!m) return [stage.label, v.value].filter(Boolean).join(' · ')
   // The range on the failing surfaces only, then the shared surfaces line, so a passing surface is never counted as below
   const fails = failsContrast(m)
@@ -93,50 +99,28 @@ const fact = (stage: Stage, side: 'now' | 'after', same = false): ReactNode => {
 }
 const dark = (css?: string) => { const m = css?.match(/^#([0-9a-f]{6})/i); if (!m) return false; const n = parseInt(m[1], 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 128 }
 
-/** The Now/After stage (cmp_stage): each half painted the system's own surface in the mode the change touches. */
-// D130 (sc-change-preview): the same small page, painted with the system Now and After: page, card, text, muted text, a focused
-// field, a primary and a plain button, and the chart colors when the system has them, in the system's own colors and radius
-function LookSample({ look }: { look: Look }) {
-  const r = look.radius ?? '8px', line = look.border ?? look.muted
-  return <div className="lks" style={{ background: look.page, color: look.ink }}>
-    <div className="lk-card" style={{ background: look.card, borderColor: line, borderRadius: r }}>
-      <b>Your account</b><small style={{ color: look.muted }}>Change your plan or billing.</small>
-      <span className="lk-in" style={{ borderColor: look.field ?? line, borderRadius: r, color: look.muted, boxShadow: look.ring ? '0 0 0 2px ' + look.ring : undefined }}>name@example.com</span>
-      <span className="lk-acts"><span className="lk-b" style={{ background: look.primary ?? look.ink, color: look.onPrimary ?? look.page, borderRadius: r }}>Save changes</span>
-        <span className="lk-b" style={{ borderColor: line, borderRadius: r }}>Cancel</span></span>
-      {!!look.charts?.length && <span className="lk-ch">{look.charts.map((c, i) => <i key={i} style={{ background: c, height: [60, 90, 45, 75, 100, 55, 80, 65][i % 8] + '%', borderRadius: r === '0' ? 0 : 3 }} />)}</span>}
-    </div></div>
-}
 /** Where a revert's change came from, through a revert of a revert too */
 const originOf = (proposals: Proposal[], id?: string): Proposal['origin'] => {
   for (let item = proposals.find(p => p.id === id), i = 0; item && i < 50; item = proposals.find(p => p.id === item!.revertOf), i++) if (item.origin) return item.origin
   return undefined
 }
-/** The Preview a change has, or undefined when none of what it moves can be drawn: every page that shows a change asks here */
-export const previewFor = (workspace: Workspace, proposal: Proposal, applied: boolean, mode?: string, always?: boolean) => previewOf(workspace.system, proposal, applied, mode, originOf(workspace.proposals, proposal.revertOf), always)
-let lookMode = ''
-export function LookPreview({ workspace, proposal, applied, undone, always }: { workspace: Workspace; proposal: Proposal; applied: boolean; undone?: boolean; always?: boolean }) {
-  // The mode picked stays picked while the draft is revised or another change opens (test round 7, Nia)
-  const [mode, pick] = useState(() => lookMode)
-  const setMode = (m: string) => { lookMode = m; pick(m) }
-  const preview = useMemo(() => previewFor(workspace, proposal, applied, mode || undefined, always), [workspace, proposal, applied, mode, always])
-  if (!preview) return null
-  const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
-  const shown = mode && preview.modes.includes(mode) ? mode : preview.mode ?? preview.modes[0] ?? ''
-  return <div className="blk lkp"><div className="lkh"><h2 className="s">Preview<small>your system’s colors</small></h2>
-    {preview.modes.length > 1 && <ModePick modes={preview.modes} mode={shown} setMode={setMode} />}</div>
-    <div className="lkg"><div><div className="lkl">{l1}</div><LookSample look={preview.now} /></div><div><div className="lkl">{l2}</div><LookSample look={preview.after} /></div></div></div>
-}
+/** The mode Declar itself is in, where the system has light and dark ones: what a change is shown in when it touches it */
+export const useOwnMode = (system: System) => lightDark(system)?.[useAppearance()]
+/** Everything Now and After needs to know about a change: every page that shows one asks here */
+export const compareOf = (workspace: Workspace, proposal: Proposal, applied: boolean): CompareOf => ({ system: workspace.system, proposal, applied, reverted: originOf(workspace.proposals, proposal.revertOf) })
 
+/** A close-up of the one value a change moves (cmp_stage): each half on the system's own surface, in the mode shown. */
 export function CompareStage({ stage, applied, undone }: { stage: Stage; applied: boolean; undone?: boolean }) {
-  // Undone, what it did is past: Before and After (sc-change-reverted)
-  const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
-  const painted = stage.surface && stage.role !== 'surface'
+  const [l1, l2] = sideNames(applied, undone)
+  // Only a color or a shadow needs the surface it's read on; anything else sits on the page's own gray, so Dark has no white box
+  const painted = stage.surface && stage.role !== 'surface' && (stage.kind === 'color' || stage.kind === 'shadow')
   const style = painted ? { background: stage.surface, color: dark(stage.surface) ? '#F5F5F5' : '#1A1A1A' } : undefined
-  const cell = (label: string, side: 'now' | 'after') => <div className={cx('cc', painted && dark(stage.surface) && 'on')} style={style}>
-    <div className="cl"><b>{label}</b><small>{stage[side]?.value ?? '—'}</small></div>
+  const cell = (label: string, side: 'now' | 'after', small: ReactNode = stage[side]?.style ? stage[side].style.size + 'px' : stage[side]?.value ?? '—') => <div className={cx('cc', painted && dark(stage.surface) && 'on')} style={style}>
+    <div className="cl"><b>{label}</b><small>{small}</small></div>
     <div className="cv2"><Specimen stage={stage} side={side} /></div>
     <div className="cf">{fact(stage, side, side === 'after' && !!stage.now?.measured)}</div></div>
+  // The same in every mode: one picture that says so, never two alike (sc-fix-same)
+  if (stage.same) return <div className={cx('cmp solo', painted && dark(stage.surface) && 'dk')}>{cell(l1 + ' and ' + l2.toLowerCase(), 'after', 'the same')}</div>
   return <div className={cx('cmp', painted && dark(stage.surface) && 'dk')}>{cell(l1, 'now')}{cell(l2, 'after')}</div>
 }
 
@@ -197,21 +181,27 @@ type FixOrigin = Extract<NonNullable<Proposal['origin']>, { kind: 'check' }>
 const areaIcon: Record<string, string> = { Contrast: 'circle-half', Color: 'palette', Typography: 'text-aa', Spacing: 'arrows-out-line-horizontal', 'Radius and borders': 'corners-out' }
 export const fixOf = (proposal: Proposal) => proposal.origin?.kind === 'check' ? proposal.origin : undefined
 /** "9 tokens, 1,188 lines" */
-export const fixCounts = (fix: { tokens: number; lines: number }) => [fix.tokens ? plural(fix.tokens, 'token') : '', fix.lines ? plural(fix.lines, 'line') : ''].filter(Boolean).join(', ')
+export const fixCounts = (fix: { tokens: number; lines: number; components?: number }) => [fix.tokens ? plural(fix.tokens, 'token') : '', fix.components ? plural(fix.components, 'component') : '', fix.lines ? plural(fix.lines, 'line') : ''].filter(Boolean).join(', ')
 /** "Contrast · 9 tokens", "Color · 31 values, 702 lines", and with one area, "... in 58 files" */
-export const fixLine = (fix: FixOrigin, area: FixOrigin['areas'][number]) => area.area + ' · ' + (area.lines ? plural(area.findings.length, 'value') + ', ' + plural(area.lines, 'line') + (fix.area ? ' in ' + plural(area.files, 'file') : '') : plural(area.tokens, 'token'))
+export const fixLine = (fix: FixOrigin, area: FixOrigin['areas'][number]) => area.area + ' · ' + (area.lines ? plural(area.findings.length, 'value') + ', ' + plural(area.lines, 'line') + (fix.area ? ' in ' + plural(area.files, 'file') : '') : fixCounts(area))
 function FixRows({ fix }: { fix: FixOrigin }) {
   const [open, setOpen] = useState('')
   const one = !!fix.area && fix.areas.length === 1
   const rows = one ? fix.areas[0].findings.map(f => ({ key: f.id, icon: areaIcon[fix.areas[0].area], title: f.title, sub: f.sub, items: [] as { id: string; title: string; sub: string }[] }))
-    : fix.areas.map(a => ({ key: a.area, icon: areaIcon[a.area], title: a.area + ' · ' + plural(a.findings.length, 'finding'), sub: a.lines ? plural(a.lines, 'line') + ' in ' + plural(a.files, 'file') + ' read their tokens' : plural(a.tokens, 'token') + (a.tokens === 1 ? ' gets a value' : ' get values') + ' that read in the modes they fail', items: a.findings }))
+    : fix.areas.map(a => ({ key: a.area, icon: areaIcon[a.area], title: a.area + ' · ' + plural(a.findings.length, 'finding'), sub: a.sub ?? fixCounts(a), items: a.findings }))
   return <div className="pfl">
     {/* A collapsible row toggles anywhere on it; the chevron shows the state (build questions 16 Dec 19:25) */}
     {rows.map(row => <div className="pfw" key={row.key}><div className={cx('pf', row.items.length > 0 && 'tap')} onClick={row.items.length > 0 ? () => setOpen(open === row.key ? '' : row.key) : undefined}><span className="pi"><Icon name={row.icon ?? 'warning'} size={14} /></span><b title={row.title}>{row.title}</b><small title={row.sub}>{row.sub}</small>
       {row.items.length > 0 && <button className="cv cvb" aria-label={open === row.key ? 'Hide findings' : 'Show findings'} aria-expanded={open === row.key} onClick={event => { event.stopPropagation(); setOpen(open === row.key ? '' : row.key) }}><Icon name={open === row.key ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
       {open === row.key && <div className="pfx"><div className="ckev">{row.items.map(item => <div className="row" key={item.id}><span>{item.title}</span><span /><span className="dim">{item.sub}</span></div>)}</div></div>}</div>)}
-    {fix.left.map(item => <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name={areaIcon[item.area] ?? 'warning'} size={14} /></span><b title={item.title}>Left for you: {item.title}</b><small>No single fix. Declar asked in the conversation</small></div></div>)}
   </div>
+}
+/** What the change can't settle, each with the way to its choice (sc-fix-all) */
+function LeftForYou({ fix }: { fix: FixOrigin }) {
+  const open = useContext(OpenCheck)
+  return <div className="blk"><h2 className="s">Left for you<small>{plural(fix.left.length, 'finding')}</small></h2><div className="pfl lfy">
+    {fix.left.map(item => <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name={areaIcon[item.area] ?? 'warning'} size={14} /></span><b title={item.title}>{item.title}</b><small title={item.sub}>{item.sub}</small>
+      {open && <button className="d-btn on-window" onClick={() => open(item.area)}>Choose in Check</button>}</div></div>)}</div></div>
 }
 
 // ---------- A type scale (sc-check-type-scale): new Typography tokens, and the code reading them
@@ -429,7 +419,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     : applied ? (proposal.published?.state === 'merged' && !proposal.published.url ? undefined : <>{proposal.published?.url && <a className="d-btn" href={proposal.published.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>}
       {proposal.published?.state === 'merged' || undone ? null : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}</>)
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
-  const bar = compact && proposal.status !== 'rejected' && !!acts
+  const bar = compact && !!acts
   // Revert in the bar reads as the frame draws it, a word with no icon, beside Publish (sc-phone-change-applied)
   // D129 on a phone (sc-phone-change-published-draft): More holds Revert and Copy link, beside Open on GitHub and Ready for review
   const closeMore = () => setMore(false)
@@ -442,23 +432,26 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const barActs = phoneOpen ? phoneOpen : applied && onPublish && acts ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}>Revert</button>}<button className="d-btn primary" onClick={onPublish}>Publish</button></> : acts
   // One rule (recheck-93877f4, 2): the person is "you", by their name in Settings; an agent is Declar; anyone else by name
   const by = (proposal.author === workspace.system.name && proposal.origin?.kind !== 'part') || (!!you && proposal.author === you) ? 'you' : authorName(proposal)
-  const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
+  const when = proposal.status !== 'pending' && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
   const fix = fixOf(proposal)
   const scale = fix ? undefined : scaleOf(proposal)
   const wrote = fix || scale || !proposal.writeBack?.length ? undefined : proposal.writeBack
   const line = undone ? <><span className="d-status">Reverted</span><span className="dim">&nbsp;{st.label.replace(/^Reverted ?/, '')}{own ? '' : ' by '}</span>
     {!own && <a className="rv-l" href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: undone.id })}>{undone.title}</a>}
     {versionOf(workspace.proposals, proposal.id) ? <span className="dim">&nbsp;· was version {versionOf(workspace.proposals, proposal.id)}</span> : null}</>
-    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), proposal.status === 'rejected' && proposal.reason ? proposal.reason : '', own?.before !== undefined ? '' : fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', own?.before, when, own?.after, proposal.status === 'pending' && proposal.revised ? 'revised ' + ago(proposal.revised.at) : '', asks ? plural(asks, 'question') + ' before you can apply' : '', second && !second.pick ? 'choose one before you can apply' : ''].filter(Boolean).join(' · ')}</span></>
+    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), proposal.status === 'rejected' && proposal.reason ? proposal.reason : '', own?.before !== undefined ? '' : fix && proposal.status === 'pending' ? fixCounts(fix) + (fix.lines ? ' of code' : '') : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', own?.before, when, own?.after, proposal.status === 'pending' && proposal.revised ? 'revised ' + ago(proposal.revised.at) : '', asks ? plural(asks, 'question') + ' before you can apply' : '', second && !second.pick ? 'choose one before you can apply' : ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   // A change that edits the app's stylesheet shows its lines instead (sc-reach-apply-css draws no Now/After)
-  const stage = useMemo(() => scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
+  const prefer = useOwnMode(workspace.system)
+  const stage = useMemo(() => fixOf(proposal) || scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied, prefer), [workspace.system, proposal, applied, prefer])
+  // The browser demo draws the two screens for every change, the app when the change can be seen on them
+  const screens = useScreens({ ...compareOf(workspace, proposal, applied), always: isPublic })
   const reverts = proposal.revertOf ? workspace.proposals.find(p => p.id === proposal.revertOf) : undefined
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={isPublic ? proposal.rationale : valuesEdited(proposal) && !stale ? valuesStuck(proposal) ? stuckLine : editedLine('Declar') : !undone && !stale ? own ? own.note : ((workspace.initialized ? wroteNote : writesNote)(proposal)) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
-    {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
+    {/* On a phone the actions sit in the bar (sc-phone-change), a rejected change's Undo too (sc-phone-change-rejected) */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
       {/* Under the actions that failed, not below a long list of tokens (journey sims round 2, Kai: Revert's error was off screen) */}
@@ -469,13 +462,14 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
-      {isPublic ? <DemoCompare system={workspace.system} proposal={proposal} applied={applied} /> : previewFor(workspace, proposal, applied) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
+      {screens ? <Compare screens={screens} applied={applied} undone={!!undone} />
         : stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} undone={!!undone} />}
       {!added && !isPublic && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       {/* D131 (sc-change-revised-adds): what the last follow-up did to the draft, and Undo revision */}
       {proposal.status === 'pending' && proposal.revised?.summary && <RevisedLine proposal={proposal} repo={repo} onUndone={onPicked} />}
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : wrote ? plural(proposal.changes.filter(c => c.kind === 'token').length, 'token') + ' · ' + writeBackCounts(wrote) : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : isPublic ? touches(proposal).replace('token', 'design token') : touches(proposal)}</small></h2>
         {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} applied={applied} system={workspace.system} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
+      {!!fix?.left.length && proposal.status === 'pending' && <LeftForYou fix={fix} />}
       {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}</>}
       {!own?.tip && stylesTip(proposal, undone)}
     </div>
@@ -565,7 +559,8 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
   if (useCompact()) shown = false
   // Every hook before the Rejected card's early return: a card rejected while open rendered fewer hooks and crashed (gate, demo)
   const applied = proposal.status === 'applied'
-  const stage = useMemo(() => proposal.status === 'rejected' || scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
+  const prefer = useOwnMode(workspace.system)
+  const stage = useMemo(() => proposal.status === 'rejected' || fixOf(proposal) || scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied, prefer), [workspace.system, proposal, applied, prefer])
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" size={16} /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div>
     <span className="sp" /><button className="d-btn on-window" onClick={onUndo}>Undo</button></div>
   // The demo's card names the change and where it stands, with no token names (D150)
@@ -600,7 +595,7 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
     {/* A Fix all change (D112): one line per area under its title */}
     {fixOf(proposal) && fixOf(proposal)!.areas.map(a => <div className="vline" key={a.area}>{fixLine(fixOf(proposal)!, a)}</div>)}
     {!fixOf(proposal) && scaleOf(proposal) && <div className="vline">Typography · {scaleCounts(scaleOf(proposal)!)} in {plural(scaleOf(proposal)!.files, 'file')}</div>}
-    {!wrote && !fixOf(proposal) && !scaleOf(proposal) && !(reverted && stage?.kind === 'color' && stage.now?.css && stage.after?.css) && <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : preview && codeRule(proposal) || proposal.title + ' · ' + touches(proposal)}</div>}
+    {!wrote && !fixOf(proposal) && !scaleOf(proposal) && !(reverted && stage?.kind === 'color' && stage.now?.css && stage.after?.css) && <div className="vline">{stage?.now && stage.after && !stage.same ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : preview && codeRule(proposal) || proposal.title + ' · ' + touches(proposal)}</div>}
     <div className="cf">
       {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : reverted ? 'warning' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : fixOf(proposal) || scaleOf(proposal) ? null : wrote && (workspace.system.modes?.length ?? 0) > 1 ? <span>{wroteModes.length === 1 ? (wroteModes[0] === 'Every mode' ? 'Every mode' : wroteModes[0] + ' only') : wroteModes.includes('Every mode') ? 'Every mode' : wroteModes.join(' and ')}</span> : <span>{touches(proposal)}</span>}
       <span className="sp" />

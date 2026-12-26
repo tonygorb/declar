@@ -1,8 +1,10 @@
 // Preview's role rule (design questions 17 Dec 13:10): which of a project's tokens fills each part of the sample screens.
 // shadcn/ui's theme variable names are tried first, then common DTCG and Primer paths; a role with no match uses Declar's own
 // token. No color math except On primary.
-import { modesOf, resolveToken, type System, type Token } from '../../shared/system.ts'
-import { toRgba, contrastRatio } from '../../shared/contrast.ts'
+import { modesOf, resolveToken, type Proposal, type System, type Token } from '../../shared/system.ts'
+import { toRgba, contrastRatio, roleOf } from '../../shared/contrast.ts'
+import { looksOf, type Look } from '../../shared/changes.ts'
+import { readValue } from '../../shared/css-tokens.ts'
 import { valueText } from '../../shared/tokens.ts'
 import { isCorner, tokensIn } from './model.ts'
 import { declarSystem } from '../../shared/declar-system.ts'
@@ -120,4 +122,66 @@ export function previewColors(system: System, roles: Roles, mode: string | undef
   }
   if (!roles.colors.on && roles.colors.primary) out.on = onFor(system, roles.colors.primary, mode)
   return out
+}
+
+/** The stage's --p-* values: the system's own token for each part, in one mode */
+export function stageVars(system: System, roles: Roles, colors: Record<ColorRole, string>) {
+  const vars: Record<string, string> = {}
+  for (const role of colorRoles) vars['--p-' + role] = colors[role]
+  vars['--p-font'] = roles.font ? fontCss(system, roles.font) : declarDefault.font
+  cornerSlots.forEach((_, i) => { vars['--p-r' + (i + 1)] = roles.corners ? slotPx(system, roles.corners[i]) : declarDefault[i ? 'r2' : 'r1'] })
+  gapSlots.forEach((slot, i) => { vars['--p-s' + (i + 1)] = roles.gaps ? slotPx(system, roles.gaps[i]) : slot + 'px' })
+  return vars
+}
+
+// ---------- Now and After: the sign-in screen Preview draws, before and after a change (sc-change-color)
+const lookRole: Partial<Record<ColorRole, keyof Look>> = { canvas: 'page', panel: 'card', ink: 'ink', muted: 'muted', line: 'border', primary: 'primary', on: 'onPrimary' }
+/** The --p-* values the sign-in screen reads: only a change in one of these can be seen on it */
+const onScreen = ['canvas', 'panel', 'ink', 'muted', 'line', 'primary', 'on', 'atext', 'font', 'r1', 'r2', 's2', 's3', 's4', 's5']
+const textOn = (css: string) => {
+  const read = readValue(css), rgba = !('issue' in read) && read.type === 'color' ? toRgba(read.value as never) : undefined
+  return !rgba || contrastRatio([1, 1, 1, 1], rgba) >= contrastRatio([0, 0, 0, 1], rgba) ? '#FFFFFF' : '#000000'
+}
+export type Screens = { now: Record<string, string>; after: Record<string, string>; mode?: string }
+/** The two screens of a change, or undefined when it moves nothing they show. The mode is the one Declar is in when the change
+ *  moves it, else the first mode that moves. */
+export function screensOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin' | 'writeBack'>, { applied = false, appearance = 'light', reverted, always = false }: {
+  applied?: boolean; appearance?: 'light' | 'dark'; /** The change a revert undoes */ reverted?: Proposal['origin']; /** Drawn even while nothing it paints moves yet */ always?: boolean } = {}): Screens | undefined {
+  // A token that goes because nothing uses it takes nothing off a page (sc-fix-unused): it isn't a difference to look at
+  const gone = (change: Proposal['changes'][number]) => change.kind === 'token' && change.value === null
+  if (!always && !reverted && proposal.changes.some(gone) && (proposal.origin?.kind === 'check' || proposal.changes.every(gone))) {
+    const keep = proposal.changes.map((change, i) => gone(change) ? -1 : i).filter(i => i >= 0)
+    proposal = { ...proposal, changes: keep.map(i => proposal.changes[i]), before: keep.map(i => proposal.before[i]) }
+  }
+  const tokens = proposal.changes.flatMap((change, i) => change.kind === 'token' ? [[change.id, (change.value ?? proposal.before[i]) as Token | null] as const] : [])
+  // One token of the system alone: a focus ring, a text color and a text style keep their close-up, with its contrast or its size
+  const one = tokens.length === 1 && !proposal.writeBack?.length ? tokens[0] : undefined
+  if (!always && (!tokens.length || (one?.[1] && (one[1].type === 'typography' || ['ring', 'text'].includes(roleOf(one[0], one[1]) ?? ''))))) return undefined
+  const looks = looksOf(system, proposal, applied, reverted)
+  if (!looks) return undefined
+  const sides = [looks.before, looks.after].map(side => ({ system: side, roles: previewRoles(side) }))
+  const draw = (mode?: string): Screens | undefined => {
+    const pair = lightDark(system), dark = pair ? mode === pair.dark : appearance === 'dark'
+    const look = looks.look(mode), both = [look.now, look.after]
+    const colors = sides.map(side => previewColors(side.system, side.roles, mode, dark))
+    for (const role of colorRoles) {
+      const name = lookRole[role]
+      if (!name || !both[0][name] || !both[1][name]) continue
+      const held = sides.every(side => side.roles.colors[role]), still = colors[0][role] === colors[1][role]
+      // A card that is only the page's color again, and quiet text that is only the text's, moved with nothing of their own
+      const own = !(name === 'card' && both.every(l => l.card === l.page)) && !(name === 'muted' && both.every(l => l.muted === l.ink))
+      // Preview's own token, else the one the change moves for that part (brand drawn as the button, a color the classes held)
+      if (held && !(still && !one && own && both[0][name] !== both[1][name])) continue
+      both.forEach((l, i) => { colors[i][role] = String(l[name]) })
+      if (role === 'primary') both.forEach((l, i) => { colors[i].on = l.onPrimary ?? textOn(l.primary!) })
+    }
+    // Nothing to draw a page from: the undo of the change that brought the system in
+    if (sides.some((side, i) => !(side.roles.colors.canvas || both[i].page) || !(side.roles.colors.ink || both[i].ink))) return undefined
+    const [now, after] = sides.map((side, i) => stageVars(side.system, side.roles, colors[i]))
+    return { now, after, mode }
+  }
+  const modes = modesOf(system), follow = lightDark(system)?.[appearance] ?? modes[0]
+  const moves = (s?: Screens) => !!s && onScreen.some(key => s.now['--p-' + key].toLowerCase() !== s.after['--p-' + key].toLowerCase())
+  for (const mode of [follow, ...modes.filter(m => m !== follow)]) { const s = draw(mode); if (moves(s)) return s }
+  return always ? draw(follow) : undefined
 }

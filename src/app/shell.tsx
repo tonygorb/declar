@@ -189,7 +189,7 @@ function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: s
   </span>
 }
 /** The findings count opens Check (build questions 16 Dec 17:05): the project page provides where it goes */
-export const OpenCheck = createContext<(() => void) | undefined>(undefined)
+export const OpenCheck = createContext<((area?: string) => void) | undefined>(undefined)
 // "5 findings" keeps its number when a phone's bar drops the word (D120: the bar holds the change, the filter and the count)
 const counted = (text: string) => { const m = /^(\d+)(\s.*)$/.exec(text); return m ? <span>{m[1]}<span className="ckw">{m[2]}</span></span> : text }
 export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; on?: string; onSeg?: (value: string) => void; checks?: string; change?: { title: string; onReview: () => void } }) {
@@ -198,7 +198,7 @@ export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; o
   return <div className="fb">
     {change && <button className="ck fchg" onClick={change.onReview}><Icon name="chat-teardrop-text" size={14} /><span className="t">{change.title}</span><span className="dim">· ready</span><b>Review</b></button>}
     {seg && <Seg seg={seg} on={on} onSeg={onSeg} />}
-    <span className="fr">{checks && (open ? <button type="button" className="ck" aria-label={checks} onClick={open}><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{counted(checks)}</button>
+    <span className="fr">{checks && (open ? <button type="button" className="ck" aria-label={checks} onClick={() => open()}><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{counted(checks)}</button>
       : <span className="ck"><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{counted(checks)}</span>)}</span>
   </div>
 }
@@ -698,6 +698,8 @@ export function AppliedBar({ published, revert, onPublish, children }: { publish
   if (!onPublish || published?.state === 'open' || published?.state === 'merged') return children ? <ChangeBar>{children}</ChangeBar> : null
   return <ChangeBar>{revert && <button className="d-btn" disabled={revert.busy} onClick={revert.run}>Revert</button>}<button className="d-btn primary" onClick={onPublish}>Publish</button></ChangeBar>
 }
+/** A rejected change's way back, on every change page: in its head, and in the bar on a phone (sc-phone-change-rejected) */
+export const UndoReject = ({ run }: { run: () => Promise<void> }) => <button className="d-btn" onClick={() => void run().catch(e => toast((e as Error).message))}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
 export function ChangeBar({ children, label = 'Change actions' }: { children: ReactNode; /** Check's bar (sc-phone-check) */ label?: string }) {
   return <div className="d-cbar" role="group" aria-label={label}>{children}</div>
 }

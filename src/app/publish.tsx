@@ -176,12 +176,14 @@ function NewRepo({ workspace, preview, thread, close, done, reload }: { workspac
       : <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{owner + '/' + name}</b><small>{'From ' + workspace.repo.path.replace(/^\/(Users|home)\/[^/]+/, '~')}</small></div>
         <button className="d-btn on-window" onClick={() => setEditing(true)}>Change</button></div>}
     {editing && !valid && <p className="d-err">A repo name can use letters, numbers, ., - and _.</p>}
+    {/* Nothing applied yet: no choices to make, and the reason in words (sc-publish-nothing) */}
+    {!preview.files.length ? <div className="pnote">There’s nothing to publish: apply a change first.</div> : <>
     <div className="np" role="radiogroup" aria-label="Who can see it">
       {choice('private', 'lock-simple', 'Private', 'Only you and people you add')}
       {choice('public', 'globe-simple', 'Public', 'Anyone can see it; only you change it')}</div>
     <div className="dlab">{plural(preview.files.length, 'file')}</div>
     <div className="pfl"><FileRows files={preview.files} /></div>
-    {!preview.newRepo!.app && <p className="pnote2">Later changes open pull requests, as usual.</p>}
+    {!preview.newRepo!.app && <p className="pnote2">Later changes open pull requests, as usual.</p>}</>}
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
       <button className="d-btn primary" disabled={busy || !preview.files.length || !valid} aria-busy={busy || undefined} onClick={() => void go()}>{busy ? <span className="spn" /> : <Icon name="github-logo" size={14} />}Create repo and publish</button></div>

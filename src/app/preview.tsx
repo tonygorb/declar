@@ -6,7 +6,7 @@ import { modesOf, type System } from '../../shared/system.ts'
 import { href, type Area } from './route.ts'
 import { PageHead, cx } from './shell.tsx'
 import { ModePick } from './areas-parts.tsx'
-import { colorRoles, cornerSlots, declarDefault, fontCss, gapSlots, hexIn, lightDark, previewColors, previewRoles, slotPx, type ColorRole, type Roles } from './preview-roles.ts'
+import { hexIn, lightDark, previewColors, previewRoles, stageVars, type ColorRole } from './preview-roles.ts'
 import './preview.css'
 
 // The sample parts (sc-preview, sc-phone-preview, sc-preview-states; build questions 17 Dec 14:40): Declar’s own parts and copy, live
@@ -76,16 +76,6 @@ const rows: [string, ColorRole[]][] = [['Page', ['canvas']], ['Cards and fields'
   ['Lines', ['line']], ['Primary', ['primary']], ['On primary', ['on']], ['Selected', ['soft', 'atext']], ['Success · Danger', ['ok', 'bad']]]
 const own = 'Declar’s default'
 
-/** The stage's --p-* values: the system's own token for each part, in one mode */
-export function stageVars(system: System, roles: Roles, colors: Record<ColorRole, string>) {
-  const vars: Record<string, string> = {}
-  for (const role of colorRoles) vars['--p-' + role] = colors[role]
-  vars['--p-font'] = roles.font ? fontCss(system, roles.font) : declarDefault.font
-  cornerSlots.forEach((_, i) => { vars['--p-r' + (i + 1)] = roles.corners ? slotPx(system, roles.corners[i]) : declarDefault[i ? 'r2' : 'r1'] })
-  gapSlots.forEach((slot, i) => { vars['--p-s' + (i + 1)] = roles.gaps ? slotPx(system, roles.gaps[i]) : slot + 'px' })
-  return vars as CSSProperties
-}
-
 export function PreviewPage({ system, compact, id, said }: { system: System; compact: boolean; id: string; /** The browser demo's line under the title (D150) */ said?: string }) {
   const roles = useMemo(() => previewRoles(system), [system])
   const modes = modesOf(system)
@@ -101,7 +91,7 @@ export function PreviewPage({ system, compact, id, said }: { system: System; com
   const value = (role: ColorRole) => roles.colors[role] ? hexIn(system, roles.colors[role]!, mode) : undefined
   // Roles with no token use Declar's own values in the shown mode's appearance, not Declar's current one
   const colors = previewColors(system, roles, mode, pair ? mode === pair.dark : appearance === 'dark')
-  const vars = stageVars(system, roles, colors)
+  const vars = stageVars(system, roles, colors) as CSSProperties
   const used = new Set([...Object.values(roles.colors), roles.font, ...(roles.corners ?? []), ...(roles.gaps ?? [])].filter(Boolean))
   // The few-tokens note says which areas fall back; it is drawn for a system whose only tokens are colors (sc-preview-few)
   const onlyColor = !empty && keys.every(key => system.tokens[key].type === 'color')
