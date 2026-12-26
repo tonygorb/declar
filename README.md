@@ -13,6 +13,57 @@ Declar reads the colors, fonts, spacing and components already in your app's cod
 
 It's for apps built with Claude Code, Codex or another agent. It runs on your computer, needs no account, and is free and open source. It's in beta.
 
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/start-dark.webp">
+        <img src="docs/assets/start-light.webp" alt="Declar's home: a box to describe your app's look, and six ways to start, from code to Figma." width="100%">
+      </picture>
+      <br><b>Start</b><br>From your code, Figma, GitHub or scratch.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/components-dark.webp">
+        <img src="docs/assets/components-light.webp" alt="Declar's Components page: a button, a card, a chart and more, each drawn from the app's code." width="100%">
+      </picture>
+      <br><b>Components</b><br>Your components, drawn from your code.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/color-dark.webp">
+        <img src="docs/assets/color-light.webp" alt="Declar's Color page for Tailwind CSS: a grid of colors, each in eleven shades." width="100%">
+      </picture>
+      <br><b>Color</b><br>Every color, by name and shade.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/typography-dark.webp">
+        <img src="docs/assets/typography-light.webp" alt="Declar's Typography page for its own system: Display, Page, Title, Dialog, Heading, Reading and Body, each with its size and weight." width="100%">
+      </picture>
+      <br><b>Typography</b><br>Your text styles, shown at real size.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/check-dark.webp">
+        <img src="docs/assets/check-light.webp" alt="Declar's Check page: nine findings, most with a button that fixes it." width="100%">
+      </picture>
+      <br><b>Check</b><br>Problems Declar found, with a fix for most.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/publish-dark.webp">
+        <img src="docs/assets/publish-light.webp" alt="Declar's Publish window: a title, the two files that change, and Create draft PR." width="100%">
+      </picture>
+      <br><b>Publish</b><br>Your changes, as a draft pull request.
+    </td>
+  </tr>
+</table>
+
 ## Works in Claude Code and Codex
 
 Keep building where you build now. Ask Claude Code or Codex for a new screen, and it looks up your colors and components in Declar instead of making up new ones. Ask it to change a color or add one, and it prepares the change and gives you a link. You check the lines, click **Apply change**, and your app updates.
