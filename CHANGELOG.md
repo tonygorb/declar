@@ -28,5 +28,7 @@ Fixed:
 - The Typography page now shows a type scale for systems that keep size, weight and line height as separate values: headings, text, then caption and code, each by its own name. Before, it said "No text styles yet". Your tokens and code stay as they are.
 - Line heights and letter spacing written with a hyphen, such as `line-height-body`, are now under Typography. Before, they were under Other or Spacing.
 - On a phone, a color that changes shows the old color, the new one and its count on one line.
+- A color or font change now shows a real screen, now and after, large. Before, it was a small sample. A fix that changes nothing you can see says so.
+- A rejected change says you rejected it, and has Undo on a phone too. After a rejected import, you can import from code again.
 
 Beta: expect rough edges. Declar is built on a Mac and tested most there. Its automatic tests also pass on Windows and Linux, but few people have used it there yet. Declar is AGPL-3.0.
