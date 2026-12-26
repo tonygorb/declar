@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.2 (beta)
+
+- When you ask a connected agent to build UI in an app that has no design system yet, it asks once if you want to start one in Declar. If you say no, it builds without Declar and doesn't ask again in that chat.
+- After a yes, your agent drafts the first system as one change: colors, type, spacing and corners. Nothing is applied until you review it, and then the same chat goes on with the new system. If your app's code already holds styles, it points you to Import from code instead.
+- Declar tells your agent never to start Git in your home folder, or in a folder that holds other projects, and drafts nothing there.
+- If your agent already made that first draft when you open Declar for the first time, Declar opens your app with the draft ready to review.
+- An app that is still empty offers "Use it in" your agent as a next step.
+
+Fixed:
+
+- Color opens in the mode Declar is shown in. Before, it always opened in the system's first mode, often Light.
+- Going to another page and quickly back no longer leaves the wrong page open.
+- On most phones, the count of findings on an Overview tile stays on one line.
+
 ## 0.1.1 (beta)
 
 - Running `npx declarapp` in another app's folder while Declar is open now adds that app and opens it in the Declar you already have. Before, it ended with "Port 4370 is in use".

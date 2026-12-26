@@ -609,7 +609,7 @@ type Served = { repo: Repo; pin?: number } | NotServed
 /** Each call looks at the folder again, so a folder that got Git during the chat is served without a new one */
 export async function startMcpWithout(first: NotServed, again: () => Served) {
   // Said when it connects, so an agent in a repo without a system doesn't call fourteen tools to learn it
-  const mcp = new McpServer({ name: 'Declar', version: '0.1.1' }, { instructions: first.reason + (first.noGit === 'own' ? offerNoGit : first.noGit ? offerShared : ' Leave these tools alone unless the person asks about Declar.') })
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.2' }, { instructions: first.reason + (first.noGit === 'own' ? offerNoGit : first.noGit ? offerShared : ' Leave these tools alone unless the person asks about Declar.') })
   const calls: string[] = []
   for (const tool of outsideTools) mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, (data: unknown) => {
     // Git started in a shared folder all the same is still not this app's repo: nothing is drafted for it
@@ -620,7 +620,7 @@ export async function startMcpWithout(first: NotServed, again: () => Served) {
 }
 
 export async function startMcp(repo: Repo, context: ToolContext = {}) {
-  const mcp = new McpServer({ name: 'Declar', version: '0.1.1' }, context.author ? undefined : { instructions: outsideText(repo) })
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.2' }, context.author ? undefined : { instructions: outsideText(repo) })
   const calls: string[] = []
   for (const tool of context.author ? ownTools : outsideTools) mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, (data: unknown) => answer(mcp, calls, repo, context, tool.name, data))
   await mcp.connect(new StdioServerTransport())
