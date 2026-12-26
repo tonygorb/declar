@@ -94,6 +94,10 @@ After you merge, or change the app in Lovable or Bolt, click **Fetch origin** an
 
 A downloaded zip works too, once you run `git init` in its folder. But changes you make to it don't go back to Lovable or Bolt.
 
+### Guides
+
+Twelve short guides with pictures are inside Declar, from your first import to your first pull request. Click your name at the bottom left (on a phone, your initial at the top right) and choose **Guides**.
+
 ## How it works
 
 ### Bring it in
@@ -149,7 +153,7 @@ How much changes depends on your app. A name may reach only some of the places, 
 
 ## Before you start
 
-You need [Git](https://git-scm.com) and [Node](https://nodejs.org) 24, or 22.19 or later. If your app isn't a Git repo yet, run `git init` in its folder first. Declar opens at http://127.0.0.1:4370, and Ctrl+C in the terminal stops it. Publish uses GitHub's own tool, `gh`, and Declar offers to install it if you don't have it. Pictures of your pages need Google Chrome or Microsoft Edge.
+You need [Git](https://git-scm.com) and [Node](https://nodejs.org) 24, or 22.19 or later. If your app isn't a Git repo yet, run `git init` in its folder first. Declar opens at http://127.0.0.1:4370, and Ctrl+C in the terminal stops it. To get the newest version later, run `npx declarapp@latest`; the [changelog](CHANGELOG.md) says what's new. Publish uses GitHub's own tool, `gh`, and Declar offers to install it if you don't have it. Pictures of your pages need Google Chrome or Microsoft Edge.
 
 This is a beta. Declar is built on a Mac and tested most there. Its automatic tests also pass on Windows and Linux, but few people have used it there yet. When something breaks or doesn't make sense, please [open an issue](https://github.com/tonygorb/declar/issues). We aren't taking outside code yet, and [CONTRIBUTING.md](CONTRIBUTING.md) says why. For a security problem, see [SECURITY.md](SECURITY.md).
 
