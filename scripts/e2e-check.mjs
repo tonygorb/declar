@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
-import { conversation as showConversation, sized } from './e2e-size.mjs'
+import { conversation as showConversation, size, sized } from './e2e-size.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-check-')))
@@ -67,9 +67,12 @@ async function serve() {
 }
 const dataOf = new Map()
 const post = (url, path, body) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json())
+// These steps read the conversation and the page side by side ("listed on the right"). A phone draws only the tab that is open, so
+// under a phone-sized E2E_SIZE they keep their wide window, and sc-phone-check below runs the phone's own flow at 390
+const wide = { viewport: { width: 1440, height: 900 }, fixed: !!size && size.width < 600 }
 async function openCheck(url, name) {
   const opened = await post(url, '/api/workspace/open', { path: repo(name) })
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  const page = await browser.newPage(wide)
   await page.goto(url + '/#/p/' + opened.repo.id + '/overview/check'); await page.waitForTimeout(1200)
   // Each step shows at least 600 ms, and the finished list holds before the results (16 Dec 11:32)
   await page.evaluate(() => {
@@ -242,7 +245,7 @@ try {
   // sc-check-readable-running, -readable-change: Make it readable asks Declar, whose one-token change opens as a plain change page
   {
     const opened = await post(url, '/api/workspace/open', { path: readableRepo('readable') })
-    const read = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const read = await browser.newPage(wide)
     await read.goto(url + '/#/p/' + opened.repo.id + '/overview/check'); await read.waitForTimeout(1200)
     await read.getByRole('button', { name: 'Check', exact: true }).click()
     await read.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 }); await read.waitForTimeout(400)
@@ -299,6 +302,16 @@ try {
     await phone.locator('.d-cbar').getByRole('button', { name: 'Check again' }).click().catch(() => {})
     const sent = await phone.locator('.d-thread .d-you', { hasText: 'Check the system.' }).last().isVisible({ timeout: 3000 }).catch(() => false)
     expect(sent, 'sc-phone-check: Check again doesn’t open the conversation on his message')
+    // The first reply says where the results are on a phone; from there Fix all opens its change, and Apply change applies it
+    await phone.locator('.d-thread .d-status-line').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {}); await phone.waitForTimeout(600)
+    const told = (await phone.locator('.d-turn .d-ans').first().innerText().catch(() => '')).trim(), toPage = async () => { await phone.getByRole('tab', { name: 'Page' }).click(); await phone.waitForTimeout(600) }
+    expect(/^\d+ findings, listed under Page, /.test(told), 'sc-phone-check: Declar says “' + told + '”')
+    await toPage(); await phone.locator('.d-cbar').getByRole('button', { name: 'Fix all' }).click(); await phone.waitForTimeout(2500)
+    await toPage()
+    const fix = (await phone.locator('.d-ph h1').innerText().catch(() => '')).trim(), apply = phone.locator('.d-cbar').getByRole('button', { name: 'Apply change' })
+    expect(/^Fix \d+ findings?$/.test(fix) && await apply.isVisible(), 'sc-phone-check: Fix all opens “' + fix + '”, Apply change ' + (await apply.isVisible() ? 'shows' : 'is missing'))
+    await apply.click({ timeout: 5000 }).catch(() => {}); await phone.waitForTimeout(1500); await toPage()
+    expect(/^Applied · version 2 · /.test(await headLine(phone)), 'sc-phone-check: after Apply change the line reads “' + await headLine(phone) + '”')
     await phone.close()
   }
 
@@ -362,7 +375,7 @@ try {
     const others = Array.from({ length: 30 }, (_, i) => ({ id: '10000000-0000-4000-8000-' + String(i).padStart(12, '0'), title: 'Colors ' + i, provider: 'claude', created: at(100 + i), messages: [{ role: 'user', text: 'Hi.' }] }))
     mkdirSync(join(dataOf.get(url), 'workspaces', opened.repo.id), { recursive: true })
     writeFileSync(join(dataOf.get(url), 'workspaces', opened.repo.id, 'threads.json'), JSON.stringify([...Array.from({ length: 23 }, (_, i) => one(i)), ...others]))
-    const old = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const old = await browser.newPage(wide)
     await old.goto(url + '/#/p/' + opened.repo.id + '/overview'); await old.waitForTimeout(1500)
     await old.getByRole('button', { name: 'Conversations' }).click(); await old.waitForTimeout(400)
     const menu = old.locator('.d-menu.hist')
