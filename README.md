@@ -1,11 +1,15 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.png">
-  <img src="docs/assets/header-light.png" alt="Declar. The design system your app never had. A message box says: Make it orange. Below it, a chart, a storage bar and two switches in one app are all orange." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.webp">
+  <img src="docs/assets/header-light.webp" alt="Declar open in a browser window, on the Components page: 51 components drawn from an app's own code, such as a button, a card and a chart." width="100%">
 </picture>
 
 [![Version](https://img.shields.io/npm/v/declarapp?label=version&labelColor=0a0a0a&color=525252)](https://www.npmjs.com/package/declarapp) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-525252?labelColor=0a0a0a)](LICENSE) [![Check](https://github.com/tonygorb/declar/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/tonygorb/declar/actions/workflows/check.yml)
 
-**Declar reads the colors, fonts, spacing and components already in your app's code, puts them in one place, and writes your changes back to that code.** You fix things with your own AI agent or by hand, and send them to GitHub as a pull request.
+**Apps built with AI often look fine. Underneath, the same gray is typed in five slightly different ways, and the same button has been built three times.** So a small change turns into a search through the whole app, and the next screen your agent makes adds one more gray.
+
+Declar reads the colors, fonts, spacing and components already in your app's code and puts them in one place. That's your design system: one list, each thing with a name, that every screen uses. Change a color once, and everything that uses it changes. You fix things with your own AI agent or by hand, and send the changes to GitHub as a pull request.
+
+**[Look around the demo](https://tonygorb.github.io/declar/).** There's nothing to install. Then [try it on your own app](#try-it).
 
 It's for apps built with Claude Code, Codex or another agent. It runs on your computer, needs no account, and is free and open source. It's in beta.
 
@@ -14,12 +18,6 @@ It's for apps built with Claude Code, Codex or another agent. It runs on your co
 Keep building where you build now. Ask Claude Code or Codex for a new screen, and it looks up your colors and components in Declar instead of making up new ones. Ask it to change a color or add one, and it prepares the change and gives you a link. You check the lines, click **Apply change**, and your app updates.
 
 To set it up, open **Settings › Outside agents** in Declar, click **Connect** next to your agent, and start a new chat. It can suggest changes to the system. Only you can apply or publish them. OpenCode and Grok Build connect too, but we've tried those less.
-
-## Why
-
-Apps built with AI often look fine. Underneath, the same gray is typed in five slightly different ways, and the same button has been built three times. So a small change turns into a search through the whole app, and the next screen your agent makes adds one more gray.
-
-A design system fixes that. It's one list of your app's colors, sizes and components, each with a name, that every screen uses. Declar makes that list from the app you already have, and helps you move the strays into it. From then on you change a color once, and everything that uses it changes.
 
 ## Try it
 
