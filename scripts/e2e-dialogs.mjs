@@ -682,7 +682,7 @@ try {
       await page.close(); await stopped(server)
     }
     // An app picked (D107): the ways hold no "Skip for now", and Start blank lands on the empty Overview named after the app with
-    // Start from references and Add tokens only (sc-blank-overview-app)
+    // Start from references, Add tokens and, for a folder with no code in it yet, Use it in <agent> (sc-blank-overview-app-connect)
     {
       const plain = join(home, 'Projects', 'plain-app')
       mkdirSync(plain, { recursive: true }); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: plain }); writeFileSync(join(plain, 'package.json'), '{"name":"plain-app"}')
@@ -695,7 +695,7 @@ try {
       await turn.waitFor({ timeout: 8000 }).catch(() => failures.push('App picked, Start blank: no empty Overview turn'))
       await page.waitForTimeout(1500)
       const nexts = await turn.locator('button').allInnerTexts()
-      if (nexts.map(t => t.trim()).join('|') !== 'Start from references|Add tokens') failures.push('App picked, Start blank: Declar’s turn offers ' + JSON.stringify(nexts) + ', not Start from references and Add tokens (sc-blank-overview-app)')
+      if (nexts.map(t => t.trim()).join('|') !== 'Start from references|Add tokens|Use it in Claude Code') failures.push('App picked, Start blank: Declar’s turn offers ' + JSON.stringify(nexts) + ', not Start from references, Add tokens and Use it in Claude Code (sc-blank-overview-app-connect)')
       await page.close(); await stopped(server)
     }
     // Figma and references with no app (build questions 15 Dec 19:15, 19:25): Declar asks in the conversation, your message shows
