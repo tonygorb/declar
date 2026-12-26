@@ -36,12 +36,12 @@ import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Start
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
 import { areas, go, href, parse, settingsSlugs, useRoute, type Area, type Route } from './route.ts'
 import { AgentAtWork, CouldntOpen, EngineBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
-import { AppShell, AreaBar, ChangeBar, Mark, cx, AreaMenu, Conversation, squareOf, DraftHead, EnginePicker, FloatBar, OpenCheck, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, signIn, toast } from './shell.tsx'
+import { AppShell, AreaBar, ChangeBar, Mark, cx, AreaMenu, Conversation, projectArea, squareOf, DraftHead, EnginePicker, FloatBar, OpenCheck, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, signIn, toast } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
 import { useSkeleton } from './skeleton.ts'
-import { DemoBar, DemoTry, MacDialog } from '../demo/bar.tsx'
-import { nextFor, libraryOpening, opening, previewLine, scripted } from '../demo/script.ts'
+import { DemoBar, MacDialog } from '../demo/bar.tsx'
+import { libraryOpening, opening, previewLine, scripted } from '../demo/script.ts'
 import { MacOnly, macEvent, openMac } from '../demo/mac.ts'
 import { demoPerson } from '../demo/store.ts'
 import './hub/screens.css'
@@ -197,9 +197,9 @@ function App() {
     }).catch(e => setLoadError((e as Error).message))
     void loadProjects(); loadConnections()
   }, [])
-  // The demo is Home, the example system and the Library (D150): it opens on the example's screens (sc-demo-overview), and so does any
+  // The demo is Home, Projects, the example system and the Library (D150): it opens on the example's screens (sc-demo-overview), and so does any
   // address it leaves out
-  const demoAway = isPublic && (!location.hash || route.page !== 'home' && route.page !== 'project' && route.page !== 'library')
+  const demoAway = isPublic && (!location.hash || route.page !== 'home' && route.page !== 'projects' && route.page !== 'project' && route.page !== 'library')
   useEffect(() => {
     if (demoAway) history.replaceState(null, '', href({ page: 'project', id: 'example', area: 'preview' })), dispatchEvent(new HashChangeEvent('hashchange'))
   }, [demoAway])
@@ -665,7 +665,7 @@ function App() {
     {deleting && <DeleteProject project={deleting === 'all' ? undefined : deleting} count={deleting === 'all' ? trash?.length : undefined} close={() => setDeleting(undefined)} onDelete={() => void deleteNow()} />}
     {overlay === 'project-context' && context && <ProjectMenu at={context.at} color={colorFor(context.id)}
       close={() => { setOverlay(o => o === 'project-context' ? '' : o); if (document.activeElement === document.body || !document.activeElement) context.row.focus() }}
-      onOpen={() => go({ page: 'project', id: context.id, area: 'overview' })}
+      onOpen={() => go({ page: 'project', id: context.id, area: projectArea })}
       onRename={() => isPublic ? openMac() : context.card ? setRenaming(context.id) : setSideRenaming(context.id)}
       onSettings={() => void api.workspace(context.id).then(setSetting, e => toast((e as Error).message))}
       onReveal={() => void api.reveal(context.id)}
@@ -831,8 +831,8 @@ function App() {
           </>
           : <Thread state={startRun && start?.repo === workspace.repo.id ? { ...conversation, thread: undefined, last: undefined, busy: true, run: startRun } : ending === 'question' ? quiet(conversation) : conversation} failed={failedLine ? { line: failedLine, retry: tryAgain } : undefined} workspace={workspace} shown={entry?.id} opener={startRun && start?.repo === workspace.repo.id ? undefined : first} onReview={review} onReject={id => void rejectInChat(id)} onUndo={id => void undo(id)} extra={extras} parts={parts} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
-        {!(isPublic && compact) && <Composer key={workspace.repo.id} box={workspace.repo.id} noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={blank && !workspace.initialized && !conversation.thread ? { ...conversation, send: describeSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : isPublic ? { ...conversation, send: conversation.send } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : conversation.reasonFor ? 'What was wrong? Optional' : ending === 'question' ? 'Answer Declar' : asksBack && !isPublic ? 'Or type your answer' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus}
-          onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />}
+        <Composer key={workspace.repo.id} box={workspace.repo.id} noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={blank && !workspace.initialized && !conversation.thread ? { ...conversation, send: describeSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : isPublic ? { ...conversation, send: conversation.send } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : conversation.reasonFor ? 'What was wrong? Optional' : ending === 'question' ? 'Answer Declar' : asksBack && !isPublic ? 'Or type your answer' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus}
+          onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />
       </>
       // An app's Preview is its Screens (sc-area-menu-app): an old link to Preview opens Screens
       const area = route.area === 'preview' && workspace.app ? 'screens' : route.area
@@ -942,15 +942,10 @@ function App() {
           onSpot={(entry, picture) => { onEntry(entry); void onPicture(picture); if (compact) setPhoneTab('conv') }} />
         {global}
       </>
-      // The demo's examples, where the conversation isn't beside the page: at the foot of the screens (D150)
-      const tryIt = isPublic && !lib && <DemoTry items={nextFor(workspace.system)} busy={conversation.busy} onPick={nextStep} />
-      // On a phone the demo's conversation shows once an example has run: before that it would be an empty page (D150)
-      const shownTab = isPublic && compact && !conversation.thread && !conversation.busy ? undefined : phoneTab
       screen = compact
-        ? <PhoneShell tab={shownTab} onTab={setPhoneTab} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet}
-            side={sideFor('', project?.id)} over={projectOver}>{shownTab === 'conv' ? <div className="fill">{left}</div> : <div className="ppane">{page}</div>}
-            {shownTab !== 'conv' && area === 'preview' && tryIt}</PhoneShell>
-        : <div className={convOpen ? 'conv-open' : ''} style={{ display: 'contents' }} onClickCapture={e => { if (convOpen && (e.target as HTMLElement).closest('.shell > .left')) convClick.current = Date.now() }}><ProjectShell rail={rail} left={left} over={projectOver}>{page}{folded && !convOpen && area === 'preview' && tryIt}</ProjectShell></div>
+        ? <PhoneShell tab={phoneTab} onTab={setPhoneTab} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet}
+            side={sideFor('', project?.id)} over={projectOver}>{phoneTab === 'conv' ? <div className="fill">{left}</div> : <div className="ppane">{page}</div>}</PhoneShell>
+        : <div className={convOpen ? 'conv-open' : ''} style={{ display: 'contents' }} onClickCapture={e => { if (convOpen && (e.target as HTMLElement).closest('.shell > .left')) convClick.current = Date.now() }}><ProjectShell rail={rail} left={left} over={projectOver}>{page}</ProjectShell></div>
     }
   } else {
     const on = route.page === 'home' ? 'home' : route.page === 'projects' || route.page === 'trash' ? 'projects' : route.page === 'library' ? 'library' : ''
@@ -958,7 +953,7 @@ function App() {
     const side = route.page === 'settings' ? <SettingsSide tab={route.tab} onBack={backToApp} /> : sideFor(overlay === 'search' ? 'search' : on)
     // Guides, Settings and the Library have no New project button (sc-guides, sc-guide, sc-settings, sc-library)
     // On a phone the top bar carries the page's name and no New project (sc-phone-home, -projects, -library, -settings)
-    const top = isPublic || compact || route.page === 'guides' || route.page === 'settings' || route.page === 'library' ? undefined : <NewProjectButton onClick={() => openNew()} />
+    const top = compact || route.page === 'guides' || route.page === 'settings' || route.page === 'library' ? undefined : <NewProjectButton onClick={() => openNew()} />
     let body: ReactNode
     // Outside agents is the agents list itself (D082): each agent with Connect, What agents can do.
     // Outside agents is global (D106): each agent set up once for every project on this Mac, with or without a project yet

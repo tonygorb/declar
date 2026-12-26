@@ -19,7 +19,7 @@ import { codeLine, partOf, useStandard } from './standard.tsx'
 import { allFrom } from './found.ts'
 import type { Part } from '../../shared/standard.ts'
 import { InfoTip } from './info-tip.tsx'
-import { Dialog, Popover, cx, toast, useCompact, useDiscard, useExit, useRowMenu } from './shell.tsx'
+import { Dialog, Popover, cx, projectArea, toast, useCompact, useDiscard, useExit, useRowMenu } from './shell.tsx'
 import { openMac } from '../demo/mac.ts'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Chips, PlusMenu, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
@@ -113,7 +113,7 @@ export function Projects({ projects, trash = 0, onNew, context, onContext, renam
     <button className="gcard new" onClick={onNew}><div className="gt"><Icon name="plus" size={20} /></div><b>New project</b><small>Blank, or from code, Figma, the Library or references</small></button>
     {projects.map(project => <div className={cx('gcard', context === project.id && 'is-hover')} key={project.id} style={{ position: 'relative' }}
       {...rowMenu(project)}>
-      <a className="gt" href={href({ page: 'project', id: project.id, area: 'overview' })} aria-label={'Open ' + project.title}>
+      <a className="gt" href={href({ page: 'project', id: project.id, area: projectArea })} aria-label={'Open ' + project.title}>
         <span className="gm"><span style={{ font: `500 40px/1 ${project.font || 'Geist'}, system-ui`, letterSpacing: '-.03em', color: 'currentColor' }}>Aa</span></span>
         {!!project.colors.length && <span className="gs">{project.colors.map((color, i) => <i key={i} style={{ background: color }} />)}</span>}
       </a>

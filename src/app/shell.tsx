@@ -26,8 +26,8 @@ export function Photo({ account }: { account: Account }) {
 /** The project's square: its picked color (sc-project-color), else its system's own, else gray */
 export const squareOf = (project?: Project) => project?.mark ? projectMarks[project.mark] : project?.colors[0] || 'var(--ink-4)'
 
-/** Where a project's row leads: in the browser demo the example's screens, where its two examples show (D150) */
-const projectArea: Area = isPublic ? 'preview' : 'overview'
+/** Where a project's row, card and Open lead: in the browser demo the example's screens, where its two examples show (D150) */
+export const projectArea: Area = isPublic ? 'preview' : 'overview'
 export const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boolean).join(' ')
 
 // ---------- Outside a project (D027, Surf): the open sidebar
@@ -60,10 +60,10 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
       <span className="d-tag">Beta</span></div>
     {nv('search', 'magnifying-glass', 'Search', '#', onSearch)}
     {nv('home', 'house', 'Home', href({ page: 'home' }))}
-    {!isPublic && nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
+    {nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
     {/* D127 (21 Dec): Library is the last item of the top group; only the account stays at the bottom */}
     {nv('library', 'books', 'Library', href({ page: 'library' }))}
-    {!!projects.length && <span className="lbl">{isPublic ? 'Example' : 'Projects'}</span>}
+    {!!projects.length && <span className="lbl">Projects</span>}
     {/* A long list scrolls between the fixed top and the account, so nothing below it moves (11:11, a window shorter than the list) */}
     <div className="pjs">{projects.map(project => project.id === renaming ? <div key={project.id} className="pj is-ren">
       <i className="dot" style={{ background: squareOf(project) }} /><SideRename project={project} done={name => onRenamed?.(project, name)} />
@@ -96,7 +96,7 @@ export function Rail({ on, account, onSearch, onAccount, onConversation, news }:
     <button className="d-ri conv" title={'Conversation (' + keys('J') + ')'} aria-label="Conversation" onClick={onConversation}><Icon name="chat-teardrop-text" />{news && <i className="cdot" />}</button>
     {ri('search', 'magnifying-glass', 'Search (' + keys('K') + ')', undefined, onSearch)}
     {ri('home', 'house', 'Home', href({ page: 'home' }))}
-    {isPublic ? ri('projects', 'squares-four', 'Example system', href({ page: 'project', id: 'example', area: projectArea })) : ri('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
+    {ri('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
     {ri('library', 'books', 'Library', href({ page: 'library' }))}
     <span className="sp" />
     {isPublic ? <span className="d-av" role="img" aria-label={account?.name}><Photo account={account} /></span> : <button className="d-av" onClick={onAccount} aria-label="Account"><Photo account={account} /></button>}

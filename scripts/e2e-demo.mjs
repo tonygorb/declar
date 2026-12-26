@@ -1,5 +1,5 @@
 // The browser demo (D085, D150) end to end: the demo build (npm run build first) served by vite preview, from a wide desktop to a
-// small phone. The demo is Home, the example system and the Library, with two written examples to play. At each size it opens on the example's screens (Preview) with the bar and Declar's
+// small phone. The demo is Home, Projects, the example system and the Library, with two written examples to play. At each size it opens on the example's screens (Preview) with the bar and Declar's
 // opening line; every page opens on its own, with no dialog; light and dark works; and every try to change something (Check,
 // Publish, a message, Add, Save on a token, Remove, rename, Duplicate) opens the one dialog and
 // changes nothing. No /api request leaves the browser. Needs Google Chrome.  node scripts/e2e-demo.mjs [1440x900]
@@ -24,8 +24,8 @@ const failures = []
 const expect = (ok, what) => { if (!ok) failures.push(what) }
 const title = 'This runs on ' + yours
 const pages = ['overview', 'color', 'color/tokens', 'color/contrast', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', 'components', 'guidelines', 'preview', 'changes/all']
-// Every other address of the app leads back to the example's screens: the demo has no Projects, Settings or first run
-const left = ['#/projects', '#/projects/trash', '#/guides', '#/settings/profile', '#/settings/agents', '#/welcome', '#/first/1']
+// Every other address of the app leads back to the example's screens: the demo has no Trash, Settings or first run
+const left = ['#/projects/trash', '#/guides', '#/settings/profile', '#/settings/agents', '#/welcome', '#/first/1']
 const browser = await chromium.launch({ channel: 'chrome' })
 const run = async ([width, height]) => {
     const at = width + 'x' + height + ': '
@@ -38,8 +38,7 @@ const run = async ([width, height]) => {
     const folded = !compact && width < 1120
     let step = 'open'
     const tab = async name => {
-      // A phone's tabs come with the first example (D150)
-      if (compact) { const t = page.getByRole('tab', { name }); if (await t.count()) await t.click() }
+      if (compact) await page.getByRole('tab', { name, exact: true }).click()
       else if (folded && (name === 'Conversation') !== !!await page.locator('.conv-open').count()) await page.locator('.d-rail button[aria-label="Conversation"]').click()
     }
     const dialog = page.getByRole('dialog', { name: title })
@@ -112,13 +111,13 @@ const run = async ([width, height]) => {
       await tab('Page'); await goTo('#/p/example/preview')
       step = 'opening line'
       await tab('Conversation')
-      if (compact) expect(!await page.locator('.phone .top [role="tab"]').count(), at + 'no tabs before an example runs')
-      else expect(await page.getByText('Try one, and see it before you keep it.', { exact: false }).isVisible(), at + 'opening line')
-      // Where the conversation isn't beside the page, the examples sit at the foot of the screens
-      const beside = !compact && !folded, tries = page.locator(beside ? '.d-next button' : '.d-try button')
-      await tab('Page')
-      expect(!!await page.locator('.d-try').count() === !beside, at + 'the screens offer the examples where the conversation isn’t beside them')
+      expect(await page.getByText('Try one, and see it before you keep it.', { exact: false }).isVisible(), at + 'opening line')
+      // The examples are in the conversation only, on every size, with the message box under them as in the app
+      const tries = page.locator('.d-next button')
+      expect(await page.getByRole('textbox', { name: 'Message Declar' }).isVisible(), at + 'the message box is under the conversation')
       expect(JSON.stringify(await tries.allTextContents()) === '["Make the buttons blue","Try a serif font"]', at + 'the two examples')
+      await tab('Page')
+      expect(await page.getByRole('button', { name: 'Make the buttons blue' }).filter({ visible: true }).count() === (compact || folded ? 0 : 1), at + 'the page itself offers no example')
       // Each example, start to end: the change opens by itself with the screen Now and After, Apply shows the whole screen
       // changed, and Declar's own look stays as it is
       const own = () => page.locator(compact ? '.phone .top .get' : '.demo .d-btn.primary').evaluate(e => getComputedStyle(e).backgroundColor + getComputedStyle(e).fontFamily)
@@ -127,7 +126,7 @@ const run = async ([width, height]) => {
       for (const [name, says, want] of [['Make the buttons blue', 'Buttons, switches and the chart are blue now.', ['rgb(37, 99, 235)', before[1]]], ['Try a serif font', 'Every text is in a serif font now, on every card.', ['rgb(37, 99, 235)', 'Georgia']]]) {
         step = name
         const was = await look('[data-st]')
-        await tries.filter({ hasText: name }).click(); await page.waitForURL(/changes\/all\/.+/, { timeout: 15000 })
+        await tab('Conversation'); await tries.filter({ hasText: name }).click(); await page.waitForURL(/changes\/all\/.+/, { timeout: 15000 })
         await page.locator('.d-cmp [data-st]').first().waitFor({ timeout: 10000 })
         if (compact) {
           expect(JSON.stringify(await look('.d-cmp')) === JSON.stringify(want), at + name + ': a phone opens on After')
@@ -140,8 +139,9 @@ const run = async ([width, height]) => {
         expect(JSON.stringify(await look('[data-st]')) === JSON.stringify(want), at + name + ': the whole screen has it')
         expect(await own() === chrome, at + name + ': Declar keeps its own look')
       }
+      await tab('Conversation')
       expect(/^Run it on your (Mac|computer)$/.test((await tries.allTextContents()).join()), at + 'then the way to use it on your own app')
-      await tab('Conversation'); expect(await page.getByText('Done. Every text is in a serif font now', { exact: false }).isVisible(), at + 'Declar says it is done'); await tab('Page')
+      expect(await page.getByText('Done. Every text is in a serif font now', { exact: false }).isVisible(), at + 'Declar says it is done')
       expect(!await dialog.count(), at + 'the examples never open the dialog')
       await tries.click(); await mac('Run it, after both examples')
       step = 'a refresh starts over'
@@ -168,8 +168,7 @@ const run = async ([width, height]) => {
       await goTo('#/library')
       if (compact) await page.getByRole('button', { name: 'Sidebar' }).click()
       const side = await page.locator('.d-side a').evaluateAll(links => links.map(a => a.textContent || a.getAttribute('aria-label')))
-      expect(JSON.stringify(side) === '["Declar, Home","Search","Home","Library","Declar Starter"]', at + 'the sidebar has Search, Home, Library and the example: ' + side.join(', '))
-      expect(!await page.getByRole('button', { name: 'New project' }).count(), at + 'no New project')
+      expect(JSON.stringify(side) === '["Declar, Home","Search","Home","Projects","Library","Declar Starter"]', at + 'the sidebar has the app’s own rows: ' + side.join(', '))
       const person = page.locator('.d-side .acct'), here = page.url()
       expect(await person.evaluate(e => e.tagName === 'DIV' && getComputedStyle(e).cursor === 'default' && !e.querySelector('button, a, [tabindex]')) && await person.innerText().then(t => t.replace(/\s+/g, ' ').trim()) === 'L Lena Park', at + 'the person at the sidebar’s foot is a picture and a name')
       await person.click(); await page.waitForTimeout(200)
@@ -182,7 +181,7 @@ const run = async ([width, height]) => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), at + 'Home stays inside the window')
       for (const way of ['Start blank', 'Import from code', 'Start from GitHub', 'Import from Figma', 'Start from references']) { step = 'Home, ' + way; await page.getByRole('button', { name: way, exact: true }).click(); await mac(way) }
       step = 'Home, Start from the Library'
-      await page.getByRole('button', { name: step.slice(6), exact: true }).click(); await page.waitForURL(/#\/library$/, { timeout: 8000 }); expect(!await dialog.count(), at + 'the Library opens without the dialog')
+      await page.getByRole('button', { name: step.slice(6), exact: true }).click(); await page.locator('h1', { hasText: 'Library' }).waitFor({ timeout: 8000 }); expect(!await dialog.count(), at + 'the Library opens without the dialog')
       step = 'Home, a message'
       await goTo('#/')
       const look2 = page.getByRole('textbox', { name: 'Describe your app’s look' })
@@ -190,6 +189,16 @@ const run = async ([width, height]) => {
       expect(await look2.inputValue() === 'A calm look for a bank', at + 'Home keeps the message as typed')
       expect(JSON.stringify(await page.locator('.home').evaluate(h => [...h.children].map(e => e.className || e.tagName))) === '["H1","d-tray","hstarts"]', at + 'Home has the app’s own parts and nothing more: ' + await page.locator('.home').evaluate(h => [...h.children].map(e => e.className || e.tagName).join()))
       await page.reload(); await page.locator('.home').waitFor({ timeout: 10000 })
+      // Projects, as in the app: the one project opens, and New project, Rename and Remove open the dialog
+      step = 'Projects'
+      if (compact) await page.getByRole('button', { name: 'Sidebar' }).click()
+      await page.locator('.d-side .nv', { hasText: 'Projects' }).click(); await page.locator('h1', { hasText: 'Projects' }).waitFor({ timeout: 8000 })
+      expect(await page.locator('.gcard').count() === 2 && !await dialog.count(), at + 'Projects shows New project and the example')
+      if (!compact) { await page.locator('.d-top').getByRole('button', { name: 'New project' }).click(); await mac('New project') }
+      await page.locator('.gcard.new').click(); await mac('the New project card')
+      for (const item of ['Rename', 'Remove']) { step = 'Projects, ' + item; await page.getByRole('button', { name: 'More for Declar Starter' }).click(); await page.locator('.d-menu .it', { hasText: item }).first().click(); await mac(item) }
+      await page.getByRole('link', { name: 'Open Declar Starter' }).click(); await page.waitForURL(/#\/p\/example\/preview$/, { timeout: 8000 })
+      if (!compact) { await page.locator('.d-rail').getByRole('link', { name: 'Projects' }).click(); await page.waitForURL(/#\/projects$/, { timeout: 8000 }) }
       step = 'search'
       await goTo('#/p/example/overview')
       await page.locator('h1', { hasText: 'Declar Starter' }).waitFor({ timeout: 10000 })
@@ -237,13 +246,10 @@ const run = async ([width, height]) => {
       await mac('the bar')
       step = 'a message'
       await tab('Conversation')
-      if (compact) expect(!await page.getByRole('textbox', { name: 'Message Declar' }).count(), at + 'no message box on a phone')
-      else {
       const box = page.getByRole('textbox', { name: 'Message Declar' })
       await box.fill('Make the buttons green'); await box.press('Enter'); await mac('a message')
       expect((await box.inputValue().catch(() => box.textContent())) === 'Make the buttons green', at + 'the message stays as typed')
       expect(!await page.locator('.d-you').count(), at + 'the message isn’t in the conversation')
-      }
       await tab('Page')
       const press = async (where, name, what = name) => {
         step = what; await goTo(where)
