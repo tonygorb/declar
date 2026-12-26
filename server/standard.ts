@@ -534,6 +534,16 @@ function writtenIn(repo: Repo, files: { path: string; text: string }[], hex: str
 }
 /** The code finds one of the color's classes by its name, so a new name would break it */
 const lookedFor = (files: { path: string; text: string }[], key: string) => [...new Set(files.flatMap(f => f.text.match(new RegExp(utility + '-' + key.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'gi')) ?? []))].some(cls => files.some(f => looksFor(f.text, cls)))
+/** Where the code still types a color this change names or merges: a drawing, a value in code, a hover that would stop showing */
+export function stillInCode(repo: Repo, changes: Change[], values: string[]) {
+  const edits = new Map(changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : [])), home = new Set(tailwindConfigs(repo).map(c => c.path))
+  const now = sources(repo).filter(f => !home.has(f.path)).map(f => ({ path: f.path, lines: (withEdits(f.text, edits.get(f.path) ?? []) ?? f.text).split(/\r?\n/) }))
+  return [...new Set(values.filter(v => /^#/.test(v)).map(v => v.toUpperCase()))].flatMap(value => {
+    // The line that gives the name its value is where the color belongs
+    const is = new RegExp(value + '(?![0-9a-f])', 'gi'), at = now.flatMap(f => f.lines.flatMap((line, i) => /^\s*--[\w-]+\s*:/.test(line) && /\.(css|scss|pcss)$/.test(f.path) ? [] : Array(line.match(is)?.length ?? 0).fill(f.path + ':' + (i + 1)) as string[]))
+    return at.length ? [{ value, places: at.length, first: [...new Set(at)].slice(0, 3) }] : []
+  })
+}
 export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
   const blocked = namesBlocked(repo)
   if (blocked) throw new Error(blocked)
@@ -560,6 +570,11 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     const near = nearName(names, color, kinds)
     return near && value + ' looks the same as ' + near + ', which this app already has. A second name would only add to the mess, so leave it out and say so.'
   }
+  // A hex to merge is every class that types it, and the class of Tailwind's own color that is the same one, when the app has both
+  const merge = input.merge?.flatMap(m => {
+    const hex = /^#/.test(m.value) ? m.value.toLowerCase() : undefined, own = known(m.value).key, inClass = hex && files.some(f => new RegExp('-\\[' + hex + '\\]', 'i').test(f.text))
+    return [...(inClass || !own ? [m] : []), ...(own ? [{ ...m, value: own }] : [])]
+  })
   const risky: string[] = [], out: { value: string; why: string }[] = [], ready: CleanupInput & { names: typeof input.names; typed: NonNullable<CleanupInput['typed']> } = { names: [], typed: [] }
   for (const n of input.names) {
     const found = known(n.value), key = found.key, color = key && css.get(key)
@@ -575,7 +590,7 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   for (const n of ready.names) if (main && n.value === main && n.keep) { const places = elsewhere(files, main).map(place => place.split(' ')[0]); n.keep = places.filter(place => n.keep!.some(kept => place === kept || place.slice(0, place.lastIndexOf(':')) === kept)) }
   const reasons = () => [...new Set([...out.map(o => o.why), ...(jobs ? [jobsLine(jobs)] : [])])].join(' ')
   if (out.length && !input.clean) throw new Error(reasons())
-  const draftOf = (part: Pick<typeof ready, 'names' | 'typed'>) => colorRolesDraft(classSwapper(files, three ? order3 : order), { ...input, ...(main ? { main } : {}), ...(input.merge ? { merge: input.merge.map(m => ({ ...m, value: known(m.value).key ?? m.value })) } : {}), names: part.names, ...(input.typed ? { typed: part.typed } : {}) }, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home, names.holds)
+  const draftOf = (part: Pick<typeof ready, 'names' | 'typed'>) => colorRolesDraft(classSwapper(files, three ? order3 : order), { ...input, ...(main ? { main } : {}), ...(merge ? { merge } : {}), names: part.names, ...(input.typed ? { typed: part.typed } : {}) }, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home, names.holds)
   const drafted = () => {
     try { return draftOf(ready) } catch (error) {
       // One color that can't have a name never costs the others theirs. A name that doesn't fit is the agent's to change

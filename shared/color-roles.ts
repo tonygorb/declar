@@ -225,11 +225,15 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   }
   // Two shades made one, or a last stray class pointed at the brand, when the person asks for it (test round 9: Dana's grays, Theo's
   // and Priya's login button): the class reads a token that holds another color, so it changes on screen and the change says so
-  const mergeIn = input.merge ?? []
-  for (const { value, into } of mergeIn) {
-    if (config || !byKey.has(value)) throw new Error(value + ' isn’t a color your classes use outside the system.')
-    if (input.names.some(n => n.value === value)) throw new Error(value + ' has a name in this change already. Name it or merge it, not both.')
-    if (!input.names.some(n => n.name === into) && !colorOf(into)) throw new Error(into + ' isn’t a color token. Merge into a token the system has, or one this change names.')
+  const mergeIn = (input.merge ?? []).map(m => /^#/.test(m.value) ? { ...m, key: '[' + hexOf(m.value) + ']', css: hexOf(m.value) } : { ...m, key: m.value, css: byKey.get(m.value)?.value ?? '' })
+  const givenHere = (into: string) => input.names.find(n => n.name === into) ?? typedIn.find(t => t.name === into)
+  // The class a merged color reads: a name this change gives, or a token the system has
+  const classInto = (into: string) => givenHere(into) || !config ? cssName(into).slice(2) : config.classOf(into)
+  for (const { value, key, into } of mergeIn) {
+    if (key === value ? !byKey.has(value) : !sources.some(s => s.path !== stylesheet?.path && swapClasses(s, new Map([[key, key]])).swapped.has(key))) throw new Error(value + ' isn’t a color your classes use outside the system.')
+    if (input.names.some(n => n.value === value) || typedIn.some(t => t.key === key)) throw new Error(value + ' has a name in this change already. Name it or merge it, not both.')
+    if (!givenHere(into) && !colorOf(into)) throw new Error(into + ' isn’t a color token. Merge into a token the system has, or one this change names.')
+    if (!classInto(into)) throw new Error('No class can read ' + into + ' yet. Merge into a name this change gives.')
     if (!input.title || !input.why) throw new Error('A merge changes colors on screen: give a title and a why that say which color becomes which.')
   }
   // D124: what the code writes by hand, read the way the swaps below read it
@@ -258,14 +262,17 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   // Only a color used once or twice stays a class by the rule; one this change doesn't name is just left for later
   const stay = colors.filter(c => !asked.has(c.key) && !namedValues.has(c.key) && !mergeIn.some(m => m.value === c.key) && c.uses < 3).map(c => c.key)
   // The swaps: every class that writes a named color, and nothing else
-  const names = new Map([...roles.map(r => [r.value, r.name] as const), ...mergeIn.map(m => [m.value, cssName(m.into).slice(2)] as const)])
+  const names = new Map([...roles.map(r => [r.value, r.name] as const), ...mergeIn.map(m => [m.key, classInto(m.into)!] as const)])
   const counted = new Map<string, Read>()
   const swaps: Change[] = []
   let classEdits = 0
   for (const source of own) {
     const typedHere = typedIn.filter(t => !t.keep?.includes(source.path)).map(t => [t.key, reused.has(t.name) ? classOf(t.name)! : cssName(t.name).slice(2)] as const)
     const keptLines = new Map([...input.names, ...typedIn.map(t => ({ ...t, value: t.key }))].map(n => [n.value, new Set(n.keep)] as const))
-    const { text, swapped } = swapClasses(source, new Map([...[...names].filter(([value]) => !input.names.some(n => n.value === value && n.keep?.includes(source.path))), ...typedHere]), (value, line) => !!keptLines.get(value)?.has(source.path + ':' + line))
+    const swap = (rest = new Set<number>()) => swapClasses(source, new Map([...[...names].filter(([value]) => !input.names.some(n => n.value === value && n.keep?.includes(source.path))), ...typedHere]), (value, line) => !!keptLines.get(value)?.has(source.path + ':' + line) || rest.has(line) && mergeIn.some(m => m.key === value))
+    // A shade merged into the color it is the hover of would stop showing: on that line it stays as it is
+    const were = source.text.split(/\r?\n/), lostOn = mergeIn.length ? swap().text.split(/\r?\n/).flatMap((line, i) => hoverLost(were[i], line) ? [i + 1] : []) : []
+    const { text, swapped } = swap(new Set(lostOn))
     for (const [value, n] of swapped) { const was = counted.get(value); counted.set(value, { classes: (was?.classes ?? 0) + n.classes, kinds: Object.entries(n.kinds).reduce((all, [k, c]) => ({ ...all, [k]: (all[k] ?? 0) + c }), was?.kinds ?? {}), light: (was?.light ?? 0) + (n.light ?? 0), dark: (was?.dark ?? 0) + (n.dark ?? 0) }) }
     const lines = source.text.split(/\r?\n/), next = text.split(/\r?\n/)
     const edits = lines.flatMap((before, i) => before === next[i] ? [] : [{ line: i + 1, before, after: next[i] }])
@@ -323,7 +330,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   // A class can read a token only through its Tailwind name in the stylesheet: a class that names nothing paints nothing (test round
   // 9, Ines: an invisible button). Missing, it is added beside the others
   const fresh: string[] = [], blocks = new Set<string>()
-  const mapped = [...new Set(mergeIn.map(m => m.into))].filter(into => !input.names.some(n => n.name === into)).flatMap(into => {
+  const mapped = [...new Set(mergeIn.map(m => m.into))].filter(into => !config && !givenHere(into)).flatMap(into => {
     const name = cssName(into).slice(2), at = (variable: string) => new RegExp('(?:^|[\\s;{])' + variable + '\\s*:\\s*([^;]+);').exec(css)?.[1].trim()
     if (at('--color-' + name)) return []
     const value = at('--' + name)
@@ -376,7 +383,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   const left = input.clean ? new Set(own.filter(f => !/\.(css|scss)$/.test(f.path)).flatMap(f => { const lines = f.text.split(/\r?\n/); for (const e of after.get(f.path) ?? []) lines[e.line - 1] = e.after; return literalsIn(lines.join('\n')) }).map(v => v.toLowerCase())).size : 0
   const questions = input.questions.map(q => ({ ...q, ...(byKey.get(q.value) ? { css: byKey.get(q.value)!.value } : /^#/.test(q.value) ? { css: hexOf(q.value) } : {}) }))
   return { draft: { title: input.title?.trim() || 'Colors as tokens', rationale: input.why?.trim() || rationale, changes },
-    origin: { kind: 'color-roles', roles: [...roles, ...typedRoles], ...(mergeIn.length ? { merged: mergeIn.map(m => ({ ...m, classes: counted.get(m.value)!.classes, css: byKey.get(m.value)!.value, intoCss: byKey.get(input.names.find(n => n.name === m.into)?.value ?? '')?.value ?? colorOf(m.into) })) } : {}), ...(blocks.size ? { blocks: [...blocks] } : {}), ...(config && tokened.length ? { config: config.path } : {}), questions, stay, ...(input.clean ? { clean: true as const, ...(left ? { left } : {}) } : {}), ...(stillTyped.length ? { still: stillTyped.map(({ value, places }) => ({ value, places })) } : {}) } }
+    origin: { kind: 'color-roles', roles: [...roles, ...typedRoles], ...(mergeIn.length ? { merged: mergeIn.map(m => ({ value: m.value, into: m.into, classes: counted.get(m.key)!.classes, css: m.css, intoCss: byKey.get(input.names.find(n => n.name === m.into)?.value ?? '')?.value ?? typedIn.find(t => t.name === m.into)?.css ?? colorOf(m.into) })) } : {}), ...(blocks.size ? { blocks: [...blocks] } : {}), ...(config && tokened.length ? { config: config.path } : {}), questions, stay, ...(input.clean ? { clean: true as const, ...(left ? { left } : {}) } : {}), ...(stillTyped.length ? { still: stillTyped.map(({ value, places }) => ({ value, places })) } : {}) } }
 }
 
 /** The stylesheet's blocks a colors change adds lines to. One drafted before they were kept is read from its edits: the Tailwind

@@ -1,0 +1,82 @@
+// "Make it one violet everywhere": colors typed out in classes become one, as one change, with only what was asked for in it. A
+// request that isn't a cleanup never gets a cleanup, whose report would stand in for the answer
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import type { ColorRoles } from '../shared/color-roles.ts'
+
+const root = mkdtempSync(join(tmpdir(), 'declar-one-color-'))
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+const store = await import('../server/store.ts')
+const { systemTool } = await import('../server/tools.ts')
+const { cleanupAsked } = await import('../server/composer.ts')
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
+
+const page = `export default () => <main>
+  <a className="bg-[#7A5AF8] p-2">Go</a>
+  <a className="text-[#7a5af8]">Go</a>
+  <b className="bg-[#7C51F8] text-[11px]">x</b>
+  <b className="border-[#5146E5] text-[11px]">x</b>
+  <b className="bg-[#7A5AF8] hover:bg-[#6847F4] text-[11px]">x</b>
+  <b className="text-[#6847F4] rounded-[10px]">x</b>
+  <svg fill="#7C51F8" />
+</main>
+`
+const three = "module.exports = {\n  content: ['./src/**/*.tsx'],\n  theme: {\n    extend: {},\n  },\n  plugins: [],\n}\n"
+const css3 = '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n', css4 = '@import "tailwindcss";\n:root {\n  --bg: #fff;\n}\n@theme inline {\n  --color-bg: var(--bg);\n}\n'
+function app(name: string, files: Record<string, string>) {
+  const path = join(root, name)
+  for (const [file, body] of Object.entries({ 'src/main.tsx': "import './index.css'\n", 'src/App.tsx': page, ...files })) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), body) }
+  execFileSync('git', ['init', '-qb', 'main'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path })
+  const repo = store.getRepo(path)
+  store.initSystem(repo, { mode: 'blank' })
+  return { repo, read: (file: string) => readFileSync(join(path, file), 'utf8') }
+}
+const own = { author: 'Declar', notCleanup: true }
+const ask = { title: 'One violet', why: '#7C51F8, #5146E5 and #6847F4 become #7A5AF8.', names: [], typed: [{ value: '#7A5AF8', name: 'brand', uses: 'buttons and links' }], merge: ['#7C51F8', '#5146E5', '#6847F4'].map(value => ({ value, into: 'brand' })) }
+
+for (const [name, files] of Object.entries<Record<string, string>>({ 'Tailwind 3': { 'tailwind.config.js': three, 'src/index.css': css3 }, 'Tailwind 4': { 'src/index.css': css4 } }))
+  test('typed colors become one, and only colors change: ' + name, () => {
+    const { repo, read } = app(name.replace(' ', '-'), files)
+    const made = systemTool(repo, 'make_color_tokens', ask, own) as { id: string; stillInCode?: { value: string; places: number; first: string[] }[] }
+    const proposal = store.workspace(repo).proposals.find(p => p.id === made.id)!, origin = proposal.origin as ColorRoles
+    assert.deepEqual(origin.merged!.map(m => [m.value, m.into, m.classes, m.css, m.intoCss]), [['#7C51F8', 'brand', 1, '#7c51f8', '#7a5af8'], ['#5146E5', 'brand', 1, '#5146e5', '#7a5af8'], ['#6847F4', 'brand', 1, '#6847f4', '#7a5af8']])
+    assert.equal(origin.values, undefined); assert.equal(origin.clean, undefined)
+    // The hover stays its own color, or it would stop showing; the drawing isn't a class. Both are said, by Declar's own count
+    assert.deepEqual(made.stillInCode, [{ value: '#7C51F8', places: 1, first: ['src/App.tsx:8'] }, { value: '#6847F4', places: 1, first: ['src/App.tsx:6'] }])
+    store.decideProposal(repo, made.id, 'apply')
+    assert.equal(read('src/App.tsx'), page.replace('bg-[#7A5AF8] p-2', 'bg-brand p-2').replace('text-[#7a5af8]', 'text-brand').replace('bg-[#7C51F8]', 'bg-brand').replace('border-[#5146E5]', 'border-brand').replace('bg-[#7A5AF8] hover', 'bg-brand hover').replace('text-[#6847F4]', 'text-brand'))
+    assert.match(read(name === 'Tailwind 3' ? 'tailwind.config.js' : 'src/index.css'), /brand/)
+    // Later, one more joins the name the app has now
+    writeFileSync(join(repo.path, 'src/App.tsx'), read('src/App.tsx').replace('</main>', '  <u className="text-[#6938EF]" />\n</main>'))
+    const more = systemTool(repo, 'make_color_tokens', { title: 'One more', why: '#6938EF becomes brand.', merge: [{ value: '#6938EF', into: name === 'Tailwind 3' ? 'color.brand' : 'brand' }] }, own) as { id: string }
+    store.decideProposal(repo, more.id, 'apply')
+    assert.match(read('src/App.tsx'), /<u className="text-brand" \/>/)
+  })
+
+test('a merge of a color no class writes is refused, and so is one from an outside agent', () => {
+  const { repo } = app('refused', { 'src/index.css': css4 })
+  assert.throws(() => systemTool(repo, 'make_color_tokens', { ...ask, merge: [{ value: '#123456', into: 'brand' }] }, own), /isn’t a color your classes use/)
+  assert.throws(() => systemTool(repo, 'make_color_tokens', ask, { author: 'Codex', origin: { kind: 'agent', agent: 'Codex', calls: [] } }), /in Declar/)
+})
+
+test('a request for one color never gets a cleanup; a cleanup asked for still does', () => {
+  const { repo } = app('not-cleanup', { 'src/index.css': css4 })
+  const typed = { typed: ask.typed }
+  assert.throws(() => systemTool(repo, 'make_cleanup', typed, own), /call make_color_tokens/)
+  const { id } = systemTool(repo, 'make_cleanup', typed, { author: 'Declar' }) as { id: string }
+  // A cleanup that waits for review can still be revised
+  assert.doesNotThrow(() => systemTool(repo, 'make_cleanup', { ...typed, id }, own))
+})
+
+test('what counts as asking for a cleanup', () => {
+  for (const text of ['Clean up my colors.', 'clean my colors', 'Tidy up the hard-coded values', 'Give my text sizes names', 'Fix the colors typed by hand']) assert.equal(cleanupAsked(text), true, text)
+  for (const text of ['Make it one violet everywhere', 'Use the violet we use most', 'Make the orange teal', 'Merge the other violets into brand']) assert.equal(cleanupAsked(text), false, text)
+  // A yes answers what was said before it
+  assert.equal(cleanupAsked('Yes, go ahead', 'I can clean up the colors typed by hand.'), true)
+  assert.equal(cleanupAsked('Yes, go ahead', 'I can make the button darker.'), false)
+  assert.equal(cleanupAsked('Make it one violet everywhere', 'Some values are typed by hand again and again.'), false)
+})
