@@ -184,9 +184,28 @@ test('declar mcp with no --repo says plainly when the folder has no system, nami
   execFileSync('git', ['init', '-b', 'main'], { cwd: bare, stdio: 'ignore' })
   const result = await callIn(bare)
   assert.equal(result.isError, true)
-  assert.match(result.content[0].text, /^There’s no Declar system in .*bare yet\. Draft the first one with propose_change, or open the folder in Declar to start one\.$/)
+  assert.match(result.content[0].text, /^There’s no Declar system in .*bare yet\. Once the person has said yes to starting one, draft it with propose_change\.$/)
   const loose = join(root, 'loose'); mkdirSync(loose)
   assert.match((await callIn(loose)).content[0].text, /^Declar has nothing to read in .*loose: it isn’t in a Git repo\.$/)
+})
+
+test('a folder without Git gets the same offer, and git init in the same chat is enough to draft', async () => {
+  const app = join(root, 'no-git'); mkdirSync(app)
+  const client = new Client({ name: 'codex-mcp-client', version: '1.0.0' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp'], cwd: app, env: { ...process.env } as Record<string, string> }))
+  try {
+    const told = client.getInstructions() ?? ''
+    for (const word of ['When a task builds UI', 'Want me to start a design system in Declar?', 'If they say no', 'isn’t about UI']) assert.ok(told.slice(0, 512).includes(word), word)
+    assert.match(told, /After a yes: first list what this folder holds.* If it is empty or holds only this app, run git init in it\./)
+    const draft = async () => await client.callTool({ name: 'propose_change', arguments: firstDraft('No Git') }) as { isError?: boolean; content: { text: string }[] }
+    const before = await draft()
+    assert.equal(before.isError, true)
+    assert.match(before.content[0].text, /it isn’t in a Git repo\.$/)
+    execFileSync('git', ['init', '-b', 'main'], { cwd: app, stdio: 'ignore' })
+    const after = await draft()
+    assert.ok(!after.isError, after.content[0].text)
+    assert.equal(store.proposalsOf(store.getRepo(app))[0].title, 'No Git')
+  } finally { await client.close() }
 })
 
 const firstDraft = (title = 'Pawly’s colors') => ({ title, rationale: 'The first system.', changes: [{ kind: 'token', id: 'color.brand', value: { type: 'color', value: { colorSpace: 'srgb', components: [0.9, 0.4, 0.2] } } }] })
@@ -194,8 +213,9 @@ test('a connected agent drafts the first system in a repo with none, and the per
   const app = join(root, 'pawly'); mkdirSync(app)
   execFileSync('git', ['init', '-b', 'main'], { cwd: app, stdio: 'ignore' })
   const repo = store.getRepo(app)
-  // Not one of the person's projects: the agent is told to leave Declar alone unless asked
-  assert.match((await callIn(app)).told, /pawly yet\. Leave these tools alone unless the person asks for Declar\./)
+  // Not one of the person's projects: the agent offers once when UI work starts, and what it needs for that comes first
+  const { told } = await callIn(app)
+  for (const word of ['When a task builds UI', 'ask the person once', 'Want me to start a design system in Declar?', 'If they say no', 'isn’t about UI']) assert.ok(told.slice(0, 512).includes(word), word)
   store.rememberRepo(repo)
   const drafted = await callIn(app, 'propose_change', firstDraft())
   assert.ok(!drafted.isError, drafted.content[0].text)

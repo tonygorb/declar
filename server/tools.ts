@@ -89,14 +89,17 @@ export const outsideInstructions = 'Declar holds this repo\u2019s design system:
 /** Claude Code keeps the first 4,096 characters of a server's instructions, so the rules stop at a whole one before that */
 const instructionLimit = 4000
 /** D155 (sc-first-agent-draft): a repo with no system yet. An agent may draft the first one when the person has the repo in Declar,
- *  or asks for Declar; anywhere else it leaves Declar alone */
+ *  or says yes to the offer: anywhere else it asks once, when UI work starts */
 const noSystem = (repo: Repo) => 'There\u2019s no Declar system in ' + shortPath(repo.path) + ' yet.'
-const firstSystem = 'The first one is a draft too: call propose_change once with the colors, type, spacing and corners the app needs, titled in the person\u2019s words. If the app\u2019s code already holds styles, they choose Import from code in Declar instead. A draft is not applied: tell the person it is waiting, and give them the link in review. Once they apply it, call search_system before you add or restyle UI. Never write .declar/system.json by hand.'
+const firstSystem = 'The first one is a draft too: call propose_change once with the colors, type, spacing and corners the app needs, titled in the person\u2019s words. If the app\u2019s code already holds styles, don\u2019t draft one: tell the person to run npx declarapp in this folder and choose Import from code. A draft is not applied: tell the person it is waiting, and give them the link in review. Once they apply it, call search_system before you add or restyle UI. Never write .declar/system.json by hand.'
+const offer = ' When a task builds UI, such as a page, a screen or a component, ask the person once, before you write any of it: \u201cWant me to start a design system in Declar?\u201d Then wait for the answer. If they say no, build it without Declar and don\u2019t bring Declar up again in this chat. If the task isn\u2019t about UI, don\u2019t mention Declar. After a yes: '
+/** The same offer in a folder without Git, which Declar needs. The tools answer in this chat once git init has run */
+const offerNoGit = offer + 'first list what this folder holds, and don\u2019t run git init before you have. If it is empty or holds only this app, run git init in it. If it holds other projects or is a home folder, leave it as it is and tell the person to start a new chat in a folder of the app\u2019s own. ' + firstSystem
 const firstTools = new Set(['propose_change', 'propose_token_import', 'revise_change', 'list_changes'])
 /** Why a tool can't answer in a repo with no system yet, or nothing when it can */
 function beforeFirst(repo: Repo, name: string) {
   if (readSystem(repo).initialized) return undefined
-  if (!firstTools.has(name)) return noSystem(repo) + ' Draft the first one with propose_change, or open the folder in Declar to start one.'
+  if (!firstTools.has(name)) return noSystem(repo) + (inList(repo) ? ' Draft the first one with propose_change, or open the folder in Declar to start one.' : ' Once the person has said yes to starting one, draft it with propose_change.')
   if (!name.startsWith('propose_')) return undefined
   // Two drafts of a first system can't both be applied: the second would be out of date
   const drafts = proposalsOf(repo), waiting = drafts.find(item => item.status === 'pending')
@@ -107,7 +110,7 @@ function beforeFirst(repo: Repo, name: string) {
   return found.file && !found.unset ? 'Not drafted. ' + found.file + ' already holds this app\u2019s styles. Tell the person to open this folder in Declar and choose Import from code, so the system starts from what the app has.' : undefined
 }
 export function outsideText(repo: Repo) {
-  if (!readSystem(repo).initialized) return noSystem(repo) + (inList(repo) ? ' The person has this folder in Declar, so when a task touches UI, draft its design system first. ' : ' Leave these tools alone unless the person asks for Declar. If they do: ') + firstSystem
+  if (!readSystem(repo).initialized) return noSystem(repo) + (inList(repo) ? ' The person has this folder in Declar, so when a task touches UI, draft its design system first. ' : offer) + firstSystem
   const rules = rulesOf(repo)
   if (!rules) return outsideInstructions
   const lines = rules.split('\n'), more = '\nMore rules: search_system with kind guideline.'
@@ -577,36 +580,42 @@ function said(tool: string, data: unknown) {
 // What an agent's own window shows for a tool, and what it may assume: nothing here deletes or reaches the internet, and a draft
 // waits for the person (modelcontextprotocol.io, tool annotations; Codex asks before a tool that isn't marked read-only)
 const about = (name: string) => ({ title: (name[0].toUpperCase() + name.slice(1)).replaceAll('_', ' '), annotations: readOnlyTools.includes(name) ? { readOnlyHint: true, openWorldHint: false } : { readOnlyHint: false, destructiveHint: false, openWorldHint: false } })
-export async function startMcpWithout(reason: string) {
+/** One tool's answer to one call, for the agent on the other end of the connection */
+function answer(mcp: McpServer, calls: string[], repo: Repo, context: ToolContext, name: string, data: unknown) {
+  try {
+    // Declar's own conversation passes --author; an outside agent doesn't, so Declar names it from what it announces
+    // (Cursor, Claude Code, Codex) and counts its calls, which is how Connect knows it is connected.
+    const client = mcp.server.getClientVersion()?.name
+    const outside = !context.author
+    const agent = outside ? agentOf(client) : undefined
+    const author = context.author || (agent ? agentNames[agent] : client) || 'External agent'
+    if (agent) { try { recordCall(repo.path, agent, name) } catch { /* a call never fails because the log can't be written */ } }
+    const early = outside && !isLibraryRepo(repo) ? beforeFirst(repo, name) : undefined
+    if (early) throw new Error(early)
+    const result = systemTool(repo, name, data, { ...context, author, ...(outside ? { origin: { kind: 'agent' as const, agent: author, calls: calls.slice(-6) } } : {}), onProposal: () => { calls.length = 0 } })
+    const line = said(name, data)
+    if (outside && line && calls.at(-1) !== line) calls.push(line)
+    return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text' as const, text: error instanceof Error ? error.message : 'The tool failed.' }] }
+  }
+}
+type Served = { repo: Repo; pin?: number } | { reason: string; noGit?: boolean }
+/** Each call looks at the folder again, so a folder that got Git during the chat is served without a new one */
+export async function startMcpWithout(first: { reason: string; noGit?: boolean }, again: () => Served) {
   // Said when it connects, so an agent in a repo without a system doesn't call fourteen tools to learn it
-  const mcp = new McpServer({ name: 'Declar', version: '0.1.1' }, { instructions: reason + ' Leave these tools alone unless the person asks about Declar.' })
-  for (const tool of outsideTools) mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, () => ({ isError: true, content: [{ type: 'text' as const, text: reason }] }))
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.1' }, { instructions: first.reason + (first.noGit ? offerNoGit : ' Leave these tools alone unless the person asks about Declar.') })
+  const calls: string[] = []
+  for (const tool of outsideTools) mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, (data: unknown) => {
+    const now = again()
+    return 'repo' in now ? answer(mcp, calls, now.repo, now.pin ? { pin: now.pin } : {}, tool.name, data) : { isError: true, content: [{ type: 'text' as const, text: now.reason }] }
+  })
   await mcp.connect(new StdioServerTransport())
 }
 
 export async function startMcp(repo: Repo, context: ToolContext = {}) {
   const mcp = new McpServer({ name: 'Declar', version: '0.1.1' }, context.author ? undefined : { instructions: outsideText(repo) })
   const calls: string[] = []
-  for (const tool of context.author ? ownTools : outsideTools) {
-    mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, (data: unknown) => {
-      try {
-        // Declar's own conversation passes --author; an outside agent doesn't, so Declar names it from what it announces
-        // (Cursor, Claude Code, Codex) and counts its calls, which is how Connect knows it is connected.
-        const client = mcp.server.getClientVersion()?.name
-        const outside = !context.author
-        const agent = outside ? agentOf(client) : undefined
-        const author = context.author || (agent ? agentNames[agent] : client) || 'External agent'
-        if (agent) { try { recordCall(repo.path, agent, tool.name) } catch { /* a call never fails because the log can't be written */ } }
-        const early = outside && !isLibraryRepo(repo) ? beforeFirst(repo, tool.name) : undefined
-        if (early) throw new Error(early)
-        const result = systemTool(repo, tool.name, data, { ...context, author, ...(outside ? { origin: { kind: 'agent' as const, agent: author, calls: calls.slice(-6) } } : {}), onProposal: () => { calls.length = 0 } })
-        const line = said(tool.name, data)
-        if (outside && line && calls.at(-1) !== line) calls.push(line)
-        return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
-      } catch (error) {
-        return { isError: true, content: [{ type: 'text' as const, text: error instanceof Error ? error.message : 'The tool failed.' }] }
-      }
-    })
-  }
+  for (const tool of context.author ? ownTools : outsideTools) mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, (data: unknown) => answer(mcp, calls, repo, context, tool.name, data))
   await mcp.connect(new StdioServerTransport())
 }

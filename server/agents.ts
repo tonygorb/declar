@@ -406,9 +406,9 @@ export function pinOf(app: string, systemPath?: string): AppPin | undefined {
  *  repo's root. A folder whose .declar/link.json pins a system reads that system at the pinned version (D080). A repo with no
  *  system yet is served too, so the agent can draft its first one (D155, server/tools.ts). Otherwise the reason, in words that
  *  name the folder. */
-export function servedFrom(folder: string): { repo: Repo; pin?: number } | { reason: string } {
+export function servedFrom(folder: string): { repo: Repo; pin?: number } | { reason: string; noGit?: boolean } {
   let root: Repo
-  try { root = getRepo(folder) } catch { return { reason: 'Declar has nothing to read in ' + tilde(folder) + ': it isn’t in a Git repo.' } }
+  try { root = getRepo(folder) } catch { return { reason: 'Declar has nothing to read in ' + tilde(folder) + ': it isn’t in a Git repo.', noGit: true } }
   for (let at = folder; ; at = dirname(at)) {
     const pin = pinOf(at)
     if (pin) {

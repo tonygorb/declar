@@ -73,9 +73,9 @@ try {
     }
     if (action === 'mcp' && !values.repo) {
       // Codex's one global entry (D083): serve the system of the folder the agent works in, or say plainly that there is none
-      const served = (await import('./agents.ts')).servedFrom(realpathSync(process.cwd()))
+      const { servedFrom } = await import('./agents.ts'), here = realpathSync(process.cwd()), served = servedFrom(here)
       const tools = await import('./tools.ts')
-      if ('reason' in served) await tools.startMcpWithout(served.reason)
+      if ('reason' in served) await tools.startMcpWithout(served, () => servedFrom(here))
       else await tools.startMcp(served.repo, { author: values.author, base: values.revision, ...(served.pin ? { pin: served.pin } : {}) })
     } else if (action === 'mcp') {
       if (!repo) throw new Error('This folder isn’t a Git repo.')
