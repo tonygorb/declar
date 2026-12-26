@@ -307,7 +307,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const more = o.roles.length + (o.merged?.length ?? 0) - 1
   const prefix = prefixes.size === 1 ? [...prefixes][0] : ''
   const swapped = role ? prefix + role.value + ' → ' + prefix + role.name + (more > 0 ? ' and ' + plural(more, 'more color') : '') : ''
-  return <div className="std">
+  return <div className="std swaps">
     {!agent && <p className="cwhy"><Prose text={proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')} system={workspace?.system} /></p>}
     {o.roles.length > 0 && <><h2 className="ovs">New tokens<small>{o.roles.length}</small></h2>
       <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{plural(readBy(r), 'class', 'classes')}</small></div>)}</div></>}

@@ -101,8 +101,10 @@ export function areaOf(key: string, token: Pick<Token, 'type'> & { extensions?: 
   if (token.type === 'border' || token.type === 'strokeStyle') return 'Radius and borders'
   if (token.type === 'dimension' || token.type === 'number') {
     const words = new Set(key.split('.').flatMap(segment => [segment, ...segment.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[ _-]+/)]).map(word => word.toLowerCase()))
+    // lineHeight and line-height are the same word
+    const read = ' ' + key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[. _-]+/).join(' ').toLowerCase() + ' '
     const has = (list: string[]) => list.some(word => words.has(word))
-    if (has(['font', 'fontsize', 'text', 'lineheight', 'lineboxheight', 'letterspacing'])) return 'Typography'
+    if (has(['font', 'fontsize', 'text', 'lineheight', 'lineboxheight', 'letterspacing']) || / (line height|letter spacing) /.test(read)) return 'Typography'
     if (has(['radius', 'radii', 'rounded', 'corner', 'border', 'stroke', 'outline'])) return 'Radius and borders'
     // Z-index, then Opacity, then Layout words, all before Spacing (PRD d072 area rule, updated 17 Dec 11:50): Codex's z-index-* and
     // opacity-*, Primer's breakpoint.* and viewportRange.*, Tailwind's screens.md, layout.md.margin and grid.gutter

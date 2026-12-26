@@ -25,5 +25,8 @@ Fixed:
 - In large apps, Declar's agent can now read the colors typed by hand: the most used first, with how often each is used. Before, the list was too long for it to read.
 - "Make it one violet everywhere" now merges the other violets into the one you use most, also when they're typed as hex in Tailwind classes, and the answer says how many places keep an old color. Before, it named one violet, left the others, and added sizes and corners you didn't ask for.
 - In large apps, Declar drafts color changes and cleanups much faster. Before, its agent could run out of time.
+- The Typography page now shows a type scale for systems that keep size, weight and line height as separate values: headings, text, then caption and code, each by its own name. Before, it said "No text styles yet". Your tokens and code stay as they are.
+- Line heights and letter spacing written with a hyphen, such as `line-height-body`, are now under Typography. Before, they were under Other or Spacing.
+- On a phone, a color that changes shows the old color, the new one and its count on one line.
 
 Beta: expect rough edges. Declar is built on a Mac and tested most there. Its automatic tests also pass on Windows and Linux, but few people have used it there yet. Declar is AGPL-3.0.

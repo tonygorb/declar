@@ -10,7 +10,8 @@ import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { areaOf, authorName, counts, css, factsLine, fontOf, isBreakpoint, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { ColorTile, ComponentsTile, ElevationTile, GuidelinesTile, LayoutTile, MotionTile, OpacityTile, OtherTile, RadiusTile, ScreensTile, SpaceTile, TypeTile, ZTile } from './overview-tiles.tsx'
 import { bezierOf, lengthMs, lengthPx, opacityOf } from './overview-values.ts'
-import { typeSpec } from './areas.tsx'
+import { cssWeight } from './areas.tsx'
+import { fontsOf, textStyles } from '../../shared/text-styles.ts'
 import { cardColors, resolveToken, valueIn, type Token } from '../../shared/system.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
@@ -330,13 +331,8 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const font = fontOf(system)
   const primary = roleColor(system, 'action.primary', 'var(--ink)'), ink = roleColor(system, 'ink.primary', 'var(--ink)')
   // sc-overview-tiles version 7 (Geist's grammar, card 20 Dec): every tile draws the system's real values
-  const styles = tokensIn(system, 'typography').filter(([, token]) => token.type === 'typography').slice(0, 4).map(([key, token]) => {
-    const t = typeSpec(system, key)
-    return { label: token.name && token.name !== key ? token.name : key.split('.').slice(-2).join(' ').replace(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase()), font: { fontFamily: t?.family || font || 'var(--sans)', fontWeight: t?.weight as number | undefined, fontSize: Math.min(t?.size ?? 14, 17) } }
-  })
-  // Styles that all open with the same word ("Type body", "Type code") drop it, so each cell names its own style
-  const lead = styles.length > 1 && styles.every(st => st.label.split(' ')[0] === styles[0].label.split(' ')[0] && st.label.includes(' ')) ? styles[0].label.split(' ')[0] + ' ' : ''
-  if (lead) for (const st of styles) st.label = st.label.slice(lead.length).replace(/^./, c => c.toUpperCase())
+  const scale = textStyles(system), text = scale.some(style => !style.family) ? fontsOf(system, scale)[0]?.css ?? font : font
+  const styles = scale.slice(0, 4).map(style => ({ label: style.label, font: { fontFamily: style.family ?? text ?? 'var(--sans)', fontWeight: cssWeight(style.weights[0]), fontSize: Math.min(style.size ?? 14, 17) } }))
   const easing = tokensIn(system, 'motion').map(([key]) => { try { const t = resolveToken(system.tokens, key); return t.type === 'cubicBezier' ? bezierOf(t.value) : undefined } catch { return undefined } }).find(Boolean)
   const guides = Object.values(system.guidelines).map(g => g.name)
   const spec: Record<string, ReactNode> = {

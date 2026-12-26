@@ -434,25 +434,27 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .phone [data-te] [data-scroll] { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .phone [data-te] .top small { font: var(--type-label); color: var(--ink-3); }
 .phone [data-te] .acts { padding: var(--space-3) var(--space-5) var(--space-6); border-top: 1px solid var(--line); }
-/* Typography Overview = type-scale specimen (sc-typography, sc-typography-scale, -tablet, sc-phone-typography; ty-ov, build questions 17 Dec 11:45) */
+/* Typography Overview = the type scale, then the fonts (sc-typography-scale, -names, -parts, -sizes, -tablet, sc-phone-typography) */
 [data-ty]{display:grid;gap:var(--space-8)}
+[data-ty] section{min-width:0}
 [data-ty] h3{display:flex;align-items:baseline;gap:var(--space-2);margin:0 0 var(--space-1);font:var(--type-heading);color:var(--ink)}
-[data-ty] h3 small{font:var(--type-label);color:var(--ink-3)}
-[data-tr]{display:grid;grid-template-columns:minmax(0,1fr) 180px 260px;gap:var(--space-4);align-items:baseline;padding:var(--space-4) 0;border-top:1px solid var(--line)}
+[data-ty] h3 small{min-width:0;font:var(--type-label);color:var(--ink-3)}
+[data-tr]{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:var(--space-6);align-items:baseline;padding:var(--space-4) 0;border-top:1px solid var(--line)}
 /* A sample is cut at the side for its ellipsis, never through its letters: a line as tall as its text (60/60) lost the tail of the y.
    The padding gives the ink room and the margin takes the same back, so nothing moves */
 [data-tr] [data-s],.std .sp1{padding-block:.25em;margin-block:-.25em}
-[data-tr] [data-s]{min-width:0;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-[data-tr] [data-n]{font:var(--type-body-strong);color:var(--ink)}
-[data-tr] [data-v]{font:var(--type-body);color:var(--ink-2)}
-/* A name or value longer than its column wraps inside it instead of running over the next one (visual QA, 20 Dec) */
-[data-tr] [data-n],[data-tr] [data-v]{min-width:0;overflow-wrap:anywhere}
+[data-tr] [data-s]{min-width:0;color:var(--ink)}
+[data-tr] [data-s],[data-tr] [data-m] span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-tr] [data-m]{display:grid;gap:var(--space-0-5);min-width:0;font:var(--type-label);color:var(--ink-3)}
+[data-tr] [data-m] [data-n]{font:var(--type-label-strong);color:var(--ink)}
+[data-ty] [data-f]{align-items:start}
+[data-ty] [data-f] [data-w]{display:flex;gap:var(--space-4);margin-top:var(--space-2);font:var(--type-body);font-family:inherit;color:var(--ink-2)}
+[data-ty] [data-f] [data-m]{padding-top:var(--space-2)}
 [data-ty] [data-add]{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-4) 0;border-top:1px solid var(--line);font:var(--type-body);color:var(--ink-3)}
-@media (max-width: 1119px){[data-tr]{grid-template-columns:minmax(0,1fr) 160px 230px}}
+@media (max-width: 899px){[data-tr]{grid-template-columns:minmax(0,1fr);gap:var(--space-2)}[data-ty] [data-f] [data-m]{padding-top:0}}
 .phone [data-ty]{margin-top:var(--space-5)}
-.phone [data-tr]{grid-template-columns:1fr;gap:var(--space-1)}
-.phone [data-tr] [data-n],.phone [data-tr] [data-v]{font:var(--type-label)}
-.phone [data-tr] [data-n]{color:var(--ink)}
+.phone [data-tr]{grid-template-columns:minmax(0,1fr);gap:var(--space-2)}
+.phone [data-ty] [data-f] [data-m]{padding-top:0}
 /* Layout, Z-index, Opacity (sc-layout, sc-z-index, sc-opacity; 17 Dec 12:25): Name | Value, the value at the row's end for Layout and Z-index */
 .flat.end .pt .gh .hl, .flat.end .pt .tr > .m { justify-self: end; }
 /* Opacity: ink at the token's opacity on an 8px checkerboard (ink-4 / page squares, so Light and Dark both read; 17 Dec 11:50) */
@@ -520,6 +522,14 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 @media (min-width: 768px) { .std.clean .sl > div:not(.q) { grid-template-columns: minmax(0,1fr) 360px 80px; } }
 .std .cnote { margin-top: var(--space-3); }
 .std .cnote.on { margin-top: var(--space-6); }
+/* sc-phone-std-one-color: a phone keeps a color that changes on one line (the old color, the new one, the count), and a second line
+   starts under the name, not under its swatch */
+@media (max-width: 767px) {
+  .std.swaps .sl.mg > div { grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; column-gap: var(--space-3); }
+  .std.swaps .sl.mg > div > .to { grid-column: 2; grid-row: 1; }
+  .std.swaps .sl.mg > div > .u { grid-column: 3; }
+  .std.swaps .sl:not(.mg) .nm:has(.sw) + small { padding-left: calc(28px + var(--space-3)); }
+}
 /* The other kinds a cleanup names: a specimen the size of a swatch, and the rest of a long section (sc-clean-change) */
 .std .mk1 { width: 28px; height: 28px; border-radius: var(--r-inner); background: var(--window); display: grid; place-items: center; flex: none; overflow: hidden; color: var(--ink); line-height: 1; }
 .std .mo { width: 100%; height: 44px; display: flex; align-items: center; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; font: var(--type-label-strong); color: var(--ink-2); cursor: pointer; }

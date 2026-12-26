@@ -362,8 +362,8 @@ try {
       expect(grid.heads.join() === '100,500,900' && grid.red[0] === blank && grid.red[1] === 'I' && grid.red[2] === blank, at('sc-color-ramps-partial: red draws empty squares at 100 and 900, ' + JSON.stringify(grid)))
     }
 
-    // sc-typography, sc-typography-scale (QA batch 1, approved 17 Dec; build questions 17 Dec 11:45): Families, then Text styles in
-    // the system's order, each style's label set in its real family, size, line height and weight, no 32px cap
+    // sc-typography-scale: headings, text, then caption and code, each style's own name set in its real family, size, line height and
+    // weight, no 32px cap, then each font once with the weights the styles use
     step = 'sc-typography-scale'
     {
       const path = repo('type-' + asked), file = join(path, '.declar/system.json'), system = JSON.parse(readFileSync(file, 'utf8'))
@@ -377,17 +377,19 @@ try {
       const tid = (await post(url, '/api/workspace/open', { path })).repo.id
       await page.goto(url + '/#/p/' + tid + '/typography'); await page.locator('[data-ty] [data-n]', { hasText: 'text.display' }).waitFor({ timeout: 15000 }).catch(async () => console.log('ty page:', (await page.locator('main').innerText().catch(() => '')).slice(0, 300)))
       const ty = await page.evaluate(() => ({ heads: [...document.querySelectorAll('[data-ty] h3')].map(h => h.innerText.replace(/\s+/g, ' ')),
-        rows: [...document.querySelectorAll('[data-ty] [data-tr]')].map(r => [...r.children].map(c => c.innerText).join(' | ')),
-        big: (s => s && [getComputedStyle(s).fontSize, getComputedStyle(s).lineHeight, getComputedStyle(s).fontWeight])(document.querySelectorAll('[data-ty] [data-tr] [data-s]')[1]),
+        rows: [...document.querySelectorAll('[data-ty] [data-tr]')].map(r => [...r.children].map(c => c.innerText.replace(/\s*\n\s*/g, ' ')).join(' | ')),
+        big: (s => s && [getComputedStyle(s).fontSize, getComputedStyle(s).lineHeight, getComputedStyle(s).fontWeight])(document.querySelector('[data-ty] [data-tr] [data-s]')),
         cols: (r => r && getComputedStyle(r).gridTemplateColumns)(document.querySelector('[data-ty] [data-tr]')) }))
-      const rows = ['Aa Bb Cc 0123456789 | font.ui | Geist · Everything you read', 'Display | text.display | Geist · Medium · 40 / 55', 'Body small | text.body.small | Geist · Regular · 12 / 19.5']
-      expect(ty.heads.join() === 'Families 1,Text styles 2' && ty.rows.join('\n') === rows.join('\n') && ty.big?.join() === '40px,55px,500', at('sc-typography-scale: families, then styles as drawn, ' + JSON.stringify(ty)))
+      const rows = ['Display | text.display 40 / 55 · Medium · Geist', 'Body small | text.body.small 12 / 19.5 · Regular · Geist', 'Geist Regular Medium | font.ui']
+      expect(ty.heads.join() === 'Headings 1,Text 1,Families 1' && ty.rows.join('\n') === rows.join('\n') && ty.big?.join() === '40px,55px,500', at('sc-typography-scale: headings, text, then families as drawn, ' + JSON.stringify(ty)))
       if (width === 1440) {
-        expect(ty.cols?.split(' ').slice(1).join() === '180px,260px', at('sc-typography-scale: columns ' + ty.cols))
-        // sc-typography-tablet: 1fr / 160 / 230
-        await page.setViewportSize({ width: 1024, height: 768 }); await page.waitForTimeout(300)
-        const cols = await page.evaluate(() => getComputedStyle(document.querySelector('[data-ty] [data-tr]')).gridTemplateColumns)
-        expect(cols.split(' ').slice(1).join() === '160px,230px', at('sc-typography-tablet: columns ' + cols))
+        expect(ty.cols?.split(' ').slice(1).join() === '280px', at('sc-typography-scale: columns ' + ty.cols))
+        // sc-typography-tablet: the same two columns, and under 900 the name and values go under the sample
+        for (const [size, want] of [[1024, 2], [768, 1]]) {
+          await page.setViewportSize({ width: size, height: 768 }); await page.waitForTimeout(300)
+          const cols = await page.evaluate(() => getComputedStyle(document.querySelector('[data-ty] [data-tr]')).gridTemplateColumns)
+          expect(cols.split(' ').length === want, at('sc-typography-tablet at ' + size + ': columns ' + cols))
+        }
         await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(300)
       }
     }

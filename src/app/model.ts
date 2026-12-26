@@ -28,6 +28,8 @@ export function keptArea(system: System, key: string): Area {
   // Primer's viewportRange.* are Layout)
   const named = areaOf(key, { type: 'dimension', value: '' } as Token)
   if (named === 'layout' || named === 'z-index' || named === 'opacity') return named
+  // A font family or weight a Figma file writes as text
+  if (own?.type === 'string' && named === 'typography') return named
   const parts = key.split('.')
   for (let n = parts.length - 1; n > 0; n--) {
     const prefix = parts.slice(0, n).join('.') + '.'
