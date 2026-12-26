@@ -14,30 +14,18 @@ Declar reads the colors, fonts, spacing and components already in your app's cod
 It's for apps built with Claude Code, Codex or another agent. It runs on your computer, needs no account, and is free and open source. It's in beta.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ask-dark.webp">
-    <img src="docs/assets/ask-light.webp" alt="Ask. Ask for a change. Review it first. Someone asked Declar to make the violet the same everywhere. Declar lists seven violets that become one color, named brand, and waits for Apply change." width="411">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/components-dark.webp">
-    <img src="docs/assets/components-light.webp" alt="Components. Your components, drawn from your code. Declar's Components page: a button, a card, a chart and more, each drawn from the app's code." width="411">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens-dark.webp">
-    <img src="docs/assets/screens-light.webp" alt="Screens. Your app's real pages, in one place. Declar's Screens page: pictures of an app's own pages, a dashboard first, each marked Approved." width="411">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/typography-dark.webp">
-    <img src="docs/assets/typography-light.webp" alt="Typography. Your text styles, shown at real size. Declar's Typography page, showing an example with six headings: Heading 1 to Heading 6, from 40 down to 16 pixels, each with its size, line height, weight and font." width="411">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/check-dark.webp">
-    <img src="docs/assets/check-light.webp" alt="Check. Problems Declar found, with a fix for most. Declar's Check page: nine findings, most with a button that fixes it." width="411">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/publish-dark.webp">
-    <img src="docs/assets/publish-light.webp" alt="Publish. Your changes, as a draft pull request. Declar's Publish window: a title, the two files that change, and Create draft PR." width="411">
-  </picture>
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/ask-light.webp#gh-light-mode-only" alt="Ask. Ask for a change. Review it first. Someone asked Declar to make the violet the same everywhere. Declar lists seven violets that become one color, named brand, and waits for Apply change." width="411">
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/ask-dark.webp#gh-dark-mode-only" alt="Ask. Ask for a change. Review it first. Someone asked Declar to make the violet the same everywhere. Declar lists seven violets that become one color, named brand, and waits for Apply change." width="411">
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/components-light.webp#gh-light-mode-only" alt="Components. Your components, drawn from your code. Declar's Components page: a button, a card, a chart and more, each drawn from the app's code." width="411">
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/components-dark.webp#gh-dark-mode-only" alt="Components. Your components, drawn from your code. Declar's Components page: a button, a card, a chart and more, each drawn from the app's code." width="411">
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/screens-light.webp#gh-light-mode-only" alt="Screens. Your app's real pages, in one place. Declar's Screens page: pictures of an app's own pages, a dashboard first, each marked Approved." width="411">
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/screens-dark.webp#gh-dark-mode-only" alt="Screens. Your app's real pages, in one place. Declar's Screens page: pictures of an app's own pages, a dashboard first, each marked Approved." width="411">
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/typography-light.webp#gh-light-mode-only" alt="Typography. Your text styles, shown at real size. Declar's Typography page, showing an example with six headings: Heading 1 to Heading 6, from 40 down to 16 pixels, each with its size, line height, weight and font." width="411">
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/typography-dark.webp#gh-dark-mode-only" alt="Typography. Your text styles, shown at real size. Declar's Typography page, showing an example with six headings: Heading 1 to Heading 6, from 40 down to 16 pixels, each with its size, line height, weight and font." width="411">
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/check-light.webp#gh-light-mode-only" alt="Check. Problems Declar found, with a fix for most. Declar's Check page: nine findings, most with a button that fixes it." width="411">
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/check-dark.webp#gh-dark-mode-only" alt="Check. Problems Declar found, with a fix for most. Declar's Check page: nine findings, most with a button that fixes it." width="411">
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/publish-light.webp#gh-light-mode-only" alt="Publish. Your changes, as a draft pull request. Declar's Publish window: a title, the two files that change, and Create draft PR." width="411">
+  <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/publish-dark.webp#gh-dark-mode-only" alt="Publish. Your changes, as a draft pull request. Declar's Publish window: a title, the two files that change, and Create draft PR." width="411">
 </p>
 
 ## Works in Claude Code and Codex
