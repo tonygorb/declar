@@ -60,7 +60,11 @@ for (const [name, files] of Object.entries<Record<string, string>>({ 'Tailwind 3
 test('a merge of a color no class writes is refused, and so is one from an outside agent', () => {
   const { repo } = app('refused', { 'src/index.css': css4 })
   assert.throws(() => systemTool(repo, 'make_color_tokens', { ...ask, merge: [{ value: '#123456', into: 'brand' }] }, own), /isn’t a color your classes use/)
-  assert.throws(() => systemTool(repo, 'make_color_tokens', ask, { author: 'Codex', origin: { kind: 'agent', agent: 'Codex', calls: [] } }), /in Declar/)
+  const outside = { author: 'Codex', origin: { kind: 'agent' as const, agent: 'Codex', calls: [] } }
+  assert.throws(() => systemTool(repo, 'make_color_tokens', ask, outside), /in Declar/)
+  // A space before the hex is the same color
+  assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [], typed: [{ ...ask.typed[0], value: ' #7A5AF8' }] }, outside), /in Declar/)
+  assert.throws(() => systemTool(repo, 'make_color_tokens', { title: 'T', why: 'W', merge: [{ value: ' #7C51F8', into: 'brand' }] }, outside), /in Declar/)
 })
 
 test('a request for one color never gets a cleanup; a cleanup asked for still does', () => {
