@@ -13,7 +13,7 @@ const root = mkdtempSync(join(tmpdir(), 'declar-port-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 const { getRepo } = await import('../server/store.ts')
 const { startApp } = await import('../server/capture.ts')
-after(() => rmSync(root, { recursive: true, force: true }))
+after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 test('An address named by a dev script that found its port taken is not the app it started', async () => {
   const other = createServer((_, res) => { res.setHeader('content-type', 'text/html'); res.end('<p>Another program</p>') })
