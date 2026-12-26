@@ -13,56 +13,32 @@ Declar reads the colors, fonts, spacing and components already in your app's cod
 
 It's for apps built with Claude Code, Codex or another agent. It runs on your computer, needs no account, and is free and open source. It's in beta.
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ask-dark.webp">
-        <img src="docs/assets/ask-light.webp" alt="Someone asked Declar to make the violet the same everywhere. Declar lists seven violets that become one color, named brand, and waits for Apply change." width="100%">
-      </picture>
-      <br><b>Ask</b><br>Say what to change. Review it before it's applied.
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/components-dark.webp">
-        <img src="docs/assets/components-light.webp" alt="Declar's Components page: a button, a card, a chart and more, each drawn from the app's code." width="100%">
-      </picture>
-      <br><b>Components</b><br>Your components, drawn from your code.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens-dark.webp">
-        <img src="docs/assets/screens-light.webp" alt="Declar's Screens page: pictures of an app's own pages, a dashboard first, each marked Approved." width="100%">
-      </picture>
-      <br><b>Screens</b><br>Your app's real pages, in one place.
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/typography-dark.webp">
-        <img src="docs/assets/typography-light.webp" alt="Declar's Typography page for its own system: Display, Page, Title, Dialog, Heading, Reading and Body, each with its size and weight." width="100%">
-      </picture>
-      <br><b>Typography</b><br>Your text styles, shown at real size.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/check-dark.webp">
-        <img src="docs/assets/check-light.webp" alt="Declar's Check page: nine findings, most with a button that fixes it." width="100%">
-      </picture>
-      <br><b>Check</b><br>Problems Declar found, with a fix for most.
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/publish-dark.webp">
-        <img src="docs/assets/publish-light.webp" alt="Declar's Publish window: a title, the two files that change, and Create draft PR." width="100%">
-      </picture>
-      <br><b>Publish</b><br>Your changes, as a draft pull request.
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ask-dark.webp">
+    <img src="docs/assets/ask-light.webp" alt="Ask. Ask for a change. Review it first. Someone asked Declar to make the violet the same everywhere. Declar lists seven violets that become one color, named brand, and waits for Apply change." width="411">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/components-dark.webp">
+    <img src="docs/assets/components-light.webp" alt="Components. Your components, drawn from your code. Declar's Components page: a button, a card, a chart and more, each drawn from the app's code." width="411">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens-dark.webp">
+    <img src="docs/assets/screens-light.webp" alt="Screens. Your app's real pages, in one place. Declar's Screens page: pictures of an app's own pages, a dashboard first, each marked Approved." width="411">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/typography-dark.webp">
+    <img src="docs/assets/typography-light.webp" alt="Typography. Your text styles, shown at real size. Declar's Typography page, showing an example with six headings: Heading 1 to Heading 6, from 40 down to 16 pixels, each with its size, line height, weight and font." width="411">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/check-dark.webp">
+    <img src="docs/assets/check-light.webp" alt="Check. Problems Declar found, with a fix for most. Declar's Check page: nine findings, most with a button that fixes it." width="411">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/publish-dark.webp">
+    <img src="docs/assets/publish-light.webp" alt="Publish. Your changes, as a draft pull request. Declar's Publish window: a title, the two files that change, and Create draft PR." width="411">
+  </picture>
+</p>
 
 ## Works in Claude Code and Codex
 
