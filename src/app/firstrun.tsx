@@ -6,7 +6,7 @@ import { Chips, PlusMenu, ShownItems, imageTypes, importAccept, isImage, readIma
 import { fileImportApi, uploads, type Summary, type Upload } from './figma.tsx'
 import { orPdfs, pdfAccept, figmaLinkLine, isFigmaLink, isPdf, linkReference, pdfReference, refusedLine } from './references.tsx'
 import { cloneElement, isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { holds, providerNames, providers, type Connections, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
+import { holds, providerNames, providers, waitingFirst, type Connections, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Logo, RepoTile, Tile, tileColor } from './icons.tsx'
 import { css, fontOf, gotReferences, modesLine, plural, px, tokensIn } from './model.ts'
@@ -338,6 +338,14 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
         .then(read => setHeld(current => [...current, ...read].slice(0, 8))).catch(e => setError((e as Error).message))
     }
   }
+  // The person's agent already drafted this app's first system (sc-first-run-app-draft): there is no way to pick, so Declar says
+  // the draft is waiting, sets up and opens the app on it. Starting another way would leave that draft out of date
+  const waiting = repo && waitingFirst(repo)
+  useEffect(() => {
+    if (step !== 2 || !repo || !waiting || !agent || setup || ask || sent) return
+    void settle('app', '', `${waiting.author} already drafted a first system for ${name}, and it’s waiting for your review. Setting up Declar, then I’ll open ${name}.`)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, repo, agent])
   const back2 = () => { setSetup(undefined); setHandoff(undefined); setError(''); setBusy(false) }
   const openRepo = async (path: string, picked = false) => {
     setError(''); setBusy(true); setPickedPath(picked ? home(path) : undefined)
@@ -481,7 +489,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     if (toolsDone) thread.push(<Say key="q2b" text="Thanks. Next, your app: I keep its system in the app’s own folder, next to its code. Which app?">{apps}</Say>)
   }
   const steps = handoff && setup && <>
-    <You key="a3s" text={handoff.you} onClick={back2} />
+    {handoff.you && <You key="a3s" text={handoff.you} onClick={back2} />}
     <Say key="q4s" text={handoff.line}>{setup.length > 0 && <ul className="d-steps">{setup.map(([t, v]) => <li key={t} className="arrive"><Icon name="check" size={12} /><span>{t}</span><span className="v">{v}</span></li>)}{failedRow && <li className="no arrive"><Icon name="x" size={12} /><span>{failedRow[0]}</span><span className="v">{failedRow[1]}</span></li>}</ul>}</Say></>
   const asked = ask && <>
     <You key="ak" text={starts[ask].title} onClick={() => { if (!busy) { setAsk(undefined); setSent(undefined); setHeld([]); setError('') } }} />
@@ -503,7 +511,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   }
   if (step >= 2 && repo) {
     thread.push(<You key="a2" text={pickedPath || name} onClick={() => { back2(); setStep(1) }} />)
-    thread.push(<Say key="q3" text={step >= 3 || setup || ask || sent ? 'How do you want to start?' : q3}>{step === 2 && !setup && !ask && !sent && <><Pick label="Pick a start">
+    if (!waiting) thread.push(<Say key="q3" text={step >= 3 || setup || ask || sent ? 'How do you want to start?' : q3}>{step === 2 && !setup && !ask && !sent && <><Pick label="Pick a start">
       {(['code', 'blank', 'library', 'figma', 'references'] as const).filter(way => way !== 'code' || !!scan?.file).map((way, i) =>
         <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={starts[way].line.replace('the repo', name)} right={i === 0 && way === 'code' ? REC : undefined} disabled={busy} onClick={() => void begin(way)} />)}
     </Pick></>}</Say>)
@@ -562,7 +570,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   useAddFilesKey(pick, !plusOff && (!!onFiles || !!ask))
   const pct = [4, 8, 34, 62, 100][step + 1]
   // The ways are open: words typed here are a brief for Start blank
-  const ways = step === 2 && !setup && !ask && !sent && !busy && (!!repo || skipped)
+  const ways = step === 2 && !setup && !ask && !sent && !busy && (repo ? !waiting : !!skipped)
   // Enter sends only when Send would: at a step that takes no words, what's typed stays in the box instead of vanishing (test round 6, Dana)
   const sendOff = ask === 'references' && !sent ? !text.trim() && !held.length : !text.trim() || (step >= 2 && !ways && !changing && !asking)
   const placeholder = setup || sent ? 'Ask Declar anything' : ask ? asks[ask].placeholder : ['Your name', 'Or name another agent or model', 'Or paste a folder path', 'Or describe the system you want', 'Ask about the result'][step + 1]

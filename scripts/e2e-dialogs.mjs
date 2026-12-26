@@ -208,6 +208,34 @@ try {
       if (kept.join('|') !== answered.join('|')) failures.push('First run: after a reload the answers read ' + JSON.stringify(kept) + ', not ' + JSON.stringify(answered))
       await page.close(); reloadServer.kill()
     }
+    // An agent drafted the app's first system before Declar was ever opened (sc-first-run-app-draft): no "How do you want to
+    // start?", Declar says the draft waits and opens the app with Review ready. The draft still applies: nothing made it out of date
+    for (const [width, height, reload, name] of [[1440, 900, false, 'repo-9'], [390, 844, false, 'repo-8'], [1440, 900, true, 'repo-7']]) {
+      const where = 'First run, a draft waiting (' + width + (reload ? ', reloaded' : '') + '): '
+      const waitPort = await freePort(), waitUrl = 'http://127.0.0.1:' + waitPort, app = join(home, 'Projects', name), waitEnv = { ...env, DECLAR_DATA_DIR: join(temp, 'data-waiting-' + width + reload) }
+      execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); s.draftProposal(r, { title: 'First colors', rationale: 'You asked for a landing page.', changes: [{ kind: 'token', id: 'color.brand', value: { type: 'color', value: { colorSpace: 'srgb', components: [0.9, 0.4, 0.2] } } }] }, 'Claude Code', undefined, { kind: 'agent', agent: 'Claude Code', calls: [] })", join(root, 'server/store.ts'), app], { env: waitEnv })
+      const waitServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(waitPort)], { cwd: app, env: waitEnv, stdio: 'ignore' })
+      for (let i = 0; i < 50; i++) { try { await fetch(waitUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+      const context = await browser.newContext({ viewport: { width, height } }), page = await context.newPage(), errors = []
+      page.on('pageerror', error => errors.push(error.message))
+      try {
+        await page.goto(waitUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(800)
+        await page.locator('.ob textarea').fill('Tester'); await page.keyboard.press('Enter')
+        await page.locator('.obin .pk:not(:disabled)', { hasText: 'Claude Code' }).click({ timeout: 15000 })
+        await page.locator('.obin .pk:not(:disabled)', { hasText: name }).click({ timeout: 15000 })
+        await page.locator('.ob', { hasText: 'Claude Code already drafted a first system for ' + name + ', and it’s waiting for your review.' }).waitFor({ timeout: 10000 })
+        if (reload) await page.reload()
+        await page.locator('.ob .d-steps', { hasText: 'Saved your settings' }).waitFor({ timeout: 15000 })
+        const said = await page.locator('.ob').innerText()
+        if (/How do you want to start/i.test(said) || await page.locator('.obin .pk', { hasText: 'Start blank' }).count()) failures.push(where + 'it still asks how to start')
+        await page.waitForURL(/#\/p\/.*overview/, { timeout: 15000 }); await page.waitForTimeout(1500)
+        await page.locator('button:visible', { hasText: /^Review/ }).first().click({ timeout: 8000 })
+        await page.locator('button:visible', { hasText: 'Apply change' }).first().click({ timeout: 8000 })
+        await page.getByText(/^Applied/).first().waitFor({ timeout: 8000 })
+      } catch (error) { failures.push(where + error.message.split('\n')[0]) }
+      if (errors.length) failures.push(where + 'page errors: ' + errors.join(' | '))
+      await context.close(); waitServer.kill()
+    }
     // The service stops mid first run: no uncaught error, and what's said is a sentence, never "Failed to fetch" (stress scope, 15 Dec 23:23)
     {
       const stopPort = await freePort(), stopUrl = 'http://127.0.0.1:' + stopPort

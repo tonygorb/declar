@@ -92,6 +92,9 @@ export type Project = Repo & { title: string; initialized: boolean; colors: stri
 /** A system's version as Declar counts it: 1, plus one for each change applied on top of a system file (D065: "Has a system · version N") */
 export const versionOf = (proposals: { status: string; base: string }[]) => Math.max(1, 1 + proposals.filter(item => item.status === 'applied' && item.base !== 'empty').length)
 
+/** The first system an outside agent drafted, waiting for review in an app that has none yet (sc-first-run-app-draft) */
+export const waitingFirst = (workspace: Pick<Workspace, 'initialized' | 'proposals'>) => workspace.initialized ? undefined : workspace.proposals.find(item => item.status === 'pending' && item.origin?.kind === 'agent')
+
 /** Said where versions can't be kept yet, in the first run and Start blank. Never "Git" (D056; build questions 13 Dec 12:25). */
 export const noToolsLine = onMac ? 'Declar needs Apple’s command line tools to keep versions. Install them, then come back.'
   : 'Declar needs Git to keep versions. Install it from git-scm.com, then come back.'
