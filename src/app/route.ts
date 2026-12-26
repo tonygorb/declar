@@ -71,7 +71,9 @@ export function useRoute() {
       const same = JSON.stringify(from) === JSON.stringify(to) || (from.page === 'first' && to.page === 'first')
       if (same || !document.startViewTransition || document.visibilityState !== 'visible') { setRoute(next); return }
       // A transition the browser skips (the tab went hidden mid-change) still lands the new page; only its animation is lost
-      const shift = document.startViewTransition(() => flushSync(() => setRoute(next)))
+      // The browser may run this after the address has changed again (Library, then straight back Home), so it draws the address as it
+      // is by then, never the one it started with
+      const shift = document.startViewTransition(() => flushSync(() => setRoute(parse(location.hash))))
       shift.ready.catch(() => undefined); shift.finished.catch(() => undefined); shift.updateCallbackDone.catch(() => undefined)
     }
     addEventListener('hashchange', change)

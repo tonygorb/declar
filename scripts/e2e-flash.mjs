@@ -1,8 +1,8 @@
 // Moving into a draft never flashes (QA 16 Dec 14:08, f-motion): from the first run's Start from references, every frame
 // from the click to the draft shows the first run, the stage with its page class, or the draft; never the empty Overview, and
 // nothing on the stage moves (no layout shift). Needs you never shows without a row (QA 16 Dec 14:10): a Check whose
-// findings have nothing to do leaves the Overview without it. Runs the built app (npm run build:local first). Needs Google
-// Chrome.  node scripts/e2e-flash.mjs
+// findings have nothing to do leaves the Overview without it. The page always ends on the address, also when it changes twice
+// at once. Runs the built app (npm run build:local first). Needs Google Chrome.  node scripts/e2e-flash.mjs
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
 import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
@@ -113,8 +113,17 @@ try {
     await page.goto(url + '/#/p/' + id + '/overview'); await page.locator('.ovk').first().waitFor({ timeout: 10000 }); await page.waitForTimeout(1200)
     const needs = await page.evaluate(() => [...document.querySelectorAll('.ovs')].filter(h => h.textContent === 'Needs you').map(h => h.nextElementSibling?.querySelectorAll('.pfw').length ?? 0))
     if (needs.length) failures.push('Needs you: shown over ' + needs.join(', ') + ' row(s) when no finding has an action')
+    // ---------- The address changed again before the move to the first page was drawn: the page is the address's, not the first one's
+    await page.goto(url + '/#/'); await page.locator('.nv.on').first().waitFor({ timeout: 10000 }); await page.waitForTimeout(400)
+    let stuck = 0
+    for (let i = 0; i < 10; i++) {
+      await page.evaluate(async () => { for (const to of ['#/library', '#/']) { const moved = new Promise(done => addEventListener('hashchange', done, { once: true })); location.hash = to; await moved } })
+      await page.waitForTimeout(350)
+      if (await page.locator('.nv.on').first().innerText() !== 'Home') stuck++
+    }
+    if (stuck) failures.push('Library and straight back Home: ' + stuck + ' of 10 times the address said Home and the page stayed Library')
     await page.close(); server.kill()
   }
 } finally { await browser.close() }
 if (failures.length) { console.error(failures.map(f => '✗ ' + f).join('\n')); process.exit(1) }
-console.log('No flash: the first run to the references stage to the draft, and no empty Needs you')
+console.log('No flash: the first run to the references stage to the draft, no empty Needs you, and the page follows the address')
