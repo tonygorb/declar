@@ -100,6 +100,9 @@
   .phone .ob { height: auto; flex: 1; min-height: 0; }
 }
 .phone .ovk { min-width: 0; } .phone .ovk .t { overflow: hidden; }
+/* Beside a title that takes two lines (Radius and borders), the count of findings still reads as one.
+   On a narrower phone it doesn't fit beside Typography */
+@media (min-width: 390px) { .phone .ovk .w { white-space: nowrap; flex: none; } }
 /* Settings rows wrap on a phone: the name and its line keep the width, the state and the action go under them */
 .phone .srow { flex-wrap: wrap; padding-top: 12px; padding-bottom: 12px; row-gap: 8px; }
 .phone .srow .tx { flex: 1 1 0; min-width: 0; }
