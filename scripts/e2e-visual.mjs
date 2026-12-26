@@ -73,7 +73,10 @@ async function settle(page) {
 const failures = []
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
-  await Promise.all(sizes.flatMap(([width, height]) => ['light', 'dark'].map(async scheme => {
+  // Four windows at once: with all ten, their requests keep the one server so busy that a font waits past the screenshot's 15 seconds
+  const looks = sizes.flatMap(size => ['light', 'dark'].map(scheme => ({ size, scheme })))
+  await Promise.all(Array.from({ length: 4 }, async () => { for (let look; (look = looks.shift());) {
+    const { size: [width, height], scheme } = look
     const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, hasTouch: width < 768 })
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
@@ -89,7 +92,7 @@ try {
       for (const found of await page.evaluate(probe)) failures.push(width + ' ' + scheme + ' ' + name + ': ' + found.kind + ': ' + found.what + '  [' + found.where + ']  ' + file)
     }
     await context.close()
-  })))
+  } }))
 } finally {
   await browser.close(); server.kill()
 }

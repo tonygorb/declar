@@ -6,7 +6,7 @@
 - The project list keeps all your projects. Before, it kept only the 12 latest.
 - The README, the Start Declar guide and `--help` now say that one Declar holds all your projects.
 - The pictures in the README open full size when you click them.
-- The demo now has Declar's Home too, so you can see where a new project starts.
+- The demo now has Declar's Home and Projects too, so you can see where a new project starts. On a tablet and a phone, its examples are in the conversation, as in the app.
 
 ## 0.1.0 (beta)
 
