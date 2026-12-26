@@ -147,10 +147,14 @@ export function textStyles(system: System): TextStyle[] {
     .sort((a, b) => largest(b) - largest(a) || (Number(b[0].weights[0]) || 0) - (Number(a[0].weights[0]) || 0)).flat()
 }
 
-/** The order type scales are read in: headings, text, then caption and code. Only the groups the system has */
+/** The order type scales are read in: headings, text, then caption and code. Only the groups the system has. A name that doesn't say
+ *  its group ("Page", "Dialog") goes by size: a heading from 1.2 times the largest body text, or 16px when the system names no body */
 export function styleGroups(styles: TextStyle[]): { title: string; styles: TextStyle[] }[] {
-  const small = /caption|footnote|overline|code/i, heading = /head|title|display|hero/i
-  const group = (style: TextStyle) => small.test(style.label) ? 2 : heading.test(style.label) ? 0 : 1
+  const small = /caption|footnote|overline|code/i, heading = /head|title|display|hero/i, body = /body|paragraph/i, text = /label|lead|button|link|quote/i
+  const said = (style: TextStyle) => small.test(style.label) ? 2 : heading.test(style.label) ? 0 : body.test(style.label) || text.test(style.label) ? 1 : undefined
+  const bodies = styles.flatMap(style => said(style) === 1 && body.test(style.label) && style.size ? [style.size] : [])
+  const from = 1.2 * (bodies.length ? Math.max(...bodies) : 16)
+  const group = (style: TextStyle) => said(style) ?? ((style.size ?? 0) >= from ? 0 : 1)
   return ['Headings', 'Text', 'Caption and code'].map((title, i) => {
     const list = styles.filter(style => group(style) === i)
     return { title, styles: i === 2 ? [...list.filter(style => !/code/i.test(style.label)), ...list.filter(style => /code/i.test(style.label))] : list }

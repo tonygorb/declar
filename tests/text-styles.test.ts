@@ -57,6 +57,15 @@ test('headings numbered by step keep their role', () => {
   assert.deepEqual(rows(make({ 'font-size-heading-1': px(40), 'line-height-heading-1': px(48), 'font-size-heading-2': px(32), 'line-height-heading-2': px(40) })), ['Heading 1 · 40 / 48', 'Heading 2 · 32 / 40'])
 })
 
+test('a style whose name doesn’t say its group is placed by its size against the body text, under its own name', () => {
+  const style = (size: number, fontWeight = 400) => ({ type: 'typography', value: { fontFamily: ['Inter'], fontSize: { value: size, unit: 'px' }, fontWeight, lineHeight: 1.4, letterSpacing: { value: 0, unit: 'px' } } })
+  const groups = (sizes: Record<string, number>) => styleGroups(textStyles(make(Object.fromEntries(Object.entries(sizes).map(([name, size]) => ['type.' + name, style(size)]))))).map(group => [group.title, ...group.styles.map(s => s.label + ' ' + s.size)])
+  assert.deepEqual(groups({ body: 13, reading: 15, heading: 15, dialog: 18, title: 24, page: 34, display: 40, label: 12, code: 12 }), [
+    ['Headings', 'Display 40', 'Page 34', 'Title 24', 'Dialog 18', 'Heading 15'], ['Text', 'Reading 15', 'Body 13', 'Label 12'], ['Caption and code', 'Code 12']])
+  assert.deepEqual(groups({ body: 17, callout: 16, headline: 17, lead: 22, button: 24 }), [['Headings', 'Headline 17'], ['Text', 'Button 24', 'Lead 22', 'Body 17', 'Callout 16']], 'a name that says its group keeps it at any size')
+  assert.deepEqual(groups({ page: 34, dialog: 20, row: 14 }), [['Headings', 'Page 34', 'Dialog 20'], ['Text', 'Row 14']], 'no body text: against 16px')
+})
+
 test('a part a text style already uses is not a second style', () => {
   const system = make({ 'font.size.body': px(16), 'font.weight.body': { type: 'fontWeight', value: 400 }, 'font.ui': { type: 'fontFamily', value: ['Inter', 'sans-serif'] },
     'text.body': { type: 'typography', value: { fontFamily: '{font.ui}', fontSize: '{font.size.body}', fontWeight: '{font.weight.body}', lineHeight: 1.5, letterSpacing: { value: 0, unit: 'px' } } } })
