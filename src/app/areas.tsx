@@ -17,6 +17,7 @@ import { css, cssFlat, isBreakpoint, keptIn, keptText, modesLine, plural, sameTe
 import { areas, go, type Area, type Route } from './route.ts'
 import { Dialog, PageHead, cx } from './shell.tsx'
 import { AddModeDialog, AddTokenDialog, Editor, useUsage } from './editor.tsx'
+import { useOwnMode } from './changes.tsx'
 import { MotionCard, motionOf, ShadowCard, shadowOf, systemDuration, Tile } from './previews.tsx'
 import { ComponentPage, Components, GuidelinePage, Guidelines } from './areas-items.tsx'
 import { BorderTiles, EmptyRow, MotionTiles, ShadowTiles, bordersEmpty, elevationEmpty, motionEmpty, motionIn, shadowsIn } from './areas-code.tsx'
@@ -283,7 +284,11 @@ function Page(p: AreaProps) {
 function ColorOverview(p: AreaProps) {
   const { system } = p.workspace
   const modes = modesOf(system)
-  const [mode, setMode] = useState(modes[0] ?? '')
+  // It opens in the mode Declar is shown in and follows it, as Preview does (D072); the picker shows any other until then
+  const follow = useOwnMode(system) ?? modes[0] ?? ''
+  const [picked, setMode] = useState<string>()
+  useEffect(() => setMode(undefined), [follow])
+  const mode = picked && modes.includes(picked) ? picked : follow
   const [copied, setCopied] = useState('')
   const pending = pendingOf(p.workspace)
   const entries = tokensIn(system, 'color')

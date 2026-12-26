@@ -48,7 +48,7 @@ async function serve() {
   const p = await freePort()
   const data = join(temp, 'data-' + p)
   mkdirSync(data, { recursive: true })
-  writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
+  writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude', theme: 'system' }, recent: [], onboarded: true }))
   const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, DECLAR_FONT_CATALOG: catalog, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }
   const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(p)], { cwd: home, env, stdio: 'ignore' })
   servers.push(server)
@@ -67,6 +67,19 @@ try {
     const width = page.viewportSize().width < 600 ? 390 : asked
     page.setDefaultTimeout(15000); shot = page
     const at = what => what + ' at ' + width
+    // Color opens in the mode Declar is shown in and follows it, as Preview does; the picker shows the other one until then.
+    // A phone has no picker here
+    step = 'color mode'
+    const shows = async (name, what) => { const pick = page.locator('.d-btn', { hasText: new RegExp('^' + name + '$') }).first(); if (width === 390) await page.waitForTimeout(300); else await pick.waitFor({ timeout: 5000 }).catch(() => {})
+      const said = [await pick.count(), await page.locator('.csw .t1').first().evaluate(e => getComputedStyle(e).backgroundColor)]
+      expect(said[0] === (width === 390 ? 0 : 1) && said[1] === (name === 'Dark' ? 'rgb(27, 30, 28)' : 'rgb(248, 247, 244)'), at('Color ' + what + ': ' + name + ', ' + JSON.stringify(said))) }
+    await page.emulateMedia({ colorScheme: 'dark' }); await page.goto(url + '/#/p/' + id + '/color'); await page.locator('.csw').first().waitFor()
+    await shows('Dark', 'in a dark Declar')
+    if (width !== 390) {
+      await page.locator('.d-btn', { hasText: /^Dark$/ }).first().click(); await page.locator('.it', { hasText: /^Light$/ }).first().click(); await shows('Light', 'picked by hand')
+      await page.locator('.d-btn', { hasText: /^Light$/ }).first().click(); await page.locator('.it', { hasText: /^Dark$/ }).first().click(); await shows('Dark', 'picked back')
+    }
+    await page.emulateMedia({ colorScheme: 'light' }); await shows('Light', 'when Declar turns light')
     const dialog = page.locator('.d-dialog:not([data-dc])')
     // Discard changes? (build questions 17 Dec 12:55, sc-add-token-discard): Esc on an Add dialog with typed edits asks first;
     // Keep editing has the focus and Esc means it; Discard closes both
