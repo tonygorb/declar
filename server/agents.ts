@@ -7,7 +7,7 @@ import { basename, delimiter, dirname, join, relative, sep } from 'node:path'
 import { inside, launch, replaceFile, which, windows } from './platform.ts'
 import { fileURLToPath } from 'node:url'
 import { dataPath, draftProposal, getRepo, projects, readData, readSystem, saveVersion, workspace, writeData } from './store.ts'
-import type { Repo } from '../shared/workspace.ts'
+import { useItIn, type Repo } from '../shared/workspace.ts'
 
 // Cursor became Grok Build on 30 Nov 2026 (D062): Grok Build stands where Cursor stood
 // 4.10 (16 Dec 16:23): every app that runs a local MCP server; Claude Desktop under Claude Code, OpenCode after Grok Build
@@ -348,12 +348,13 @@ function specOf(repo: Repo | undefined, id: AgentId, app?: string) {
     how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command: 'codex mcp add declar -- ' + typed + ' mcp', file: '~/.codex/config.toml' } as Step }
 }
 
+/** Whether any outside agent is set up on this computer */
+export const anyOutside = () => agentIds.some(id => { try { return specOf(undefined, id).configured } catch { return false } })
 /** D136 (sc-clean-report-connect), decided overnight 22 Dec: after the first import, the reply's last step sets Declar up in the agent
  *  the person already codes with. Never again once any outside agent is set up */
 export function useItStep(provider: string) {
   const name = ({ claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', grok: 'Grok Build' } as Record<string, string>)[provider]
-  const set = agentIds.some(id => { try { return specOf(undefined, id).configured } catch { return false } })
-  return name && !set ? [{ icon: 'plugs-connected', label: 'Use it in ' + name, action: 'outside-agents' }] : []
+  return name && !anyOutside() ? [useItIn(name)] : []
 }
 export function agentsStatus(repo: Repo | undefined, toolNames: string[], app?: string): AgentsStatus {
   const command = commandState()
@@ -402,8 +403,9 @@ export function pinOf(app: string, systemPath?: string): AppPin | undefined {
   return !systemPath || expand(pin.system) === systemPath ? pin : undefined
 }
 /** What `declar mcp` with no --repo serves (D083): the system of the folder the agent works in, found from that folder up to its
- *  repo's root. A folder whose .declar/link.json pins a system reads that system at the pinned version (D080). Otherwise the
- *  reason, in words that name the folder. */
+ *  repo's root. A folder whose .declar/link.json pins a system reads that system at the pinned version (D080). A repo with no
+ *  system yet is served too, so the agent can draft its first one (D155, server/tools.ts). Otherwise the reason, in words that
+ *  name the folder. */
 export function servedFrom(folder: string): { repo: Repo; pin?: number } | { reason: string } {
   let root: Repo
   try { root = getRepo(folder) } catch { return { reason: 'Declar has nothing to read in ' + tilde(folder) + ': it isn’t in a Git repo.' } }
@@ -422,7 +424,7 @@ export function servedFrom(folder: string): { repo: Repo; pin?: number } | { rea
     }
     if (at === root.path || dirname(at) === at) break
   }
-  return readSystem(root).initialized ? { repo: root } : { reason: 'There’s no Declar system in ' + tilde(root.path) + ' yet. Open the folder in Declar to start one.' }
+  return { repo: root }
 }
 export const pinText = (repo: Repo, version: number) => pretty({ system: tilde(repo.path), version })
 function pin(repo: Repo, app: string) {

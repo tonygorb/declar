@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, realpathSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -68,4 +69,25 @@ test('Start blank makes ~/Projects when it isn’t there yet (first-run stress t
     assert.equal(made.repo.path, join(realpathSync.native(process.env.HOME), 'Projects', 'my-system'))
     assert.ok(existsSync(join(process.env.HOME, 'Projects')))
   } finally { process.env.HOME = process.env.USERPROFILE = home }
+})
+
+test('Start blank in an app’s own empty folder is the app’s: Use it in the agent, never Connect to an app (D155)', async () => {
+  const { homeState } = await import('../server/home.ts'), { blankTurn } = await import('../shared/workspace.ts')
+  const { getRepo, initSystem } = await import('../server/store.ts')
+  const path = join(root, 'pawly')
+  mkdirSync(path); execFileSync('git', ['init', '--quiet'], { cwd: path })
+  const repo = getRepo(path)
+  initSystem(repo, { mode: 'blank', name: 'pawly' })
+  assert.deepEqual([homeState(repo).standalone, homeState(repo).outside], [false, false])
+  const steps = (...rest: [boolean, { config?: string } | undefined, undefined, string | undefined]) => blankTurn('pawly', ...rest).next?.map(n => n.label)
+  assert.deepEqual(steps(true, undefined, undefined, 'Claude Code'), ['Start from references', 'Add tokens', 'Use it in Claude Code'])
+  assert.deepEqual(steps(true, undefined, undefined, undefined), ['Start from references', 'Add tokens'])
+  assert.deepEqual(steps(true, {}, undefined, 'Claude Code'), ['Start from references', 'Add tokens'])
+  assert.deepEqual(steps(false, undefined, undefined, 'Claude Code'), ['Start from references', 'Add tokens', 'Connect to an app'])
+  // A folder Declar made for a system alone, and a clone that holds only a system, still meet their app
+  assert.equal(homeState(getRepo(createBlank({ path: join(root, 'kit-2') }).repo.path)).standalone, true)
+  const clone = join(root, 'cloned-kit')
+  mkdirSync(join(clone, '.declar'), { recursive: true }); execFileSync('git', ['init', '--quiet'], { cwd: clone })
+  writeFileSync(join(clone, '.declar', 'system.json'), readFileSync(join(path, '.declar', 'system.json')))
+  assert.equal(homeState(getRepo(clone)).standalone, true)
 })

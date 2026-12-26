@@ -164,10 +164,10 @@ test('the AGENTS.md line is a change you review; Declar never writes the file it
 })
 
 // D083: `declar mcp` with no --repo, run by Codex's one global entry, serves the folder the agent works in
-async function callIn(cwd: string) {
+async function callIn(cwd: string, name = 'search_system', input: Record<string, unknown> = { query: 'color' }) {
   const client = new Client({ name: 'codex-mcp-client', version: '1.0.0' })
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp'], cwd, env: { ...process.env } as Record<string, string> }))
-  try { return await client.callTool({ name: 'search_system', arguments: { query: 'color' } }) as { isError?: boolean; content: { text: string }[] } } finally { await client.close() }
+  try { return { ...await client.callTool({ name, arguments: input }) as { isError?: boolean; content: { text: string }[] }, told: client.getInstructions() ?? '' } } finally { await client.close() }
 }
 
 test('declar mcp with no --repo serves the system of the folder it runs in, from any folder inside the repo', async () => {
@@ -184,9 +184,51 @@ test('declar mcp with no --repo says plainly when the folder has no system, nami
   execFileSync('git', ['init', '-b', 'main'], { cwd: bare, stdio: 'ignore' })
   const result = await callIn(bare)
   assert.equal(result.isError, true)
-  assert.match(result.content[0].text, /^There’s no Declar system in .*bare yet\. Open the folder in Declar to start one\.$/)
+  assert.match(result.content[0].text, /^There’s no Declar system in .*bare yet\. Draft the first one with propose_change, or open the folder in Declar to start one\.$/)
   const loose = join(root, 'loose'); mkdirSync(loose)
   assert.match((await callIn(loose)).content[0].text, /^Declar has nothing to read in .*loose: it isn’t in a Git repo\.$/)
+})
+
+const firstDraft = (title = 'Pawly’s colors') => ({ title, rationale: 'The first system.', changes: [{ kind: 'token', id: 'color.brand', value: { type: 'color', value: { colorSpace: 'srgb', components: [0.9, 0.4, 0.2] } } }] })
+test('a connected agent drafts the first system in a repo with none, and the person applies it (D155)', async () => {
+  const app = join(root, 'pawly'); mkdirSync(app)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: app, stdio: 'ignore' })
+  const repo = store.getRepo(app)
+  // Not one of the person's projects: the agent is told to leave Declar alone unless asked
+  assert.match((await callIn(app)).told, /pawly yet\. Leave these tools alone unless the person asks for Declar\./)
+  store.rememberRepo(repo)
+  const drafted = await callIn(app, 'propose_change', firstDraft())
+  assert.ok(!drafted.isError, drafted.content[0].text)
+  assert.match(drafted.told, /pawly yet\. The person has this folder in Declar, so when a task touches UI, draft its design system first\./)
+  assert.equal(existsSync(join(app, '.declar')), false, 'nothing is written into the app before Apply')
+  const [item] = store.proposalsOf(repo)
+  assert.equal(item.origin?.kind, 'agent')
+  // A second first draft could never be applied, so the agent revises the one that waits
+  const second = await callIn(app, 'propose_change', firstDraft('Pawly’s type'))
+  assert.equal(second.isError, true)
+  assert.match(second.content[0].text, /^Not drafted\. “Pawly’s colors” is already waiting .* revise_change/)
+  const revised = await callIn(app, 'revise_change', { id: item.id, ...firstDraft('Pawly’s colors and sizes') })
+  assert.ok(!revised.isError, revised.content[0].text)
+  store.decideProposal(repo, item.id, 'apply')
+  assert.ok(existsSync(join(app, '.declar', 'system.json')))
+  const { isStandalone } = await import('../server/home.ts')
+  assert.equal(isStandalone(repo), false, 'an app’s own folder is the app’s, even with only the system in it')
+  const after = await callIn(app)
+  assert.ok(!after.isError)
+  assert.match(after.told, /^Declar holds this repo’s design system/)
+})
+
+test('an agent points to Import from code when the app already holds styles, until the person rejects the import (D155)', async () => {
+  const app = join(root, 'styled'); mkdirSync(app)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: app, stdio: 'ignore' })
+  writeFileSync(join(app, 'app.css'), ':root {\n  --color-brand: #e4572e;\n  --color-ink: #111111;\n}\n')
+  const repo = store.getRepo(app)
+  const refused = await callIn(app, 'propose_change', firstDraft())
+  assert.equal(refused.isError, true)
+  assert.match(refused.content[0].text, /^Not drafted\. app\.css already holds this app’s styles\. .*Import from code/)
+  assert.equal(store.proposalsOf(repo).length, 0)
+  store.decideProposal(repo, store.draftProposal(repo, firstDraft('Import'), 'Declar').id, 'reject')
+  assert.ok(!(await callIn(app, 'propose_change', firstDraft())).isError)
 })
 
 test('a folder whose .declar/link.json pins a system reads that system at the pinned version (D080)', () => {

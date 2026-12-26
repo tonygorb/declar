@@ -10,11 +10,11 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { command } from './process.ts'
-import { connectedApps, linkApp, linkFile, pinText } from './agents.ts'
+import { anyOutside, connectedApps, linkApp, linkFile, pinText } from './agents.ts'
 import { reach, say, signedIn, slugOf } from './publish.ts'
 import { repoFiles, scan } from './adopt.ts'
 import { appTokens, draftMoveIn, runRolePass } from './merge.ts'
-import { dropRepo, getRepo, proposalsOf, readData, readSystem, rememberRepo, systemFile, threads, workspace, writeData } from './store.ts'
+import { dropRepo, getRepo, proposalsOf, readData, readSystem, rememberRepo, systemFile, threads, wasStartedHere, workspace, writeData } from './store.ts'
 import { versionOf, type FoundStyles, type Repo } from '../shared/workspace.ts'
 
 const git = (cwd: string, ...args: string[]) => command('git', args, cwd, 45000)
@@ -26,16 +26,18 @@ const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('e
 // (`proposal`, D077), and its pull request is the one Publish opens
 export type Moving = { app: string; slug?: string; base?: string; branch?: string; number?: number; url?: string; thread?: string; proposal?: string }
 export type HomeApp = ReturnType<typeof connectedApps>[number] & { update?: { number: number; url: string; version: number } }
-export type HomeState = { standalone: boolean; /** The app's code holds a look Declar can't read, while the system is empty; `config`: why its Tailwind config isn't read */ unread?: { config?: string }; /** What the app's stylesheet holds, while the system is empty */ styles?: FoundStyles; version: number; apps: HomeApp[]; moving?: { app: string; name: string; number?: number; url?: string; change?: { project: string; proposal: string } }; moveOff?: string; moved?: string }
+export type HomeState = { standalone: boolean; /** An outside agent is set up on this computer */ outside: boolean; /** The app's code holds a look Declar can't read, while the system is empty; `config`: why its Tailwind config isn't read */ unread?: { config?: string }; /** What the app's stylesheet holds, while the system is empty */ styles?: FoundStyles; version: number; apps: HomeApp[]; moving?: { app: string; name: string; number?: number; url?: string; change?: { project: string; proposal: string } }; moveOff?: string; moved?: string }
 
 const marker = 'standalone.json'
 /** Start blank and references make the system's own folder: Declar marks it so the project menu offers Connect to an app. */
 export const markStandalone = (repo: Repo) => writeData(repo, marker, { since: new Date().toISOString() })
-/** A system in a folder of its own: made by Declar, or a folder that holds only the system (and Git). */
 /** Start blank or references made this folder for the system alone (its data carries the mark). */
 export const madeStandalone = (repo: Repo) => !!readData<unknown>(repo, marker, null)
+/** A system in a folder of its own: made by Declar, or a folder that holds only the system (and Git), such as a clone of one. An
+ *  app's folder is the app's even while it's empty, so a system started in it is never one of these (D155). */
 export function isStandalone(repo: Repo) {
-  if (readData<unknown>(repo, marker, null)) return true
+  if (madeStandalone(repo)) return true
+  if (wasStartedHere(repo)) return false
   try { return readdirSync(repo.path).every(name => ['.git', '.declar', '.DS_Store', 'README.md'].includes(name)) && existsSync(join(repo.path, systemFile)) } catch { return false }
 }
 
@@ -67,7 +69,7 @@ export function homeState(repo: Repo): HomeState {
   const updates = updatesOf(repo)
   const apps = connectedApps(repo).map(app => { const u = updates.find(item => item.app === app.path); return u ? { ...app, update: { number: u.number, url: u.url, version: u.version } } : app })
   const alone = isStandalone(repo), styles = alone ? undefined : codeStyles(repo)
-  return { standalone: alone, ...styles, version: versionOf(proposalsOf(repo)), apps, ...(moving ? { moving: { app: moving.app, name: basename(moving.app), ...movingPr(moving), ...(moving.proposal ? { change: { project: getRepo(moving.app).id, proposal: moving.proposal } } : {}) } } : {}), ...(moveOff(repo) ? { moveOff: moveOff(repo) } : {}) }
+  return { standalone: alone, outside: anyOutside(), ...styles, version: versionOf(proposalsOf(repo)), apps, ...(moving ? { moving: { app: moving.app, name: basename(moving.app), ...movingPr(moving), ...(moving.proposal ? { change: { project: getRepo(moving.app).id, proposal: moving.proposal } } : {}) } } : {}), ...(moveOff(repo) ? { moveOff: moveOff(repo) } : {}) }
 }
 
 // One branch from the app's latest main with the given files, pushed, and a pull request on it (Move in, Update)

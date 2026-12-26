@@ -24,4 +24,8 @@ test('a new conversation opens on Declar’s line and up to three next steps fro
   assert.equal(many.text, 'x has no version yet. Ask anything, describe a change, or start here.')
   assert.deepEqual(labels(many), ['Review A', 'Review B', 'Connect to an app'])
   assert.deepEqual(labels(opener({ name: 'x', version: 1, pending: [], findings: [], noApp: false })), ['Check the system'])
+  // Before the first version there is nothing to check: only the draft that waits (sc-first-agent-draft)
+  const start = opener({ name: 'pawly', version: 0, pending: [{ id: 'p', title: 'Pawly’s colors and sizes' }], findings: [], noApp: false, first: true })
+  assert.equal(start.text, 'pawly has no version yet. Ask anything, describe a change, or start here.')
+  assert.deepEqual(labels(start), ['Review Pawly’s colors and sizes'])
 })

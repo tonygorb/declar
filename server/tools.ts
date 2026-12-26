@@ -17,12 +17,13 @@ import { contrastPairs, contrastRatio, measure, needed, ratioText, roleOf, toRgb
 import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Change, Proposal } from '../shared/system.ts'
 import { revisionIssues, type RevisionAsk } from '../shared/revision.ts'
+import { shortPath } from '../shared/platform.ts'
 import { agentNames, agentOf, readOnlyTools, recordCall } from './agents.ts'
-import { draftProposal, foldIntoDraft, listRepo, notePullRequest as noteOnChange, openAddress, proposalsOf, readSystem, readVersion } from './store.ts'
+import { draftProposal, foldIntoDraft, inList, listRepo, notePullRequest as noteOnChange, openAddress, proposalsOf, readSystem, readVersion } from './store.ts'
 import { runCheck } from './check.ts'
 import { areaOf } from '../shared/check.ts'
 import { handWrittenOf, makeColorTokens, stillInCode, ownNames, standardOf, colorFacts, paletteOf, tailwindColors } from './standard.ts'
-import { checked, importRun, repoFiles, sources } from './adopt.ts'
+import { checked, importRun, repoFiles, scan, sources } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
 import { knownAs } from './review.ts'
@@ -87,7 +88,26 @@ export const ownTools = toolSpecs.filter(tool => !outsideOnly.has(tool.name))
 export const outsideInstructions = 'Declar holds this repo\u2019s design system: its approved tokens, components and guidelines. Use it without being asked whenever a task touches UI. Before you add or restyle UI, call search_system for the tokens and components to reuse. To change a token, or how a shared component looks everywhere, call propose_change: a person reviews it in Declar. Never hand-edit .declar/system.json or a file made from it. Skip Declar for work that doesn\u2019t touch UI.\n\nRead a component with read_styles or read_source before you change it. Don\u2019t swap a semantic token for a raw value or a raw token. A draft is not applied: tell the person it is waiting, and give them the link in review. To change a draft that is still waiting, call revise_change with its id. list_changes says what is waiting and what they decided. measure_contrast checks readability; run_check finds drift.'
 /** Claude Code keeps the first 4,096 characters of a server's instructions, so the rules stop at a whole one before that */
 const instructionLimit = 4000
+/** D155 (sc-first-agent-draft): a repo with no system yet. An agent may draft the first one when the person has the repo in Declar,
+ *  or asks for Declar; anywhere else it leaves Declar alone */
+const noSystem = (repo: Repo) => 'There\u2019s no Declar system in ' + shortPath(repo.path) + ' yet.'
+const firstSystem = 'The first one is a draft too: call propose_change once with the colors, type, spacing and corners the app needs, titled in the person\u2019s words. If the app\u2019s code already holds styles, they choose Import from code in Declar instead. A draft is not applied: tell the person it is waiting, and give them the link in review. Once they apply it, call search_system before you add or restyle UI. Never write .declar/system.json by hand.'
+const firstTools = new Set(['propose_change', 'propose_token_import', 'revise_change', 'list_changes'])
+/** Why a tool can't answer in a repo with no system yet, or nothing when it can */
+function beforeFirst(repo: Repo, name: string) {
+  if (readSystem(repo).initialized) return undefined
+  if (!firstTools.has(name)) return noSystem(repo) + ' Draft the first one with propose_change, or open the folder in Declar to start one.'
+  if (!name.startsWith('propose_')) return undefined
+  // Two drafts of a first system can't both be applied: the second would be out of date
+  const drafts = proposalsOf(repo), waiting = drafts.find(item => item.status === 'pending')
+  if (waiting) return 'Not drafted. \u201c' + waiting.title + '\u201d is already waiting for the person\u2019s review, and nothing else can be drafted until they decide. If it is your draft, change it with revise_change (id ' + waiting.id + ').'
+  // They were offered the import and rejected it, so a fresh start is what they want
+  if (drafts.length) return undefined
+  const found = scan(repo)
+  return found.file && !found.unset ? 'Not drafted. ' + found.file + ' already holds this app\u2019s styles. Tell the person to open this folder in Declar and choose Import from code, so the system starts from what the app has.' : undefined
+}
 export function outsideText(repo: Repo) {
+  if (!readSystem(repo).initialized) return noSystem(repo) + (inList(repo) ? ' The person has this folder in Declar, so when a task touches UI, draft its design system first. ' : ' Leave these tools alone unless the person asks for Declar. If they do: ') + firstSystem
   const rules = rulesOf(repo)
   if (!rules) return outsideInstructions
   const lines = rules.split('\n'), more = '\nMore rules: search_system with kind guideline.'
@@ -577,6 +597,8 @@ export async function startMcp(repo: Repo, context: ToolContext = {}) {
         const agent = outside ? agentOf(client) : undefined
         const author = context.author || (agent ? agentNames[agent] : client) || 'External agent'
         if (agent) { try { recordCall(repo.path, agent, tool.name) } catch { /* a call never fails because the log can't be written */ } }
+        const early = outside && !isLibraryRepo(repo) ? beforeFirst(repo, tool.name) : undefined
+        if (early) throw new Error(early)
         const result = systemTool(repo, tool.name, data, { ...context, author, ...(outside ? { origin: { kind: 'agent' as const, agent: author, calls: calls.slice(-6) } } : {}), onProposal: () => { calls.length = 0 } })
         const line = said(tool.name, data)
         if (outside && line && calls.at(-1) !== line) calls.push(line)

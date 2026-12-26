@@ -225,12 +225,13 @@ export function followTo(end: RunEnd, now: { repo?: string; thread?: string; bef
 
 /** A new conversation's first turn (D086, sc-new-conversation): one Declar line of the project's real state and up to three
  *  next steps, the first filled. Pending changes ("Review <title>"), then findings (their fix label), then "Check the system";
- *  a system no app uses yet ends with "Connect to an app". Local: no agent call, and it goes once you send. */
-export function opener(input: { name: string; version: number; pending: { id: string; title: string }[]; findings: { id: string; label: string }[]; noApp: boolean }): ChatMessage {
+ *  a system no app uses yet ends with "Connect to an app". Before the first version only the waiting changes can be acted on
+ *  (`first`, sc-first-agent-draft). Local: no agent call, and it goes once you send. */
+export function opener(input: { name: string; version: number; pending: { id: string; title: string }[]; findings: { id: string; label: string }[]; noApp: boolean; first?: boolean }): ChatMessage {
   const steps = [
     ...input.pending.map(item => ({ icon: 'circle-dashed', label: 'Review ' + item.title, action: 'review:' + item.id })),
     ...input.findings.map(item => ({ icon: 'warning', label: item.label, action: 'finding:' + item.id })),
-    { icon: 'list-checks', label: 'Check the system', action: 'check' }
+    ...(input.first ? [] : [{ icon: 'list-checks', label: 'Check the system', action: 'check' }])
   ].slice(0, input.noApp ? 2 : 3)
   if (input.noApp) steps.push({ icon: 'app-window', label: 'Connect to an app', action: 'connect-app' })
   const state = input.version ? input.name + ' is on version ' + input.version + '.' : input.name + ' has no version yet.'

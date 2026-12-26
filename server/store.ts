@@ -133,6 +133,8 @@ export function listRepo(repo: Repo): 'listed' | 'trash' | undefined {
   })
   return 'listed'
 }
+/** Whether the person has this repo among their projects in Declar */
+export const inList = (repo: Repo) => settings().recent.some(item => item.id === repo.id)
 // The Declar that is open now, so an agent's reply can link to the change it drafted
 const openPath = join(dataPath, 'open.json')
 export const noteOpen = (url: string) => write(openPath, { url, pid: process.pid })
@@ -364,6 +366,11 @@ function assertCanonicalPath(repo: Repo) {
   if (existsSync(dir) && realpathSync(dir) !== dir) throw new Error('The .declar folder must be inside this repository.')
 }
 
+/** Declar started this system in a folder the person opened, so the folder is their app's, even while it holds nothing else (D155).
+ *  A folder Declar made for a system alone carries its own mark, which counts first (server/home.ts) */
+const startedHere = 'started-here.json'
+const noteStarted = (repo: Repo) => writeData(repo, startedHere, { since: new Date().toISOString() })
+export const wasStartedHere = (repo: Repo) => !!readData<unknown>(repo, startedHere, null)
 export function initSystem(repo: Repo, input: unknown) {
   withLock(area(repo, 'system.lock'), () => {
     assertCanonicalPath(repo)
@@ -372,6 +379,7 @@ export function initSystem(repo: Repo, input: unknown) {
     const system = validateSystem({ ...(initial.mode === 'starter' ? starterSystem : emptySystem(repo.name)), ...(initial.name ? { name: initial.name } : {}) })
     const text = formatLike(system, initial.mode === 'starter' ? starterText() : undefined)
     writeText(join(repo.path, systemFile), text)
+    noteStarted(repo)
     noteApproved(repo, text)
   })
   return workspace(repo)
@@ -774,6 +782,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       stillUsed(repo, edits)
       if (item.revertOf) namesStillUsed(repo, edits)
       putCode(edits, () => writeText(join(repo.path, systemFile), text))
+      if (!source.initialized) noteStarted(repo)
       noteApproved(repo, text)
       item.missed = missedNow(repo, item, updated, olderThan(source.proposals, item))
       // Next's dev server, off right now, starts with the styles it kept when the stylesheet and other files changed together. Saving

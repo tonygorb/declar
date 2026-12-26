@@ -99,19 +99,22 @@ export const noToolsLine = onMac ? 'Declar needs Apple’s command line tools to
  *  technical error goes to the server's log only; New project offers Choose another folder with it. */
 /** Declar's first turn in an empty system (sc-blank-overview, D056 as redone on #172-#175): one sentence, and every way to
  *  start sits here only, never on the page as well */
-/** A blank system's first turn; one inside an app has nothing to connect (sc-blank-overview-app) */
+/** The step that sets Declar up in the agent the person already codes with (D136, D155) */
+export const useItIn = (name: string) => ({ icon: 'plugs-connected', label: 'Use it in ' + name, action: 'outside-agents' })
+/** A blank system's first turn; one inside an app has nothing to connect, so it ends with `useIn`, the agent in the composer,
+ *  while no outside agent is set up (sc-blank-overview-app, sc-blank-overview-app-connect) */
 /** `unread`: the app's code holds a look Declar can't read, so an empty system says why it is (sc-blank-overview-unread) */
 /** `styles`: its stylesheet holds a look nobody imported yet, or an import was rejected: never "empty" (sc-import-rejected) */
 export type FoundStyles = { file: string; tokens: number; colorValues?: number; modes: string[] }
 export const holds = (found: FoundStyles) => found.file + ' holds ' + (found.colorValues ? found.colorValues.toLocaleString('en-US') + (found.colorValues === 1 ? ' color' : ' colors') : found.tokens.toLocaleString('en-US') + (found.tokens === 1 ? ' token' : ' tokens')) + (found.modes.length > 1 ? ' and a ' + found.modes.slice(1).join(' and ') + ' theme' : '')
-export const blankTurn = (name: string, inApp = false, unread?: { config?: string }, styles?: FoundStyles): ChatMessage => styles ? {
+export const blankTurn = (name: string, inApp = false, unread?: { config?: string }, styles?: FoundStyles, useIn?: string): ChatMessage => styles ? {
   role: 'assistant',
   text: `${name} has no system yet, but ${holds(styles)}. Import them, or tell me the look you want and I’ll draft it as one change.`,
   next: [{ icon: 'code', label: 'Import from code', action: 'import-code' }, { icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'add-token:color' }]
 } : ({
   role: 'assistant',
   text: `${unread ? unread.config ? `I can’t read ${name}’s colors yet: ${unread.config}.` : `I found no colors, sizes or fonts I can read in ${name}. I read variables in stylesheets, colors in a Tailwind config and tokens files, but not styles written inside scripts or HTML pages yet.` : `${name} is empty.`} Tell me the look you want and I’ll draft it as one change, or start another way.`,
-  next: [{ icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'add-token:color' }, ...(inApp ? [] : [{ icon: 'app-window', label: 'Connect to an app', action: 'connect-app' }])]
+  next: [{ icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'add-token:color' }, ...(!inApp ? [{ icon: 'app-window', label: 'Connect to an app', action: 'connect-app' }] : useIn && !unread ? [useItIn(useIn)] : [])]
 })
 export const noStartLine = 'Declar couldn’t start keeping versions in this folder.'
 
