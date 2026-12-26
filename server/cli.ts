@@ -4,7 +4,43 @@ import { appendFileSync, existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { exportSystem } from '../shared/system.ts'
 import { addAgentFolders, startAside } from './platform.ts'
-import { closeData, getRepo, readSystem, systemFile } from './store.ts'
+import { closeData, dataPath, getRepo, getSettings, openAddress, readSystem, rememberRepo, systemFile } from './store.ts'
+
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+
+/** Shows a page in the browser. DECLAR_OPEN_LOG takes the page instead, as in gh.ts */
+function show(url: string) {
+  if (process.env.DECLAR_OPEN_LOG) return appendFileSync(process.env.DECLAR_OPEN_LOG, url + '\n')
+  startAside(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open', [url])
+}
+
+/** The Declar that answers at an address, if what answers there is Declar */
+async function declarAt(url: string) {
+  try {
+    const boot = await (await fetch(url + '/api/boot', { signal: AbortSignal.timeout(3000), redirect: 'error' })).json() as { dataPath?: unknown; version?: unknown } | null
+    return typeof boot?.dataPath === 'string' && typeof boot.version === 'string' ? { url, dataPath: boot.dataPath, version: boot.version } : undefined
+  } catch { return undefined }
+}
+
+/** One Declar holds every project. When it is open already, on any port unless one is asked for, this folder opens in it. The two
+ *  share a data folder, so the project joins the list there: the open Declar takes no request for it, and no web page can send one */
+async function openInRunning(repo: ReturnType<typeof getRepo> | undefined, noRepo: string, port: number, asked: boolean, browser: boolean) {
+  const here = await declarAt('http://127.0.0.1:' + port), noted = asked ? undefined : openAddress()
+  const open = here?.dataPath === dataPath ? here : noted ? await declarAt(noted) : undefined
+  if (open?.dataPath !== dataPath) {
+    if (here) throw new Error('Another Declar is open at ' + here.url + ', with its own projects (its data is in ' + here.dataPath + '). Stop it, or pick another port with --port.')
+    return false
+  }
+  // Before the first run is over nothing joins the list (it asks which folder to open)
+  const added = getSettings().onboarded ? repo : undefined
+  if (added) rememberRepo(added)
+  const page = open.url + (added ? '/#/p/' + added.id : '')
+  console.log(['Declar ' + open.version + ' is already open', ...(added ? ['Project  ' + added.name] : []), 'Open     ' + page,
+    ...(added ? [] : [repo ? 'Answer its first questions, then add this folder with New project.' : 'This folder wasn’t added. ' + noRepo]),
+    ...(open.version === version ? [] : ['To use version ' + version + ', stop the open one with Ctrl+C in its terminal and run this again.'])].join('\n'))
+  if (browser) show(page)
+  return true
+}
 
 try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -15,18 +51,20 @@ try {
   const [action = 'open', format] = positionals
   // --help and --version, as every command-line tool answers them (beta sweep, 21 Dec: --help printed a parser error)
   if (values.version || action === 'version') {
-    process.stdout.write((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version + '\n')
+    process.stdout.write(version + '\n')
   } else if (values.help || action === 'help') {
-    process.stdout.write(['Usage: npx declarapp                        Open Declar for the Git repo in this folder',
+    process.stdout.write(['Usage: npx declarapp                        Open Declar with the app in this folder',
       '       npx declarapp export <json|css|md>   Print the system as DTCG JSON, CSS variables or Markdown',
       '       npx declarapp mcp                    The agent tools (your agent starts this, not you)',
+      '', 'One Declar holds all your projects. While it’s open, running this in another app’s folder adds that app to it.',
       '', 'Options: --port PORT (4370 unless given), --repo PATH, --no-browser, --version, --help', ''].join('\n'))
   } else {
     // Opening outside a Git repo still opens Declar, which says why on Home; the other commands need the repo
     const folder = values.repo || process.cwd()
     if (action === 'open' || action === 'mcp') closeData()
-    let repo: ReturnType<typeof getRepo> | undefined
+    let repo: ReturnType<typeof getRepo> | undefined, noRepo = ''
     try { repo = getRepo(folder) } catch (error) {
+      noRepo = (error as Error).message
       // A Library system's read-only copy lives in Declar's data folder, not a Git repo: its agent's tools serve it as it is
       const library = action === 'mcp' && values.repo ? await import('./library.ts') : undefined
       const id = library && resolve(values.repo!).startsWith(library.libraryRoot + sep) ? resolve(values.repo!).slice(library.libraryRoot.length + 1) : undefined
@@ -53,17 +91,14 @@ try {
       if (!values.dev && !existsSync(new URL('../dist-local/index.html', import.meta.url))) throw new Error('Run npm run build:local before opening Declar.')
       const port = Number(values.port ?? 4370)
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Enter a valid port.')
-      addAgentFolders()
-      const { url } = await (await import('./http.ts')).serve(repo, port, Boolean(values.dev), folder)
-      // What it prints at start (beta kit, frame b-beta-kit, terminal.txt): version, the system it found, where it opened, how to stop
-      const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
-      const system = repo && existsSync(join(repo.path, systemFile)) ? systemFile : 'none yet'
-      console.log(['Declar ' + version + ' · beta', 'System   ' + system, 'Open     ' + url, 'Stop     Ctrl+C'].join('\n'))
-      // DECLAR_OPEN_LOG takes the page instead of a browser, as in gh.ts
-      if (!values['no-browser'] && process.env.DECLAR_OPEN_LOG) appendFileSync(process.env.DECLAR_OPEN_LOG, url + '\n')
-      else if (!values['no-browser']) {
-        const browser = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open'
-        startAside(browser, [url])
+      // Port 0 is any free port, so it is always a new one; --dev runs this code, not the one that is open
+      if (values.dev || !port || !await openInRunning(repo, noRepo, port, values.port !== undefined, !values['no-browser'])) {
+        addAgentFolders()
+        const { url } = await (await import('./http.ts')).serve(repo, port, Boolean(values.dev), folder)
+        // What it prints at start (beta kit, frame b-beta-kit, terminal.txt): version, the system it found, where it opened, how to stop
+        const system = repo && existsSync(join(repo.path, systemFile)) ? systemFile : 'none yet'
+        console.log(['Declar ' + version + ' · beta', 'System   ' + system, 'Open     ' + url, 'Stop     Ctrl+C'].join('\n'))
+        if (!values['no-browser']) show(url)
       }
     } else throw new Error('Unknown command. Run npx declarapp --help for the commands.')
   }
@@ -71,7 +106,7 @@ try {
   // Plain words for the two mistakes a first run makes: a flag the parser doesn't know, a port already taken (beta sweep, 21 Dec)
   const { code, message, port } = error as { code?: string; message: string; port?: number }
   console.error(code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' ? 'Unknown option ' + (/'([^']+)'/.exec(message)?.[1] ?? '') + '. Run npx declarapp --help for the options.'
-    : code === 'EADDRINUSE' ? 'Port ' + port + ' is in use, so Declar may already be open at http://127.0.0.1:' + port + '. Stop the other one, or pick another port with --port.'
+    : code === 'EADDRINUSE' ? 'Port ' + port + ' is in use. Stop the program that uses it, or pick another port with --port.'
     : message)
   process.exitCode = 1
 }

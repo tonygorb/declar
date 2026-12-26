@@ -116,7 +116,7 @@ export function rememberRepo(repo: Repo) {
   withLock(join(dataPath, 'settings.lock'), () => {
     const value = settings()
     // Opening a folder that is in Trash takes it out again, with its history (D099)
-    write(settingsPath, { ...value, recent: [{ ...repo, opened: new Date().toISOString() }, ...value.recent.filter(item => item.id !== repo.id)].slice(0, 12), trash: (value.trash ?? []).filter(item => item.id !== repo.id) })
+    write(settingsPath, { ...value, recent: [{ ...repo, opened: new Date().toISOString() }, ...value.recent.filter(item => item.id !== repo.id)], trash: (value.trash ?? []).filter(item => item.id !== repo.id) })
   })
 }
 
@@ -129,7 +129,7 @@ export function listRepo(repo: Repo): 'listed' | 'trash' | undefined {
   if (now.trash?.some(item => item.id === repo.id)) return 'trash'
   withLock(join(dataPath, 'settings.lock'), () => {
     const value = settings()
-    if (!value.recent.some(item => item.id === repo.id)) write(settingsPath, { ...value, recent: [...value.recent.slice(0, 11), { ...repo, opened: new Date().toISOString() }] })
+    if (!value.recent.some(item => item.id === repo.id)) write(settingsPath, { ...value, recent: [...value.recent, { ...repo, opened: new Date().toISOString() }] })
   })
   return 'listed'
 }

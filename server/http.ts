@@ -63,6 +63,7 @@ const uploads = z.object({ files: z.array(z.object({ name: z.string().min(1).max
 
 const dist = fileURLToPath(new URL('../dist-local/', import.meta.url))
 const project = fileURLToPath(new URL('../', import.meta.url))
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
 const mime: Record<string, string> = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json' }
 
 // `current` is the repo Declar was started in. When the folder isn't a Git repo, Declar still opens (the sidebar stays usable),
@@ -117,7 +118,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         const file = join(testSites()!, testFavicon[1] + '.ico')
         return existsSync(file) ? res.writeHead(200, { 'Content-Type': 'image/png' }).end(readFileSync(file)) : res.writeHead(404).end()
       }
-      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current: opened() ?? { id: '', name: basename(startDir || ''), path: startDir || '', branch: '' }, ...(openError ? { openError } : {}), appRepo: resolve(project), ...getSettings(), dataPath, version: '0.1.0', ...(testSites() ? { favicons: '/api/test-favicon/' } : {}) })
+      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current: opened() ?? { id: '', name: basename(startDir || ''), path: startDir || '', branch: '' }, ...(openError ? { openError } : {}), appRepo: resolve(project), ...getSettings(), dataPath, version, ...(testSites() ? { favicons: '/api/test-favicon/' } : {}) })
       if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
       if (req.method === 'GET' && url.pathname === '/api/fonts') return json(res, await fontCatalog())
       if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects(opened()?.id))

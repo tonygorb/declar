@@ -99,7 +99,7 @@
    "steps": [
     {
      "title": "Run one command",
-     "text": "In a terminal, in your app's folder. Declar opens in your browser. No account.",
+     "text": "In a terminal, in any app's folder. One Declar holds all your projects: add more with New project. No account.",
      "shot": "first-terminal",
      "command": "npx declarapp"
     },
