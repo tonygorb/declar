@@ -9,9 +9,7 @@
 
 Declar reads the colors, fonts, spacing and components already in your app's code and puts them in one place. That's your design system: one list, each thing with a name, that every screen uses. Change a color once, and everything that uses it changes. You fix things with your own AI agent or by hand, and send the changes to GitHub as a pull request.
 
-**[Look around the demo](https://tonygorb.github.io/declar/).** There's nothing to install. Then [try it on your own app](#try-it).
-
-It's for apps built with Claude Code, Codex or another agent. It runs on your computer, needs no account, and is free and open source. It's in beta.
+**[Look around the demo](https://tonygorb.github.io/declar/)**, or run `npx declarapp` to [try it on your own app](#try-it).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/ask-light.webp#gh-light-mode-only" alt="Ask. Ask for a change. Review it first. Someone asked Declar to make the violet the same everywhere. Declar lists seven violets that become one color, named brand, and waits for Apply change." width="411">
@@ -28,86 +26,27 @@ It's for apps built with Claude Code, Codex or another agent. It runs on your co
   <img src="https://raw.githubusercontent.com/tonygorb/declar/main/docs/assets/publish-dark.webp#gh-dark-mode-only" alt="Publish. Your changes, as a draft pull request. Declar's Publish window: a title, the two files that change, and Create draft PR." width="411">
 </p>
 
-## Works in Claude Code and Codex
-
-Keep building where you build now. Ask Claude Code or Codex for a new screen, and it looks up your colors and components in Declar instead of making up new ones. Ask it to change a color or add one, and it prepares the change and gives you a link. You check the lines, click **Apply change**, and your app updates.
-
-To set it up, open **Settings › Outside agents** in Declar, click **Connect** next to your agent, and start a new chat. It can suggest changes to the system. Only you can apply or publish them. OpenCode and Grok Build connect too, but we've tried those less.
-
 ## Try it
 
-One Declar runs on your computer and holds all your projects. To set it up and add your first app, open Claude Code in that app's folder, or in an empty folder if the app is new. Copy this prompt and paste it in:
-
-```text
-Set up Declar on my computer. It's one free, open source app that holds the design systems of all my projects: https://github.com/tonygorb/declar
-
-1. Check for Git, and Node 24 (or 22.19 or later). If one is missing, tell me where to get it and stop.
-2. Use this folder as my first project. If it's my home folder, Desktop, Documents or Downloads, ask me which folder to use. If it doesn't use Git yet, run git init.
-3. Start Declar in the background and leave it running: npx -y declarapp@latest
-4. Give me its address, and ask if you should connect Declar to yourself for all my projects. Only if I say yes, run the command below. On Windows, point me to Settings > Outside agents in Declar instead.
-   Claude Code: claude mcp add declar --scope user -- npx -y declarapp@latest mcp
-   Codex: codex mcp add declar -- npx -y declarapp@latest mcp
-
-Don't change my app's files.
-```
-
-Then answer Declar's first questions in your browser. Once your agent is connected, start a new chat in the same folder and say what to build. On Windows, connect in **Settings › Outside agents** in Declar instead.
-
-If you use a terminal, you can start Declar yourself in a folder that uses Git:
-
 ```sh
-cd your-app
 npx declarapp
 ```
 
-Declar opens in your browser and asks a few short questions.
+Declar opens in your browser and asks a few short questions. Run it from any folder: one Declar holds all your projects, and **New project** adds the next one. It's free, open source and in beta, and you don't need an account.
 
-To add another app, click **New project** in Declar, or open a second terminal in the other app's folder and run `npx declarapp` there too. It opens in the Declar you already have.
+Would you rather have your agent do it? Paste this into Claude Code or Codex, in your app's folder:
 
-To look around first, [open the demo](https://tonygorb.github.io/declar/). There's nothing to install.
+```text
+Set up Declar for me. It's one app on my computer that holds all my projects.
+If this folder is for one app, even a new empty one, and has no Git yet, run git init.
+From here, run npx -y declarapp@latest in the background and give me its address.
+Then ask if you should connect to Declar. If I say yes, add it to your own settings
+as an MCP server for all my projects: npx -y declarapp@latest mcp
+```
 
-### If your app is in Lovable or Bolt
+You need [Git](https://git-scm.com) and [Node](https://nodejs.org) 24, or 22.19 or later. Your app needs to be a Git repo: if it isn't one yet, run `git init` in its folder. Is it in Lovable or Bolt? [Here's how to bring it over and send changes back](docs/lovable-and-bolt.md).
 
-Declar works on a copy of your app on your computer. GitHub passes changes between that copy and Lovable or Bolt, so start by connecting your project to GitHub.
-
-You need a free [GitHub](https://github.com) account, [GitHub Desktop](https://desktop.github.com), [Git](https://git-scm.com), [Node](https://nodejs.org), and Claude Code or Codex.
-
-1. **Connect your project to GitHub.** In Lovable, open **More › Developer › Git › GitHub** and click **Connect** (the first time, the button says **Add connection**). In Bolt, click the GitHub icon at the top right and choose **Log in to GitHub**. Install its GitHub app through the **Configure the GitHub App** link, then name your repository and click **Create repository**. If GitHub asks which repositories to allow, choose **Only select repositories**.
-2. **Copy it to your computer.** In GitHub Desktop, choose **File › Clone Repository**, pick your project and click **Clone**.
-3. **Open Declar.** Open the copied folder in Claude Code and paste [the prompt above](#try-it). Or, in GitHub Desktop, press **Ctrl** and the backtick key (above Tab on most keyboards). A terminal opens in your project's folder. Type `npx declarapp` and press Enter.
-4. **Send your changes back.** In Declar, click **Publish**, then **Create draft PR**, then **Open on GitHub**. Click **Ready for review**, **Merge pull request** and **Confirm merge**. Open your project in Lovable or Bolt and wait about a minute for the change to appear. If Lovable says **Preview is out of date**, click **Update preview**. In Lovable, your live site changes only when you publish it there again.
-
-After you merge, or change the app in Lovable or Bolt, click **Fetch origin** and then **Pull origin** in GitHub Desktop before you go back to Declar.
-
-A downloaded zip works too, once you run `git init` in its folder. But changes you make to it don't go back to Lovable or Bolt.
-
-### Guides
-
-Twelve short guides with pictures are inside Declar, from your first import to your first pull request. Click your name at the bottom left (on a phone, your initial at the top right) and choose **Guides**.
-
-## How it works
-
-### Bring it in
-
-Start from your code, and Declar reads what's already there: CSS variables, Tailwind colors and design tokens, in React and Vue apps. It can't read Sass variables or styles written inside scripts yet, and it lists components in React apps only. You can also bring a Figma file (`.fig`), a design tokens file (a list of named colors and sizes, often exported from a design tool), or links and pictures of things you like. With nothing yet, start from Primer (GitHub's own design system), Tailwind CSS, or blank.
-
-### See it as it is
-
-Your colors, type, spacing, corners, shadows and components, with the values your app uses today. Colors typed straight into a screen show up too, marked as not in the system yet. Those are the strays: they won't follow a change until you move them in, and in some apps Declar can move some of them for you (see [Fix it](#fix-it)).
-
-Declar can also open your app and take a picture of each page it finds. When pages need a sign-in, you sign in yourself, in a window Declar opens. If a page is left out, Declar says why.
-
-Your components can work live inside Declar, so you can click them and try their variants. For that, Declar runs a copy of your app, and Claude Code or Codex writes a small example of each component, using your plan. Declar asks you once per project. After that, new and changed components get an example without asking again. It works in most React apps made with Next.js or Vite, including new Lovable apps. If a component can't be shown, Declar says why.
-
-**Check** looks for problems and can draft fixes for most of them:
-
-- text without enough contrast to read easily
-- values typed by hand in your stylesheets where the system already has one
-- values that repeat, or that nothing uses
-
-### Fix it
-
-Ask in your own words:
+## Ask for it
 
 > Make it orange.
 
@@ -115,34 +54,39 @@ Ask in your own words:
 
 > Clean up my colors.
 
-> Clean up my components.
+Your agent drafts the change, and Declar shows it to you first, down to the line of code. Nothing changes in your files until you click **Apply change**, and **Revert** takes it back. You can also skip the agent and edit a value yourself. Those edits save right away.
 
-Your agent drafts the change, and Declar shows it to you first, down to the line of code. Nothing changes in your files until you click **Apply**, and **Revert** takes it back.
+When it looks right, **Publish** opens a draft pull request on GitHub. Your main branch stays as it is until you merge.
 
-You can also skip the agent and edit a value yourself. Your own edits save right away, and you can revert those too.
+## Keep building where you build now
 
-The last two examples change your app's own code, so for now they only work in some apps:
+Connect Claude Code or Codex once, in **Settings › Outside agents**. Ask it for a new screen, and it looks up your colors and components in Declar instead of making up new ones. It can suggest changes to the system. Only you can apply or publish them. OpenCode and Grok Build connect too, but we've tried those less.
 
-- **Colors:** in apps that use Tailwind, Declar can give names to colors you typed into classes again and again.
-- **Sizes and components:** Declar can also name text sizes, spacing, corners, shadows and borders, and turn parts written out three or more times, such as the same button, into one component. For now this needs a Mac and a React app made with Next.js, Vite or Create React App, with its packages installed. Declar tries these changes in a temporary copy of your app first and compares the pages it can open. We haven't tried this part on new Lovable apps yet.
+## What works today, and what doesn't yet
 
-How much changes depends on your app. A name may reach only some of the places, and Declar shows how many and why. If it changes nothing, it tells you why. In other apps, Declar leaves that code as it is.
+- **Reading your code:** CSS variables, Tailwind colors and design tokens, in React and Vue apps. Not Sass variables or styles written inside scripts yet. Components are listed in React apps only.
+- **Other ways to start:** a Figma file (`.fig`), a design tokens file, links and pictures of things you like, Primer (GitHub's own design system), Tailwind CSS, or blank.
+- **Components you can click:** in most React apps made with Next.js or Vite, including new Lovable apps. Declar runs a copy of your app, and your agent writes a small example of each component, using your plan. It asks you once per project.
+- **Pictures of your pages:** Declar opens your app and takes them. It needs Google Chrome or Microsoft Edge. When pages need a sign-in, you sign in yourself, in a window Declar opens.
+- **Check:** finds text that's hard to read, values typed by hand, and values that repeat or that nothing uses. It can draft a fix for most of them.
+- **Cleaning up colors in your code:** in apps that use Tailwind, Declar can name the colors you typed into classes again and again.
+- **Cleaning up sizes and repeated components:** only on a Mac for now, in React apps made with Next.js, Vite or Create React App. We haven't tried it on new Lovable apps yet.
 
-### Ship it
+How much a cleanup changes depends on your app. Declar shows how many places it reaches, and why it leaves the others.
 
-**Publish** puts your changes on a new branch and opens a draft pull request on GitHub. Your main branch stays as it is until you merge.
+It's built on a Mac and tested most there. The automatic tests also pass on Windows and Linux, but few people have used it there yet. When something breaks or doesn't make sense, please [open an issue](https://github.com/tonygorb/declar/issues).
 
 ## What stays yours
 
-- **Your system** is one file in your repo, `.declar/system.json`. When you change it, Declar updates the matching lines in your stylesheet too. Take it out any time as CSS, as [design tokens](https://www.designtokens.org), or as a DESIGN.md your agent can read: `npx declarapp export css`, `json` or `md`.
+- **Your system** is one file in your repo, `.declar/system.json`. Take it out any time with `npx declarapp export css`, `json` or `md`.
 - **Your conversations and drafts** stay in a folder on your computer. Declar collects no usage data.
 - **What you ask** goes to the agent you picked, on your own sign-in and plan. So does the code of your components when it writes examples, and pictures of a page that changed, so it can say what's different. Pages behind a sign-in are never sent for that. Declar itself goes online only for things you use: links you add, fonts and GitHub.
 
-## Before you start
+## Good to know
 
-You need [Git](https://git-scm.com) and [Node](https://nodejs.org) 24, or 22.19 or later. If your app isn't a Git repo yet, run `git init` in its folder first. Declar opens at http://127.0.0.1:4370, and Ctrl+C in the terminal where you started it stops it. Your projects are still there the next time. To get the newest version later, run `npx declarapp@latest`; the [changelog](CHANGELOG.md) says what's new. Publish uses GitHub's own tool, `gh`, and Declar offers to install it if you don't have it. Pictures of your pages need Google Chrome or Microsoft Edge.
+Declar runs at http://127.0.0.1:4370, and Ctrl+C in its terminal stops it. Your projects are still there the next time. `npx declarapp@latest` gets the newest version, and the [changelog](CHANGELOG.md) says what's new. Twelve short guides with pictures are inside Declar: click your name and choose **Guides**.
 
-This is a beta. Declar is built on a Mac and tested most there. Its automatic tests also pass on Windows and Linux, but few people have used it there yet. When something breaks or doesn't make sense, please [open an issue](https://github.com/tonygorb/declar/issues). We aren't taking outside code yet, and [CONTRIBUTING.md](CONTRIBUTING.md) says why. For a security problem, see [SECURITY.md](SECURITY.md).
+We aren't taking outside code yet, and [CONTRIBUTING.md](CONTRIBUTING.md) says why. For a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 
