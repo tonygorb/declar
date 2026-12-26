@@ -8,7 +8,7 @@ import { Children, Fragment, createContext, isValidElement, useCallback, useCont
 import { createPortal } from 'react-dom'
 import { clashingFolders, initialOf, projectMarks, type Project, type ProviderState } from '../../shared/workspace.ts'
 import { AgentMark, Icon, Logo, Wordmark, type AgentName } from './icons.tsx'
-import { go, href, type Area, type Route, areas, viewsOf } from './route.ts'
+import { go, href, type Area, areas, viewsOf } from './route.ts'
 
 // The name is Declar's own and leads everywhere (D063): asked in the first run, kept on this computer. The avatar is a rounded
 // square with the name's initial until a photo is added (here, or GitHub's once connected); with no name yet, a user icon.
@@ -26,8 +26,8 @@ export function Photo({ account }: { account: Account }) {
 /** The project's square: its picked color (sc-project-color), else its system's own, else gray */
 export const squareOf = (project?: Project) => project?.mark ? projectMarks[project.mark] : project?.colors[0] || 'var(--ink-4)'
 
-/** Where the logo leads. The browser demo shows the example system and the Library only (D150): no Home, Projects, Settings or account */
-const homeRoute: Route = isPublic ? { page: 'project', id: 'example', area: 'overview' } : { page: 'home' }
+/** Where a project's row leads: in the browser demo the example's screens, where its two examples show (D150) */
+const projectArea: Area = isPublic ? 'preview' : 'overview'
 export const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boolean).join(' ')
 
 // ---------- Outside a project (D027, Surf): the open sidebar
@@ -56,10 +56,10 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
   return <nav className="d-side" aria-label="Declar">
     {/* Design b-beta-label (19 Dec): the system's .d-tag "Beta" 10 px after the wordmark, plain text, no tip (15:58).
         It sits beside the Home link, not inside it. Remove it when Declar leaves beta. */}
-    <div className="brand-row"><a className="brand" href={href(homeRoute)} aria-label={isPublic ? 'Declar Starter' : 'Declar, Home'}><span className="mark"><Logo size={14} /></span><Wordmark /></a>
+    <div className="brand-row"><a className="brand" href={href({ page: 'home' })} aria-label="Declar, Home"><span className="mark"><Logo size={14} /></span><Wordmark /></a>
       <span className="d-tag">Beta</span></div>
     {nv('search', 'magnifying-glass', 'Search', '#', onSearch)}
-    {!isPublic && nv('home', 'house', 'Home', href({ page: 'home' }))}
+    {nv('home', 'house', 'Home', href({ page: 'home' }))}
     {!isPublic && nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
     {/* D127 (21 Dec): Library is the last item of the top group; only the account stays at the bottom */}
     {nv('library', 'books', 'Library', href({ page: 'library' }))}
@@ -68,7 +68,7 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
     <div className="pjs">{projects.map(project => project.id === renaming ? <div key={project.id} className="pj is-ren">
       <i className="dot" style={{ background: squareOf(project) }} /><SideRename project={project} done={name => onRenamed?.(project, name)} />
       {project.pending > 0 && <span className="badge" title={project.pending + ' pending'}>{project.pending}</span>}</div>
-      : <a key={project.id} className={cx('pj', project.id === current && 'on', project.id === context && 'is-ctx')} href={href({ page: 'project', id: project.id, area: 'overview' })}
+      : <a key={project.id} className={cx('pj', project.id === current && 'on', project.id === context && 'is-ctx')} href={href({ page: 'project', id: project.id, area: projectArea })}
       aria-haspopup={onContext ? 'menu' : undefined} aria-expanded={onContext ? project.id === context : undefined}
       {...(onContext ? rowMenu(project) : {})}
       onClick={onContext && (event => { if (event.ctrlKey && !event.metaKey) { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget) } })}
@@ -78,7 +78,9 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
       {project.pending > 0 && <span className="badge" role="status" aria-label={project.pending + (project.pending === 1 ? ' pending change' : ' pending changes')} title={project.pending + ' pending'}>{project.pending}</span>}</a>)}</div>
     <span className="sp" style={{ flex: 1 }} />
     {/* The name; with none, the GitHub login; with neither, Add your name, which opens Profile (build-questions, 12 Dec 23:15) */}
-    {isPublic ? onTheme && <button className="nv mode" onClick={onTheme}><Icon name="moon" /><Icon name="sun" />Light or dark</button> : account && !account.name ? <button className="acct" onClick={onAddName}><span className="d-av"><Photo account={account} /></span>Add your name</button>
+    {isPublic ? <>{onTheme && <button className="nv mode" onClick={onTheme}><Icon name="moon" /><Icon name="sun" />Light or dark</button>}
+      {/* The demo has no account to open, so the person is a picture, not a button (D150) */}
+      <div className="acct still"><span className="d-av" aria-hidden="true"><Photo account={account} /></span>{account?.name}</div></> : account && !account.name ? <button className="acct" onClick={onAddName}><span className="d-av"><Photo account={account} /></span>Add your name</button>
       : <button className={cx('acct', accountOpen && 'is-open')} onClick={onAccount} aria-expanded={accountOpen} aria-label="Account"><span className="d-av"><Photo account={account} /></span>{account?.name}</button>}
   </nav>
 }
@@ -90,14 +92,14 @@ export function Rail({ on, account, onSearch, onAccount, onConversation, news }:
   const ri = (key: string, icon: string, title: string, to?: string, action?: () => void) =>
     <a className={cx('d-ri', on === key && 'on')} title={title} aria-label={title} href={to || '#'} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} /></a>
   return <nav className="d-rail" aria-label="Declar">
-    <a className="mark" href={href(homeRoute)} title={isPublic ? 'Declar Starter' : 'Home'} aria-label={isPublic ? 'Declar Starter' : 'Declar, Home'}><Logo size={14} /></a>
+    <a className="mark" href={href({ page: 'home' })} title="Home" aria-label="Declar, Home"><Logo size={14} /></a>
     <button className="d-ri conv" title={'Conversation (' + keys('J') + ')'} aria-label="Conversation" onClick={onConversation}><Icon name="chat-teardrop-text" />{news && <i className="cdot" />}</button>
     {ri('search', 'magnifying-glass', 'Search (' + keys('K') + ')', undefined, onSearch)}
-    {!isPublic && ri('home', 'house', 'Home', href({ page: 'home' }))}
-    {isPublic ? ri('projects', 'squares-four', 'Example system', href(homeRoute)) : ri('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
+    {ri('home', 'house', 'Home', href({ page: 'home' }))}
+    {isPublic ? ri('projects', 'squares-four', 'Example system', href({ page: 'project', id: 'example', area: projectArea })) : ri('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
     {ri('library', 'books', 'Library', href({ page: 'library' }))}
     <span className="sp" />
-    {!isPublic && <button className="d-av" onClick={onAccount} aria-label="Account"><Photo account={account} /></button>}
+    {isPublic ? <span className="d-av" role="img" aria-label={account?.name}><Photo account={account} /></span> : <button className="d-av" onClick={onAccount} aria-label="Account"><Photo account={account} /></button>}
   </nav>
 }
 

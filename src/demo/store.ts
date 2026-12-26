@@ -4,6 +4,8 @@ import { starterSystem } from '../../shared/starter.ts'
 import { defaultProfile, type Profile, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
 
 export const demoRepo: Repo = { id: 'example', path: 'declar/example', name: 'declar/example', branch: 'main' }
+/** Who the demo's account is: a made-up person, from the example app's own screens */
+export const demoPerson = { name: 'Lena Park' }
 export type DemoState = { workspace: Workspace; threads: Thread[] }
 const startState = (): DemoState => ({ workspace: { repo: demoRepo, initialized: true, revision: 'demo-start', system: structuredClone(starterSystem), proposals: [] }, threads: [] })
 let now = startState()

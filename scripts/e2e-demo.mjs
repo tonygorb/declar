@@ -1,5 +1,5 @@
 // The browser demo (D085, D150) end to end: the demo build (npm run build first) served by vite preview, from a wide desktop to a
-// small phone. The demo is the example system and the Library, with two written examples to play. At each size it opens on the example's screens (Preview) with the bar and Declar's
+// small phone. The demo is Home, the example system and the Library, with two written examples to play. At each size it opens on the example's screens (Preview) with the bar and Declar's
 // opening line; every page opens on its own, with no dialog; light and dark works; and every try to change something (Check,
 // Publish, a message, Add, Save on a token, Remove, rename, Duplicate) opens the one dialog and
 // changes nothing. No /api request leaves the browser. Needs Google Chrome.  node scripts/e2e-demo.mjs [1440x900]
@@ -24,8 +24,8 @@ const failures = []
 const expect = (ok, what) => { if (!ok) failures.push(what) }
 const title = 'This runs on ' + yours
 const pages = ['overview', 'color', 'color/tokens', 'color/contrast', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', 'components', 'guidelines', 'preview', 'changes/all']
-// Every other address of the app leads back to the example's screens: the demo has no Home, Projects, Settings or first run
-const left = ['#/', '#/projects', '#/projects/trash', '#/guides', '#/settings/profile', '#/settings/agents', '#/welcome', '#/first/1']
+// Every other address of the app leads back to the example's screens: the demo has no Projects, Settings or first run
+const left = ['#/projects', '#/projects/trash', '#/guides', '#/settings/profile', '#/settings/agents', '#/welcome', '#/first/1']
 const browser = await chromium.launch({ channel: 'chrome' })
 const run = async ([width, height]) => {
     const at = width + 'x' + height + ': '
@@ -67,7 +67,9 @@ const run = async ([width, height]) => {
         const bar = document.querySelector('.demo, .phone .top'); return [...bar.querySelectorAll('button')].map(b => mid(bar)[1] - mid(b)[1]) })
       expect(middle.every(n => Math.abs(n) <= 0.5), at + 'the bar’s buttons are centered: ' + middle.join(', '))
       if (!compact) expect(await bar.getByRole('button').count() === 2 && await bar.getByText('Reload to start over.', { exact: false }).isVisible() && await bar.getByRole('button', { name: 'Run it on ' + yours }).isVisible(), at + 'the bar has light and dark, and its one button')
-      expect(!await page.locator('.d-av, .acct').count(), at + 'no account')
+      // The person is a picture: nothing to press, so nothing that would lead to an account or Settings (D150)
+      if (!compact) expect(await page.locator('.d-rail .d-av').evaluate(e => e.tagName === 'SPAN' && e.tabIndex < 0 && e.textContent === 'L').catch(() => false), at + 'the avatar is a picture in the rail')
+      expect(!await page.locator('button.d-av, button.acct').count(), at + 'no account to open')
       const right = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
       // Every diff (D105): below 600, one 32px number column (the new line's, or the old one for a deleted line), a 16px mark,
       // then the code, as GitHub's mobile diff (sc-phone-change-diff); two 44px columns and a 20px mark above it (sc-change)
@@ -166,10 +168,30 @@ const run = async ([width, height]) => {
       await goTo('#/library')
       if (compact) await page.getByRole('button', { name: 'Sidebar' }).click()
       const side = await page.locator('.d-side a').evaluateAll(links => links.map(a => a.textContent || a.getAttribute('aria-label')))
-      expect(JSON.stringify(side) === '["Declar Starter","Search","Library","Declar Starter"]', at + 'the sidebar has Search, Library and the example: ' + side.join(', '))
+      expect(JSON.stringify(side) === '["Declar, Home","Search","Home","Library","Declar Starter"]', at + 'the sidebar has Search, Home, Library and the example: ' + side.join(', '))
       expect(!await page.getByRole('button', { name: 'New project' }).count(), at + 'no New project')
-      await page.locator('.d-side .pj').click(); await page.waitForURL(/#\/p\/example\/overview/, { timeout: 8000 })
+      const person = page.locator('.d-side .acct'), here = page.url()
+      expect(await person.evaluate(e => e.tagName === 'DIV' && getComputedStyle(e).cursor === 'default' && !e.querySelector('button, a, [tabindex]')) && await person.innerText().then(t => t.replace(/\s+/g, ' ').trim()) === 'L Lena Park', at + 'the person at the sidebar’s foot is a picture and a name')
+      await person.click(); await page.waitForTimeout(200)
+      expect(page.url() === here && !await page.locator('[role="dialog"], [role="menu"], .acct-pop').count(), at + 'pressing the person opens nothing')
+      await page.locator('.d-side .pj').click(); await page.waitForURL(/#\/p\/example\/preview$/, { timeout: 8000 })
+      // Home, as in the app: every way in answers, and a message stays typed
+      const home = async () => { if (compact) await page.getByRole('button', { name: 'Sidebar' }).click(); await page.locator(compact ? '.d-side .nv' : '.d-rail a').and(page.getByRole('link', { name: 'Home', exact: true })).click(); await page.locator('.home h1', { hasText: 'Start a design system' }).waitFor({ timeout: 8000 }) }
+      step = 'Home'
+      await home()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), at + 'Home stays inside the window')
+      for (const way of ['Start blank', 'Import from code', 'Start from GitHub', 'Import from Figma', 'Start from references']) { step = 'Home, ' + way; await page.getByRole('button', { name: way, exact: true }).click(); await mac(way) }
+      step = 'Home, Start from the Library'
+      await page.getByRole('button', { name: step.slice(6), exact: true }).click(); await page.waitForURL(/#\/library$/, { timeout: 8000 }); expect(!await dialog.count(), at + 'the Library opens without the dialog')
+      step = 'Home, a message'
+      await goTo('#/')
+      const look2 = page.getByRole('textbox', { name: 'Describe your app’s look' })
+      await look2.fill('A calm look for a bank'); await look2.press('Enter'); await mac('a message on Home')
+      expect(await look2.inputValue() === 'A calm look for a bank', at + 'Home keeps the message as typed')
+      expect(JSON.stringify(await page.locator('.home').evaluate(h => [...h.children].map(e => e.className || e.tagName))) === '["H1","d-tray","hstarts"]', at + 'Home has the app’s own parts and nothing more: ' + await page.locator('.home').evaluate(h => [...h.children].map(e => e.className || e.tagName).join()))
+      await page.reload(); await page.locator('.home').waitFor({ timeout: 10000 })
       step = 'search'
+      await goTo('#/p/example/overview')
       await page.locator('h1', { hasText: 'Declar Starter' }).waitFor({ timeout: 10000 })
       for (const [typed, address] of [['space.4', '#/p/example/spacing/space.4'], ['amber.400', '#/p/example/color/tokens/amber.400']]) {
         await page.keyboard.press('ControlOrMeta+k')

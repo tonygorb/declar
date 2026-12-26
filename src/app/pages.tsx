@@ -20,6 +20,7 @@ import { allFrom } from './found.ts'
 import type { Part } from '../../shared/standard.ts'
 import { InfoTip } from './info-tip.tsx'
 import { Dialog, Popover, cx, toast, useCompact, useDiscard, useExit, useRowMenu } from './shell.tsx'
+import { openMac } from '../demo/mac.ts'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Chips, PlusMenu, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { Empty } from './states.tsx'
@@ -55,7 +56,7 @@ export type Way = typeof ways[number]['id']
 
 export function Home({ greet, engine, projects = [], onWay, onPrompt, onFiles, onMention }: { /** The first arrival after the first run: Welcome, <name> (sc-first-run-home) */ greet?: string; engine: ReactNode; projects?: Project[]; onWay: (way: Way) => void
   /** Mention: the @ entry picker, as in the chat (D101: the + menu is the same on Home, chat and first run) */ onMention?: () => void
-  /** Send: Start from references, with the screenshots attached here */ onPrompt: (text: string, images: File[]) => void; onFiles?: (files: { file: File; path: string }[]) => void }) {
+  /** Send: Start from references, with the screenshots attached here; false keeps the message as typed */ onPrompt: (text: string, images: File[]) => void | false; onFiles?: (files: { file: File; path: string }[]) => void }) {
   const [text, setText] = useState('')
   const [over, setOver] = useState(false)
   // D101: Home's composer always sits in the tray, as Surf's Home. Files dropped or added wait as chips in the message; Send opens
@@ -64,17 +65,18 @@ export function Home({ greet, engine, projects = [], onWay, onPrompt, onFiles, o
   const [capped, setCapped] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const take = async (found: { file: File; path: string }[]) => {
+    if (isPublic) return openMac()
     const chips = await Promise.all(found.map(async ({ file }) => ({ chip: isImage(file) ? await readImage(file) : { key: 'file:' + crypto.randomUUID(), name: file.name }, file })))
     setItems(current => { const next = addWhatFits(current.map(item => item.chip), chips.map(item => item.chip)); setCapped(next.refused); return next.items.map(chip => current.find(item => item.chip.key === chip.key) ?? chips.find(item => item.chip.key === chip.key)!) })
   }
-  const pick = useCallback(() => picker.current?.click(), [])
+  const pick = useCallback(() => isPublic ? openMac() : picker.current?.click(), [])
   useAddFilesKey(pick)
   const imports = items.filter(item => !isImage(item.file))
   const canSend = !!text.trim() || items.length > 0
   const send = () => {
     if (!canSend) return
     if (imports.length) onFiles?.(imports.map(item => ({ file: item.file, path: item.file.name })))
-    else onPrompt(text, items.map(item => item.file))
+    else if (onPrompt(text, items.map(item => item.file)) === false) return
     setText(''); setItems([]); setCapped(false)
   }
   // On a phone nothing is dropped: the hint reads Add (sc-phone-home, build questions 16 Dec 23:40); desktop keeps its line

@@ -43,6 +43,7 @@ import { useSkeleton } from './skeleton.ts'
 import { DemoBar, DemoTry, MacDialog } from '../demo/bar.tsx'
 import { nextFor, libraryOpening, opening, previewLine, scripted } from '../demo/script.ts'
 import { MacOnly, macEvent, openMac } from '../demo/mac.ts'
+import { demoPerson } from '../demo/store.ts'
 import './hub/screens.css'
 import './hub/frames.css'
 import './app.css'
@@ -196,8 +197,9 @@ function App() {
     }).catch(e => setLoadError((e as Error).message))
     void loadProjects(); loadConnections()
   }, [])
-  // The demo is the example system and the Library (D150): it opens on the example's screens (sc-demo-overview), and so does any other address
-  const demoAway = isPublic && route.page !== 'project' && route.page !== 'library'
+  // The demo is Home, the example system and the Library (D150): it opens on the example's screens (sc-demo-overview), and so does any
+  // address it leaves out
+  const demoAway = isPublic && (!location.hash || route.page !== 'home' && route.page !== 'project' && route.page !== 'library')
   useEffect(() => {
     if (demoAway) history.replaceState(null, '', href({ page: 'project', id: 'example', area: 'preview' })), dispatchEvent(new HashChangeEvent('hashchange'))
   }, [demoAway])
@@ -320,7 +322,7 @@ function App() {
   const github = connections?.github.state === 'ready' ? connections.github.account : undefined
   // The name leads (D063); someone onboarded before Declar asked for a name shows their GitHub login until they add one
   const gh = connections?.github.state === 'ready' ? connections.github : undefined
-  const account = boot ? { name: profile.name || (gh?.account ? '@' + gh.account : ''), photo: profile.photo || gh?.avatar } : undefined
+  const account = isPublic ? demoPerson : boot ? { name: profile.name || (gh?.account ? '@' + gh.account : ''), photo: profile.photo || gh?.avatar } : undefined
   const compact = useCompact()
   const folded = useFolded()
   // A phone that turns or unfolds keeps what you were looking at: the conversation stays open, the page stays the page (test round
@@ -407,7 +409,7 @@ function App() {
     // (D045, design 15 Dec 23:45); any other change opens on its own page
     if (drafted) { setFollow(''); go(drafted.origin?.kind === 'references' || drafted.origin?.kind === 'described' ? { page: 'project', id: projectId, area: 'overview' } : { page: 'project', id: projectId, area: 'changes', view: 'all', entry: follow }) }
   }, [follow, workspace, projectId])
-  const engine = <EnginePicker value={profile.provider} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))} onPick={setProvider} />
+  const engine = <EnginePicker value={profile.provider} connections={isPublic ? undefined : connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))} onPick={setProvider} />
 
   // Leaving the first run (sc-first-run-handoff, build questions 15 Dec 16:30): saved as onboarded first, then one 160 ms
   // cross-fade straight to where the pick leads (never Home on the way); a dialog there opens once the fade is done, with its
@@ -974,7 +976,7 @@ function App() {
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
     // Home is Home wherever Declar was started: a folder that isn't a Git repo is fine for looking around (15 Dec QA;
     // skipping the repo lands here, D068); only a project that can't be read says Couldn't open
-    else body = <Home greet={greet ? profile.name.trim() || undefined : undefined} engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { setSeed(images); openNew('references') }} onFiles={found => files.open(found)} />
+    else body = <Home greet={greet ? profile.name.trim() || undefined : undefined} engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { if (isPublic) { openMac(); return false } setSeed(images); openNew('references') }} onFiles={found => files.open(found)} />
     screen = compact
       ? <PhoneShell title={({ trash: 'Trash', home: 'Home', projects: 'Projects', library: 'Library', settings: 'Settings' } as Record<string, string>)[route.page]} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>

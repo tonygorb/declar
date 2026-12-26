@@ -31,6 +31,8 @@
 /* Beside a rail the examples are one row under the screens */
 .page > .d-try { position: relative; z-index: 5; background: var(--page); display: flex; align-items: center; padding: var(--space-3) var(--space-6); box-shadow: inset 0 1px 0 var(--line); }
 .page > .d-try > span { margin-right: auto; } .page > .d-try .d-btn { height: 36px; padding: 0 var(--space-4); }
+/* The demo's person opens nothing, so nothing moves under the pointer */
+.d-side .acct.still, .d-side .acct.still:hover { background: none; color: var(--ink-2); cursor: default; }
 @media (max-width: 599px) {
   .demo-on .phone { height: 100dvh; } .demo-on > .scrim { top: 0; }
   /* Declar's words end right above the examples, as they do above the message box on a wider window */
