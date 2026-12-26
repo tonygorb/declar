@@ -18,7 +18,7 @@ import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Change, Proposal } from '../shared/system.ts'
 import { revisionIssues, type RevisionAsk } from '../shared/revision.ts'
 import { shortPath } from '../shared/platform.ts'
-import { agentNames, agentOf, readOnlyTools, recordCall } from './agents.ts'
+import { agentNames, agentOf, readOnlyTools, recordCall, type NotServed } from './agents.ts'
 import { draftProposal, foldIntoDraft, inList, listRepo, notePullRequest as noteOnChange, openAddress, proposalsOf, readSystem, readVersion } from './store.ts'
 import { runCheck } from './check.ts'
 import { areaOf } from '../shared/check.ts'
@@ -95,6 +95,9 @@ const firstSystem = 'The first one is a draft too: call propose_change once with
 const offer = ' When a task builds UI, such as a page, a screen or a component, ask the person once, before you write any of it: \u201cWant me to start a design system in Declar?\u201d Then wait for the answer. If they say no, build it without Declar and don\u2019t bring Declar up again in this chat. If the task isn\u2019t about UI, don\u2019t mention Declar. After a yes: '
 /** The same offer in a folder without Git, which Declar needs. The tools answer in this chat once git init has run */
 const offerNoGit = offer + 'first list what this folder holds, and don\u2019t run git init before you have. If it is empty or holds only this app, run git init in it. If it holds other projects or is a home folder, leave it as it is and tell the person to start a new chat in a folder of the app\u2019s own. ' + firstSystem
+/** In a home folder, or one that holds other projects: Git never starts there, so the way on is a folder of the app's own */
+const offerShared = offer + 'never run git init in this folder, because it holds more than this app. Tell the person to start a new chat in a folder of the app\u2019s own, and don\u2019t build here until they have answered.'
+const sharedReason = (reason: string) => reason + ' It holds more than one app, so don\u2019t run git init here. Tell the person to start a new chat in a folder of the app\u2019s own.'
 const firstTools = new Set(['propose_change', 'propose_token_import', 'revise_change', 'list_changes'])
 /** Why a tool can't answer in a repo with no system yet, or nothing when it can */
 function beforeFirst(repo: Repo, name: string) {
@@ -600,14 +603,15 @@ function answer(mcp: McpServer, calls: string[], repo: Repo, context: ToolContex
     return { isError: true, content: [{ type: 'text' as const, text: error instanceof Error ? error.message : 'The tool failed.' }] }
   }
 }
-type Served = { repo: Repo; pin?: number } | { reason: string; noGit?: boolean }
+type Served = { repo: Repo; pin?: number } | NotServed
 /** Each call looks at the folder again, so a folder that got Git during the chat is served without a new one */
-export async function startMcpWithout(first: { reason: string; noGit?: boolean }, again: () => Served) {
+export async function startMcpWithout(first: NotServed, again: () => Served) {
   // Said when it connects, so an agent in a repo without a system doesn't call fourteen tools to learn it
-  const mcp = new McpServer({ name: 'Declar', version: '0.1.1' }, { instructions: first.reason + (first.noGit ? offerNoGit : ' Leave these tools alone unless the person asks about Declar.') })
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.1' }, { instructions: first.reason + (first.noGit === 'own' ? offerNoGit : first.noGit ? offerShared : ' Leave these tools alone unless the person asks about Declar.') })
   const calls: string[] = []
   for (const tool of outsideTools) mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, (data: unknown) => {
-    const now = again()
+    // Git started in a shared folder all the same is still not this app's repo: nothing is drafted for it
+    const now: Served = first.noGit === 'shared' ? { reason: sharedReason(first.reason) } : again()
     return 'repo' in now ? answer(mcp, calls, now.repo, now.pin ? { pin: now.pin } : {}, tool.name, data) : { isError: true, content: [{ type: 'text' as const, text: now.reason }] }
   })
   await mcp.connect(new StdioServerTransport())

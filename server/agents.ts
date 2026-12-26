@@ -1,7 +1,7 @@
 // Outside agents (Claude Code, Claude Desktop, Codex, Grok Build, OpenCode) that work in a project through Declar's MCP server (design flow "Outside agents").
 // Connect writes the agent's own config; the config calls the `declar` command, which Declar installs once as a small script.
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join, relative, sep } from 'node:path'
 import { inside, launch, replaceFile, which, windows } from './platform.ts'
@@ -402,13 +402,29 @@ export function pinOf(app: string, systemPath?: string): AppPin | undefined {
   if (!pin || typeof pin.version !== 'number' || typeof pin.system !== 'string') return undefined
   return !systemPath || expand(pin.system) === systemPath ? pin : undefined
 }
+const manifests = ['package.json', 'pyproject.toml', 'Cargo.toml', 'go.mod', 'composer.json', 'Gemfile']
+/** A folder Git must never start in: the home folder or one above it, a folder that keeps projects (Desktop, Projects and the
+ *  like), one that holds another project, or one inside another project. When it can't be read, it counts as shared */
+export function sharedFolder(folder: string, home = realpathSync(homedir())) {
+  if (folder === home || inside(home, folder) || dirname(folder) === folder || (dirname(folder) === home && keepers.has(basename(folder).toLowerCase()))) return true
+  const holds = (at: string, names: string[]) => names.some(name => existsSync(join(at, name)))
+  try {
+    const own = holds(folder, manifests)
+    if (readdirSync(folder, { withFileTypes: true }).some(item => item.isDirectory() && item.name !== 'node_modules' && holds(join(folder, item.name), own ? ['.git'] : ['.git', ...manifests]))) return true
+  } catch { return true }
+  for (let at = dirname(folder); at !== home && dirname(at) !== at; at = dirname(at)) if (holds(at, manifests)) return true
+  return false
+}
+const keepers = new Set(['desktop', 'documents', 'downloads', 'projects', 'developer', 'code', 'repos', 'sites', 'src', 'dev', 'work', 'github', 'library'])
 /** What `declar mcp` with no --repo serves (D083): the system of the folder the agent works in, found from that folder up to its
  *  repo's root. A folder whose .declar/link.json pins a system reads that system at the pinned version (D080). A repo with no
  *  system yet is served too, so the agent can draft its first one (D155, server/tools.ts). Otherwise the reason, in words that
  *  name the folder. */
-export function servedFrom(folder: string): { repo: Repo; pin?: number } | { reason: string; noGit?: boolean } {
+export type NotServed = { reason: string; /** The folder has no Git; may Git start in it? */ noGit?: 'own' | 'shared' }
+export function servedFrom(folder: string): { repo: Repo; pin?: number } | NotServed {
   let root: Repo
-  try { root = getRepo(folder) } catch { return { reason: 'Declar has nothing to read in ' + tilde(folder) + ': it isn’t in a Git repo.', noGit: true } }
+  // A folder with a .git that Git can't read isn't one to start Git in: that is said as before, with nothing offered
+  try { root = getRepo(folder) } catch { return { reason: 'Declar has nothing to read in ' + tilde(folder) + ': it isn’t in a Git repo.', ...(existsSync(join(folder, '.git')) ? {} : { noGit: sharedFolder(folder) ? 'shared' as const : 'own' as const }) } }
   for (let at = folder; ; at = dirname(at)) {
     const pin = pinOf(at)
     if (pin) {

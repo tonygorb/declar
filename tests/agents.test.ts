@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -206,6 +206,37 @@ test('a folder without Git gets the same offer, and git init in the same chat is
     assert.ok(!after.isError, after.content[0].text)
     assert.equal(store.proposalsOf(store.getRepo(app))[0].title, 'No Git')
   } finally { await client.close() }
+})
+
+test('Git never starts in a folder that holds more than this app', async () => {
+  const home = join(root, 'shared-home'), at = (...names: string[]) => { const path = join(home, ...names); mkdirSync(path, { recursive: true }); return path }
+  const shared = (path: string) => agents.sharedFolder(path, home)
+  at(); assert.ok(shared(home)); assert.ok(shared(root)); assert.ok(shared(resolve('/')))
+  assert.ok(shared(at('Projects'))); assert.ok(shared(at('Desktop')))
+  // Its own: empty, an app with folders and packages of its own, plain files
+  assert.ok(!shared(at('Projects', 'new-app')))
+  const app = at('Projects', 'app'); writeFileSync(join(app, 'package.json'), '{}'); at('Projects', 'app', 'src'); writeFileSync(join(at('Projects', 'app', 'web'), 'package.json'), '{}')
+  assert.ok(!shared(app))
+  // Not its own: it holds a repo, an app, or is a folder inside an app
+  const clients = at('clients'); at('clients', 'one', '.git'); assert.ok(shared(clients))
+  const mixed = at('mixed'); writeFileSync(join(at('mixed', 'shop'), 'package.json'), '{}'); assert.ok(shared(mixed))
+  assert.ok(shared(join(app, 'src')))
+  // The agent is told so, and nothing is drafted there even after a git init
+  const client = new Client({ name: 'claude-code', version: '1.0.0' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp'], cwd: mixed, env: { ...process.env } as Record<string, string> }))
+  try {
+    const told = client.getInstructions() ?? ''
+    assert.match(told, /After a yes: never run git init in this folder, because it holds more than this app\./)
+    assert.doesNotMatch(told, /run git init in it\./)
+    execFileSync('git', ['init', '-b', 'main'], { cwd: mixed, stdio: 'ignore' })
+    const drafted = await client.callTool({ name: 'propose_change', arguments: firstDraft('Mixed') }) as { isError?: boolean; content: { text: string }[] }
+    assert.equal(drafted.isError, true)
+    assert.match(drafted.content[0].text, /start a new chat in a folder of the app’s own\.$/)
+    assert.equal(store.proposalsOf(store.getRepo(mixed)).length, 0)
+  } finally { await client.close() }
+  // A .git that Git can't read is never a reason to start one
+  const broken = at('broken'); at('broken', '.git')
+  assert.deepEqual(Object.keys(agents.servedFrom(broken)), ['reason'])
 })
 
 const firstDraft = (title = 'Pawly’s colors') => ({ title, rationale: 'The first system.', changes: [{ kind: 'token', id: 'color.brand', value: { type: 'color', value: { colorSpace: 'srgb', components: [0.9, 0.4, 0.2] } } }] })
