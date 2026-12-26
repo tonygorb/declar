@@ -23,5 +23,7 @@ Fixed:
 - Import from code now says how many names it left out because they don't have a value in every mode.
 - The color picker no longer starts from black for colors not written as a full hex, such as `hsl()` or `oklch()`. Before, changing only the opacity could replace your color.
 - In large apps, Declar's agent can now read the colors typed by hand: the most used first, with how often each is used. Before, the list was too long for it to read.
+- "Make it one violet everywhere" now merges the other violets into the one you use most, also when they're typed as hex in Tailwind classes, and the answer says how many places keep an old color. Before, it named one violet, left the others, and added sizes and corners you didn't ask for.
+- In large apps, Declar drafts color changes and cleanups much faster. Before, its agent could run out of time.
 
 Beta: expect rough edges. Declar is built on a Mac and tested most there. Its automatic tests also pass on Windows and Linux, but few people have used it there yet. Declar is AGPL-3.0.

@@ -1,5 +1,6 @@
 import { safeGit } from './git-safe.ts'
 import { execFileSync } from 'node:child_process'
+import type { ColorRoles } from '../shared/color-roles.ts'
 import type { PartOrigin } from '../shared/part-change.ts'
 import { draftPart, partsForAgent, type PartInput } from './part-turn.ts'
 import { canBox } from './box.ts'
@@ -272,8 +273,10 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       const proposal = makeColorTokens(repo, input, context.author || 'External agent', context.origin?.kind === 'agent' ? context.origin.calls : undefined)
       context.onProposal?.(proposal.id)
       const left = stillInCode(repo, proposal.changes, outside ? [] : [...input.names.map(n => n.value), ...typedOut])
+      // A place that types the color the others become already shows it
+      const kept = new Set((proposal.origin as ColorRoles).roles.map(role => role.value.toUpperCase())), old = left.filter(l => !kept.has(l.value)).reduce((n, l) => n + l.places, 0)
       const o = proposal.origin as { roles: unknown[]; questions: unknown[]; stay: string[]; still?: { value: string; places: string[] }[]; out?: { value: string; why: string }[] }
-      return { id: proposal.id, title: proposal.title, status: proposal.status, ...reviewAt(repo, proposal.id, context), roles: o.roles.length, questions: o.questions.length, stayClasses: o.stay, ...(o.out ? { leftOut: o.out, leftOutNote: 'These stay as they are, and the rest is drafted. Tell the person which, in plain words.' } : {}), ...stillOf(o.still), ...(left.length ? { stillInCode: left, stillInCodeNote: 'Places that keep the color as it was typed after this change: a drawing, a value in code, or a hover that would stop showing. Say how many, and never say it is one color everywhere while there are any.' } : {}) }
+      return { id: proposal.id, title: proposal.title, status: proposal.status, ...reviewAt(repo, proposal.id, context), roles: o.roles.length, questions: o.questions.length, stayClasses: o.stay, ...(o.out ? { leftOut: o.out, leftOutNote: 'These stay as they are, and the rest is drafted. Tell the person which, in plain words.' } : {}), ...stillOf(o.still), ...(left.length ? { stillInCode: left, placesWithAnOldColor: old, stillInCodeNote: 'Places that keep a color as it was typed after this change: a drawing, a value in code, or a hover that would stop showing. placesWithAnOldColor counts the ones that still show a color that was to go: say that one number, and never say it is one color everywhere while it isn\u2019t 0. The rest already show the right color, only typed out: no need to say so.' } : {}) }
     }
     case 'propose_pairs': return addRolePairs(repo, toolSpecs[8].input.parse(data).pairs)
     case 'read_rename_uses': return renameUses(repo, toolSpecs[9].input.parse(data).pair)
