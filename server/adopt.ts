@@ -5,7 +5,7 @@
 import { componentsOf } from './standard.ts'
 import { tailwind3Colors, tailwindConfigs, usesTailwind3 } from './tailwind.ts'
 import { configDocument, configIssues, configTheme } from './tailwind-colors.ts'
-import { loadedSheets, pageScheme, repoFiles, unsetVariables } from './loaded.ts'
+import { loadedSheets, onceFor, pageScheme, repoFiles, unsetVariables } from './loaded.ts'
 import { selectorByName, selectorOf, styledClasses } from './found.ts'
 import { previewOf, type Preview } from '../shared/preview.ts'
 import { createHash, randomUUID } from 'node:crypto'
@@ -45,7 +45,7 @@ import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, re
 export { repoFiles }
 const sourcePatterns = ['*.css', '*.scss', '*.tsx', '*.jsx', '*.ts', '*.js', '*.vue', '*.svelte', '*.html', '*.astro']
 export function sources(repo: Repo) {
-  return repoFiles(repo, sourcePatterns, 1_000_000).filter(file => !/\.(test|spec|d)\.[jt]sx?$|\.config\.[jt]s$/.test(file)).map(path => ({ path, text: readFileSync(join(repo.path, path), 'utf8') }))
+  return onceFor('sources\n' + repo.path, () => repoFiles(repo, sourcePatterns, 1_000_000).filter(file => !/\.(test|spec|d)\.[jt]sx?$|\.config\.[jt]s$/.test(file)).map(path => ({ path, text: readFileSync(join(repo.path, path), 'utf8') }))).map(file => ({ ...file }))
 }
 /** What a Tailwind 3 app's classes can name, as the @theme block Tailwind 4 would write: so bg-blue-600 counts as a use of its token */
 const themeOf3 = (repo: Repo) => { const config = tailwind3Colors(repo); return config?.colors.length ? [{ path: config.path + '.css', text: configTheme(config.colors) }] : [] }

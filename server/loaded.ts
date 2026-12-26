@@ -7,9 +7,25 @@ import { join, posix } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
 import { gitSync } from './store.ts'
 
+// One draft asks what the app loads twenty times over, and each answer reads every file: on an app of 1,000 files a draft took 30 to
+// 65 seconds, and an agent ran out of time (26 Dec). While `readOnce` runs, each question is asked of the disk once. Only for work
+// that changes no file of the app and waits for nothing
+let answers: Map<string, unknown> | undefined
+export function readOnce<T>(work: () => T): T {
+  if (answers) return work()
+  answers = new Map()
+  try { return work() } finally { answers = undefined }
+}
+export function onceFor<T>(key: string, read: () => T): T {
+  if (!answers) return read()
+  if (!answers.has(key)) answers.set(key, read())
+  return answers.get(key) as T
+}
+
 // The repo's files, here so the store can read what the app loads too (server/adopt.ts gives it on)
 const skip = /(^|\/)(node_modules|dist|dist-local|build|out|vendor|\.next|\.nuxt|\.svelte-kit|coverage|tests?|__tests__|fixtures|__fixtures__|\.declar)\//
-export function repoFiles(repo: Repo, patterns: string[], limit = 2_000_000) {
+export const repoFiles = (repo: Repo, patterns: string[], limit = 2_000_000) => [...onceFor(['files', repo.path, limit, ...patterns].join('\n'), () => listFiles(repo, patterns, limit))]
+function listFiles(repo: Repo, patterns: string[], limit: number) {
   let files: string[]
   try { files = gitSync(repo.path, 'ls-files', '--cached', '--others', '--exclude-standard', '--', ...patterns).split('\n').filter(Boolean) } catch { return [] }
   return files.filter(file => !skip.test(file)).filter(file => { try { return statSync(join(repo.path, file)).size < limit } catch { return false } })
@@ -87,7 +103,8 @@ export function pageScheme(repo: Repo): string {
 }
 
 /** The stylesheets the app loads, or undefined when the repo doesn't show it */
-export function loadedSheets(repo: Repo): Set<string> | undefined {
+export const loadedSheets = (repo: Repo): Set<string> | undefined => { const loaded = onceFor('loaded\n' + repo.path, () => followLoads(repo)); return loaded && new Set(loaded) }
+function followLoads(repo: Repo): Set<string> | undefined {
   const files = repoFiles(repo, patterns, 1_000_000).filter(file => !/\.(test|spec|d)\.[jt]sx?$/.test(file))
   const sheets = files.filter(file => sheet.test(file))
   if (!sheets.length) return undefined

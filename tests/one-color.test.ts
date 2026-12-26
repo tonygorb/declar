@@ -13,6 +13,7 @@ process.env.DECLAR_DATA_DIR = join(root, 'data')
 const store = await import('../server/store.ts')
 const { systemTool } = await import('../server/tools.ts')
 const { cleanupAsked } = await import('../server/composer.ts')
+const { hoverLost } = await import('../shared/color-roles.ts')
 after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 const page = `export default () => <main>
@@ -65,6 +66,39 @@ test('a merge of a color no class writes is refused, and so is one from an outsi
   // A space before the hex is the same color
   assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [], typed: [{ ...ask.typed[0], value: ' #7A5AF8' }] }, outside), /in Declar/)
   assert.throws(() => systemTool(repo, 'make_color_tokens', { title: 'T', why: 'W', merge: [{ value: ' #7C51F8', into: 'brand' }] }, outside), /in Declar/)
+})
+
+test('a color that can’t be merged is left out and said, and costs the others nothing', () => {
+  const { repo } = app('left-out', { 'src/index.css': css4, 'src/find.ts': "export const find = () => document.querySelector('.border-\\\\[\\\\#5146E5\\\\]')\n" })
+  const made = systemTool(repo, 'make_color_tokens', { ...ask, merge: [...ask.merge, { value: '#123456', into: 'brand' }] }, own) as { id: string; leftOut: { value: string; why: string }[] }
+  assert.deepEqual(made.leftOut.map(l => l.value), ['#5146E5', '#123456'])
+  assert.match(made.leftOut[0].why, /looks for the class/); assert.match(made.leftOut[1].why, /isn’t a color your classes use/)
+  assert.deepEqual((store.workspace(repo).proposals.find(p => p.id === made.id)!.origin as ColorRoles).merged!.map(m => m.value), ['#7C51F8', '#6847F4'])
+})
+
+test('a typed color among the names is named as a typed one, in Declar’s own conversation only', () => {
+  const { repo } = app('hex-name', { 'src/index.css': css4 }), named = { ...ask, typed: undefined, names: [{ value: '#7A5AF8', name: 'brand' }] }
+  const made = systemTool(repo, 'make_color_tokens', named, own) as { id: string }
+  const role = (store.workspace(repo).proposals.find(p => p.id === made.id)!.origin as ColorRoles).roles[0]
+  assert.deepEqual([role.name, role.value, role.typed], ['brand', '#7A5AF8', true]); assert.ok(role.uses)
+  assert.throws(() => systemTool(repo, 'make_color_tokens', { names: named.names }, { author: 'Codex', origin: { kind: 'agent', agent: 'Codex', calls: [] } }), /isn’t one of Tailwind’s own colors/)
+})
+
+test('every name that can’t be used is said at once', () => {
+  const { repo } = app('names', { 'src/index.css': css4 })
+  assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [], typed: [{ value: '#7A5AF8', name: 'white', uses: 'x' }, { value: '#7C51F8', name: 'sm', uses: 'x' }] }, own), /white is a word[\s\S]*sm is a word/)
+})
+
+test('a hover typed as the same color as at rest is no lost hover', () => {
+  assert.equal(hoverLost('text-[#7A5AF8] hover:text-[#7a5af8]', 'text-brand hover:text-brand'), undefined)
+  assert.equal(hoverLost('text-[#7A5AF8] hover:text-[#6847F4]', 'text-brand hover:text-brand'), 'text-brand')
+})
+
+test('each draft reads the code as it is now', () => {
+  const { repo, read } = app('fresh', { 'src/index.css': css4 })
+  systemTool(repo, 'make_color_tokens', ask, own)
+  writeFileSync(join(repo.path, 'src/App.tsx'), read('src/App.tsx').replace('</main>', '  <u className="text-[#6938EF]" />\n</main>'))
+  assert.doesNotThrow(() => systemTool(repo, 'make_color_tokens', { ...ask, merge: [{ value: '#6938EF', into: 'brand' }] }, own))
 })
 
 test('a request for one color never gets a cleanup; a cleanup asked for still does', () => {

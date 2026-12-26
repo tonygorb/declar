@@ -271,9 +271,9 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       if (outside && (input.typed?.length || typedOut.length)) throw new Error('Colors typed out as hex are named and merged in Declar\u2019s own conversation: ask for it there.')
       const proposal = makeColorTokens(repo, input, context.author || 'External agent', context.origin?.kind === 'agent' ? context.origin.calls : undefined)
       context.onProposal?.(proposal.id)
-      const left = stillInCode(repo, proposal.changes, typedOut)
-      const o = proposal.origin as { roles: unknown[]; questions: unknown[]; stay: string[]; still?: { value: string; places: string[] }[] }
-      return { id: proposal.id, title: proposal.title, status: proposal.status, ...reviewAt(repo, proposal.id, context), roles: o.roles.length, questions: o.questions.length, stayClasses: o.stay, ...stillOf(o.still), ...(left.length ? { stillInCode: left, stillInCodeNote: 'Places that keep the color as it was typed after this change: a drawing, a value in code, or a hover that would stop showing. Say how many, and never say it is one color everywhere while there are any.' } : {}) }
+      const left = stillInCode(repo, proposal.changes, outside ? [] : [...input.names.map(n => n.value), ...typedOut])
+      const o = proposal.origin as { roles: unknown[]; questions: unknown[]; stay: string[]; still?: { value: string; places: string[] }[]; out?: { value: string; why: string }[] }
+      return { id: proposal.id, title: proposal.title, status: proposal.status, ...reviewAt(repo, proposal.id, context), roles: o.roles.length, questions: o.questions.length, stayClasses: o.stay, ...(o.out ? { leftOut: o.out, leftOutNote: 'These stay as they are, and the rest is drafted. Tell the person which, in plain words.' } : {}), ...stillOf(o.still), ...(left.length ? { stillInCode: left, stillInCodeNote: 'Places that keep the color as it was typed after this change: a drawing, a value in code, or a hover that would stop showing. Say how many, and never say it is one color everywhere while there are any.' } : {}) }
     }
     case 'propose_pairs': return addRolePairs(repo, toolSpecs[8].input.parse(data).pairs)
     case 'read_rename_uses': return renameUses(repo, toolSpecs[9].input.parse(data).pair)

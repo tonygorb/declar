@@ -121,7 +121,12 @@ export function appOf(sources: Source[]): App {
     merges.add('twMerge')
     if (code.some(f => /tailwind-merge/.test(f.text) && /\bcn\b[^;]{0,300}?twMerge\(/.test(f.text))) merges.add('cn')
   }
-  const homes = (name: string) => code.filter(f => new RegExp('\\b(?:function|const|let|var|class)\\s+' + name.replace(/\W/g, '\\$&') + '\\b').test(f.text))
+  // Every name a file declares, read once: looked for one component at a time, each asked for every file again (26 Dec)
+  let declared: Map<string, Source[]> | undefined
+  const homes = (name: string): Source[] => {
+    if (!declared) { declared = new Map(); for (const f of code) for (const at of new Set([...f.text.matchAll(/\b(?:function|const|let|var|class)\s+(?=(\w+))/g)].map(m => m[1]))) { const list = declared.get(at); if (list) list.push(f); else declared.set(at, [f]) } }
+    return declared.get(name) ?? []
+  }
   const takes = new Map<string, boolean>()
   const all = new Map<string, Set<string>>()
   for (const f of sources) for (const text of f.text.split(/[\s"'`<>{},;]+/)) { const c = classOf(text); if (c) all.set(c.group, (all.get(c.group) ?? new Set()).add(c.name)) }

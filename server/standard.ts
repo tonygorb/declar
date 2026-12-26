@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Repo } from '../shared/workspace.ts'
 import { declaredOf, fontsOf, readStandard, themeOf, type CodeValue, type Standard } from '../shared/standard.ts'
 import { sources, styles } from './adopt.ts'
-import { repoFiles, resolveIn } from './loaded.ts'
+import { readOnce, repoFiles, resolveIn } from './loaded.ts'
 import { installedTheme, lockedTailwind, tailwind3, tailwindConfigs } from './tailwind.ts'
 import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
 import { notInstalled } from './capture.ts'
@@ -544,7 +544,8 @@ export function stillInCode(repo: Repo, changes: Change[], values: string[]) {
     return at.length ? [{ value, places: at.length, first: [...new Set(at)].slice(0, 3) }] : []
   })
 }
-export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
+export const makeColorTokens = (...args: Parameters<typeof draftColorTokens>) => readOnce(() => draftColorTokens(...args))
+function draftColorTokens(repo: Repo, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
   const blocked = namesBlocked(repo)
   if (blocked) throw new Error(blocked)
   const files = sources(repo)
@@ -576,12 +577,15 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     return [...(inClass || !own ? [m] : []), ...(own ? [{ ...m, value: own }] : [])]
   })
   const risky: string[] = [], out: { value: string; why: string }[] = [], ready: CleanupInput & { names: typeof input.names; typed: NonNullable<CleanupInput['typed']> } = { names: [], typed: [] }
+  const typed = [...(input.typed ?? [])]
   for (const n of input.names) {
     const found = known(n.value), key = found.key, color = key && css.get(key)
     const why = !key || !color ? found.why! : double(key, color, colors.find(c => c.key === key)?.kinds)
-    if (why) out.push({ value: key ?? n.value, why }); else ready.names.push({ ...n, value: key!, name: names.idOf(n.name, color!) })
+    // A color typed out as hex can come among the names: it is named the same way. Only in Declar's own conversation, as typed ones are
+    if (!key && !input.clean && !calls && /^#/.test(n.value) && files.some(f => markup.test(f.path) && f.text.toLowerCase().includes('-[' + n.value.toLowerCase() + ']'))) typed.push({ ...n, uses: '' })
+    else if (why) out.push({ value: key ?? n.value, why }); else ready.names.push({ ...n, value: key!, name: names.idOf(n.name, color!) })
   }
-  for (const t of input.typed ?? []) { const why = double(t.value, t.value); if (why) out.push({ value: t.value, why }); else ready.typed.push({ ...t, name: names.idOf(t.name, t.value) }) }
+  for (const t of typed) { const why = double(t.value, t.value); if (why) out.push({ value: t.value, why }); else ready.typed.push({ ...t, name: names.idOf(t.name, t.value) }) }
   // 23 Dec: in a cleanup a color that does different jobs is left as it is and counted, never asked about. Counted from the
   // classes: the agent's own list had 6 where the code had 1, and 10 where it had 8 (Validate, 23 Dec)
   const main = input.clean ? mainColor(files, colors) : undefined
@@ -590,7 +594,12 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   for (const n of ready.names) if (main && n.value === main && n.keep) { const places = elsewhere(files, main).map(place => place.split(' ')[0]); n.keep = places.filter(place => n.keep!.some(kept => place === kept || place.slice(0, place.lastIndexOf(':')) === kept)) }
   const reasons = () => [...new Set([...out.map(o => o.why), ...(jobs ? [jobsLine(jobs)] : [])])].join(' ')
   if (out.length && !input.clean) throw new Error(reasons())
-  const draftOf = (part: Pick<typeof ready, 'names' | 'typed'>) => colorRolesDraft(classSwapper(files, three ? order3 : order), { ...input, ...(main ? { main } : {}), ...(merge ? { merge } : {}), names: part.names, ...(input.typed ? { typed: part.typed } : {}) }, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home, names.holds)
+  const draftOf = (part: Pick<typeof ready, 'names' | 'typed'>) => colorRolesDraft(classSwapper(files, three ? order3 : order), { ...input, ...(main ? { main } : {}), ...(merge ? { merge } : {}), names: part.names, ...(typed.length ? { typed: part.typed } : {}) }, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home, names.holds)
+  // A shadow's name is read before the work, and said with the colors' names: every name to change, at once
+  const shadowNames = (input.shadows ?? []).flatMap(({ name }) => {
+    const wrong = shadowNameWrong(name, files, three ? tailwindConfigs(repo)[0] : undefined, word => !!system.tokens['color.' + word] || !!system.tokens[word])
+    return wrong ? ['The shadow name ' + name + ' can’t be used: ' + wrong + '.'] : []
+  })
   const drafted = () => {
     try { return draftOf(ready) } catch (error) {
       // One color that can't have a name never costs the others theirs. A name that doesn't fit is the agent's to change
@@ -598,14 +607,16 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
       const works = (part: Pick<typeof ready, 'names' | 'typed'>, value: string) => {
         // Only what could look different is a risk. A place the agent kept is its own choice, so that is read as if it kept none
         const couldChange = () => { try { draftOf({ names: part.names.map(n => ({ ...n, keep: undefined })), typed: part.typed.map(t => ({ ...t, keep: undefined })) }) } catch (e) { return /could change what shows|looks for the class/.test((e as Error).message) } return false }
-        try { draftOf(part); return true } catch (e) { const why = (e as Error).message; if (/Pick another name|a name of its own|isn’t a name a class/.test(why)) throw e; if (couldChange()) risky.push(part.typed.length ? '[' + value.toLowerCase() + ']' : value); out.push({ value, why }); return false }
+        try { draftOf(part); return true } catch (e) { const why = (e as Error).message; if (/Pick another name|a name of its own|isn’t a name a class/.test(why)) { renames.push(why); return false } if (couldChange()) risky.push(part.typed.length ? '[' + value.toLowerCase() + ']' : value); out.push({ value, why }); return false }
       }
+      const renames: string[] = []
       ready.names = ready.names.filter(n => works({ names: [n], typed: [] }, n.value)); ready.typed = ready.typed.filter(t => works({ names: [], typed: [t] }, t.value))
+      if (renames.length) throw new Error([...new Set([...renames, ...shadowNames])].join(' '))
       return draftOf(ready)
     }
   }
-  const { draft, origin } = drafted()
-  if (out.length) origin.out = out
+  const { draft, origin, unmerged } = drafted()
+  if (out.length || unmerged.length) origin.out = [...out, ...unmerged]
   if (jobs) origin.jobs = jobs
   if (input.clean) origin.leftBy = leftBy(repo, [...ready.names.map(n => n.value), ...ready.typed.map(t => '[' + t.value.toLowerCase() + ']'), ...(input.merge ?? []).map(m => known(m.value).key ?? m.value)], risky)
   if (input.clean) { const named = new Set(ready.typed.map(t => t.value.toLowerCase())), leftColors = colorsUnnamed(repo).filter(c => !named.has(c.value)); if (leftColors.length) origin.leftColors = leftColors }
@@ -616,10 +627,7 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   // Another agent's draft has no conversation in Declar to ask in, so it names the colors alone
   const earlier = input.id ? proposalsOf(repo).find(p => p.id === input.id)?.origin : undefined
   const shadows = input.shadows ?? (earlier?.kind === 'color-roles' ? (earlier as ColorRoles).values?.shadows : undefined)
-  for (const { name } of input.shadows ?? []) {
-    const wrong = shadowNameWrong(name, files, three ? tailwindConfigs(repo)[0] : undefined, word => !!system.tokens['color.' + word] || !!system.tokens[word])
-    if (wrong) throw new Error('The shadow name ' + name + ' can’t be used: ' + wrong + '.')
-  }
+  if (shadowNames.length) throw new Error(shadowNames.join(' '))
   const values = input.clean && !calls && !origin.merged ? valuesFor(repo, draft.changes, shadows) : undefined
   const held = input.clean && !calls && !origin.merged && !values ? heldFor(repo, draft.changes, shadows) : undefined
   // With no color to name, a cleanup goes on when it has other values to name, and keeps why each color was left
