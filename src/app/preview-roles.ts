@@ -17,7 +17,7 @@ const patterns: [ColorRole, string[]][] = [
   ['ink', ['foreground', 'ink.primary', 'text.primary', 'fg.default', 'text.default', 'ink', 'text', 'fg']],
   ['muted', ['muted.foreground', 'ink.muted', 'text.secondary', 'text.muted', 'fg.muted', 'fg.secondary', 'text.subtle', 'ink.secondary']],
   ['line', ['border', 'line.subtle', 'border.default', 'line', 'divider', 'line.default']],
-  ['primary', ['primary', 'action.primary', 'brand.primary', 'button.primary', 'accent.emphasis']],
+  ['primary', ['primary', 'action.primary', 'brand.primary', 'button.primary', 'accent.emphasis', 'primary.fill']],
   ['on', ['primary.foreground', 'action.on.primary', 'on.primary', 'fg.on.emphasis', 'text.on.primary']],
   ['soft', ['action.soft', 'primary.subtle', 'accent.subtle', 'selected']],
   ['atext', ['action.text', 'primary.text', 'accent.fg', 'link']],

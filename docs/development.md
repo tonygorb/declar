@@ -14,7 +14,7 @@ Use the Declar checkout as the repo path to open the starter that powers Declar.
 
 ## Connect your agents
 
-In Settings, check the status of the official local CLIs. Use `claude auth login` or `codex login` in a terminal and refresh the connection. The composer uses your provider's existing native session. The provider handles usage and credentials. In hosted demo mode, the example conversation is pre-recorded.
+In Settings, check the status of the official local CLIs. Use `claude auth login` or `codex login` in a terminal and refresh the connection. The composer uses your provider's existing native session. The provider handles usage and credentials. The public demo has no agent: it is for looking around, and any change shows how to run Declar.
 
 External agents connect to the same repo with a stdio MCP server. Set the command to the absolute path to Node and replace both paths below.
 

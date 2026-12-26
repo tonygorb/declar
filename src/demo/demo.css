@@ -1,15 +1,43 @@
+/* The bar's button is Publish's own, at the same size and the same distance from the window's edge */
 /* The demo bar and the Mac dialog's snippet, from the design BAR_CSS (D085) */
-.demo { display: flex; align-items: center; gap: var(--space-4); height: 36px; padding: 0 var(--space-1) 0 var(--space-4); background: var(--window);
+.demo { display: flex; align-items: center; gap: var(--space-4); height: 44px; padding: 0 var(--space-3-5) 0 var(--space-4); background: var(--window);
   font: var(--type-label); color: var(--ink-2); flex: none; }
 .demo b { font: var(--type-label-strong); color: var(--ink); }
-.demo .sp { flex: 1; }
-.demo .lk { border: 0; padding: 0; background: none; font: inherit; color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: var(--space-1-5); cursor: pointer; }
-.demo .lk.go { height: 28px; padding: 0 var(--space-3); border-radius: var(--r-pill); background: var(--ink); color: var(--page); font: var(--type-label-strong); white-space: nowrap; }
-/* The app below the bar: the shell's full-height columns take off the bar's 36px */
-.demo-on .shell, .demo-on .left, .demo-on .page, .demo-on .app, .demo-on .apage { height: calc(100vh - 36px); }
-.demo-on .phone { height: calc(100dvh - 36px); }
+.demo .sp { flex: 1; } .demo .d-ib { margin-right: calc(var(--space-2) * -1); }
+/* The mode it switches to */
+:root:not([data-theme="dark"]) :is(.demo, .mode) .i-sun, [data-theme="dark"] :is(.demo, .mode) .i-moon { display: none; }
+/* 28px as Publish is, on every size; a finger gets the bar's whole height */
+.demo .d-btn.primary { position: relative; height: 28px; font: var(--type-label-strong); }
+.demo .d-btn.primary::after { content: ""; position: absolute; inset: -8px 0; }
+/* The app below the bar: the shell's full-height columns take off the bar's 44px */
+.demo-on .shell, .demo-on .left, .demo-on .page, .demo-on .app, .demo-on .apage { height: calc(100vh - 44px); }
+.demo-on .phone { height: calc(100dvh - 44px); }
 /* A dialog opens on the app's root (shell.tsx Dialog): its scrim covers the app below the bar, as sc-demo-mac draws it */
-.demo-on > .scrim { top: 36px; }
+.demo-on > .scrim { top: 44px; }
 .mac .snip { position: relative; display: flex; align-items: center; height: 44px; padding: 0 44px 0 var(--space-3); border-radius: var(--r-inner);
   background: var(--window); font: var(--type-body-strong); }
 .mac .snip .cp { position: absolute; right: var(--space-1-5); color: var(--ink-3); }
+/* One button on a phone's sheet takes its width */
+.phone .dbody:has(.mac) + .acts { grid-template-columns: 1fr; }
+/* A phone has no bar: the app takes the window, the top row holds the one button, and the examples sit at its foot */
+.phone .top .get { position: relative; height: 32px; }
+.phone .top .get::after { content: ""; position: absolute; inset: -6px 0; }
+.d-side .mode { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; }
+.d-try { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); padding: var(--space-3) 20px calc(var(--space-3) + env(safe-area-inset-bottom)); }
+.d-try > span { grid-column: 1 / -1; font: var(--type-label); color: var(--ink-2); }
+.d-try .d-btn:only-of-type { grid-column: 1 / -1; }
+.d-try .d-btn { height: 44px; justify-content: center; padding: 0 var(--space-2); }
+/* Now and After: the same screen twice, side by side, or one at a time on a phone */
+.d-cmp.sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }
+.phone .d-cmp { padding-top: var(--space-3); } .d-cmp [data-mt] { display: block; margin-bottom: var(--space-3); }
+.d-change .cf:first-child { border-top: 0; padding-top: 0; } .d-change .cf b { font: var(--type-body-strong); color: var(--ink); }
+/* Beside a rail the examples are one row under the screens */
+.page > .d-try { position: relative; z-index: 5; background: var(--page); display: flex; align-items: center; padding: var(--space-3) var(--space-6); box-shadow: inset 0 1px 0 var(--line); }
+.page > .d-try > span { margin-right: auto; } .page > .d-try .d-btn { height: 36px; padding: 0 var(--space-4); }
+@media (max-width: 599px) {
+  .demo-on .phone { height: 100dvh; } .demo-on > .scrim { top: 0; }
+  /* Declar's words end right above the examples, as they do above the message box on a wider window */
+  .demo-on .phone .fill .d-thread > :first-child { margin-top: auto; }
+  .demo-on .phone .fill { padding-bottom: 0; }
+  .demo-on .phone .ppane:has(+ .d-try) .body { padding-bottom: var(--space-4); }
+}

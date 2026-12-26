@@ -6,7 +6,7 @@ import { modesOf, type System } from '../../shared/system.ts'
 import { href, type Area } from './route.ts'
 import { PageHead, cx } from './shell.tsx'
 import { ModePick } from './areas-parts.tsx'
-import { colorRoles, cornerSlots, declarDefault, fontCss, gapSlots, hexIn, lightDark, previewColors, previewRoles, slotPx, type ColorRole } from './preview-roles.ts'
+import { colorRoles, cornerSlots, declarDefault, fontCss, gapSlots, hexIn, lightDark, previewColors, previewRoles, slotPx, type ColorRole, type Roles } from './preview-roles.ts'
 import './preview.css'
 
 // The sample parts (sc-preview, sc-phone-preview, sc-preview-states; build questions 17 Dec 14:40): Declar’s own parts and copy, live
@@ -16,7 +16,7 @@ const Weekly = <><div data-x="c"><h4>Weekly active people</h4><div data-x="big">
 const Check = ({ label, checked, mixed, onChange }: { label?: string; checked: boolean; mixed?: boolean; onChange: (on: boolean) => void }) =>
   <span data-x="cb"><input type="checkbox" aria-label={label} checked={checked} ref={el => { if (el) el.indeterminate = !!mixed }} onChange={event => onChange(event.target.checked)} />
     <svg viewBox="0 0 16 16" aria-hidden="true"><path data-k="" d="M3.5 8.5l3 3 6-7" /><path data-d="" d="M4 8h8" /></svg></span>
-function Signin() {
+export function Signin() {
   const [email, setEmail] = useState('lena@harbor.app'), [password, setPassword] = useState('harbor-2026'), [remember, setRemember] = useState(true)
   return <div data-x="c"><h4>Sign in to Harbor</h4><p>Use the email you signed up with.</p><div data-x="fg">
     <label data-x="fl"><span data-x="lb">Email</span><input data-x="in" type="email" value={email} autoComplete="off" onChange={event => setEmail(event.target.value)} /></label>
@@ -48,8 +48,8 @@ function Invoices() {
 }
 /** Desktop and tablet: three groups of cards and the invoices across, laid out by the page's width (preview.css); a phone: one
  *  column, without storage and delete */
-export const Samples = ({ phone }: { phone?: boolean }) => phone ? <>{Alert}{Weekly}<Signin />{People}<Email /><Invoices /></>
-  : <><div data-x="col">{Weekly}<Signin /></div><div data-x="col">{Storage}{People}</div><div data-x="col">{Alert}<Email />{Delete}</div><Invoices /></>
+export const Samples = ({ phone, lead }: { phone?: boolean; /** The demo: a phone starts with the form, whose button its example changes, and no "Changes saved", which reads as Declar's own message there (D150) */ lead?: boolean }) => phone ? <>{lead ? <Signin /> : Alert}{Weekly}{!lead && <Signin />}{People}<Email /><Invoices /></>
+  : <><div data-x="col">{Weekly}<Signin /></div><div data-x="col">{Storage}{People}</div><div data-x="col">{!lead && Alert}<Email />{Delete}</div><Invoices /></>
 
 /** Declar's appearance, as the theme effect sets it on <html> */
 export function useAppearance() {
@@ -76,7 +76,17 @@ const rows: [string, ColorRole[]][] = [['Page', ['canvas']], ['Cards and fields'
   ['Lines', ['line']], ['Primary', ['primary']], ['On primary', ['on']], ['Selected', ['soft', 'atext']], ['Success · Danger', ['ok', 'bad']]]
 const own = 'Declar’s default'
 
-export function PreviewPage({ system, compact, id }: { system: System; compact: boolean; id: string }) {
+/** The stage's --p-* values: the system's own token for each part, in one mode */
+export function stageVars(system: System, roles: Roles, colors: Record<ColorRole, string>) {
+  const vars: Record<string, string> = {}
+  for (const role of colorRoles) vars['--p-' + role] = colors[role]
+  vars['--p-font'] = roles.font ? fontCss(system, roles.font) : declarDefault.font
+  cornerSlots.forEach((_, i) => { vars['--p-r' + (i + 1)] = roles.corners ? slotPx(system, roles.corners[i]) : declarDefault[i ? 'r2' : 'r1'] })
+  gapSlots.forEach((slot, i) => { vars['--p-s' + (i + 1)] = roles.gaps ? slotPx(system, roles.gaps[i]) : slot + 'px' })
+  return vars as CSSProperties
+}
+
+export function PreviewPage({ system, compact, id, said }: { system: System; compact: boolean; id: string; /** The browser demo's line under the title (D150) */ said?: string }) {
   const roles = useMemo(() => previewRoles(system), [system])
   const modes = modesOf(system)
   const appearance = useAppearance()
@@ -91,11 +101,7 @@ export function PreviewPage({ system, compact, id }: { system: System; compact: 
   const value = (role: ColorRole) => roles.colors[role] ? hexIn(system, roles.colors[role]!, mode) : undefined
   // Roles with no token use Declar's own values in the shown mode's appearance, not Declar's current one
   const colors = previewColors(system, roles, mode, pair ? mode === pair.dark : appearance === 'dark')
-  const vars: Record<string, string> = {}
-  for (const role of colorRoles) vars['--p-' + role] = colors[role]
-  vars['--p-font'] = roles.font ? fontCss(system, roles.font) : declarDefault.font
-  cornerSlots.forEach((_, i) => { vars['--p-r' + (i + 1)] = roles.corners ? slotPx(system, roles.corners[i]) : declarDefault[i ? 'r2' : 'r1'] })
-  gapSlots.forEach((slot, i) => { vars['--p-s' + (i + 1)] = roles.gaps ? slotPx(system, roles.gaps[i]) : slot + 'px' })
+  const vars = stageVars(system, roles, colors)
   const used = new Set([...Object.values(roles.colors), roles.font, ...(roles.corners ?? []), ...(roles.gaps ?? [])].filter(Boolean))
   // The few-tokens note says which areas fall back; it is drawn for a system whose only tokens are colors (sc-preview-few)
   const onlyColor = !empty && keys.every(key => system.tokens[key].type === 'color')
@@ -108,7 +114,7 @@ export function PreviewPage({ system, compact, id }: { system: System; compact: 
     event.preventDefault(); setPicked(modes[to]); (event.currentTarget.children[to] as HTMLElement | undefined)?.focus()
   }}>{modes.map(name =>
     <button type="button" key={name} role="tab" aria-selected={name === mode} tabIndex={name === mode ? 0 : -1} className={cx(name === mode && 'on')} onClick={() => setPicked(name)}>{name}</button>)}</span>
-  const line = empty ? 'Sample screens drawn with Declar’s own tokens' : 'Sample screens drawn only with your tokens' + (modes.length === 2 && !compact ? ' · ' + andList(modes) : modes.length > 2 ? ' · ' + modes.length + ' modes' : '')
+  const line = said ? said : empty ? 'Sample screens drawn with Declar’s own tokens' : 'Sample screens drawn only with your tokens' + (modes.length === 2 && !compact ? ' · ' + andList(modes) : modes.length > 2 ? ' · ' + modes.length + ' modes' : '')
   const tk = (role: ColorRole) => {
     const key = roles.colors[role]
     if (!key) return <span data-x="df">{role === 'on' && roles.colors.primary ? 'Picked for contrast' : own}</span>
@@ -124,7 +130,7 @@ export function PreviewPage({ system, compact, id }: { system: System; compact: 
       {empty && <div data-note=""><span>No tokens yet, so the samples use Declar’s own colors, type and spacing. Add yours and they take over.</span><a className="d-btn" href={href({ page: 'project', id, area: color })}>Go to Color</a></div>}
       {onlyColor && <div data-note=""><span>Only Color has tokens, so text, lines, corners and gaps use Declar’s own until you add them.</span></div>}
       {/* Cards the same color as the page in this mode take the Lines token as a 1px outline (14:50, sc-preview-flat) */}
-      <div data-st="" data-flat={colors.panel.toLowerCase() === colors.canvas.toLowerCase() ? '' : undefined} style={vars as CSSProperties}><Samples phone={compact} /></div>
+      <div data-st="" data-flat={colors.panel.toLowerCase() === colors.canvas.toLowerCase() ? '' : undefined} style={vars}><Samples phone={compact} lead={!!said} /></div>
       {!empty && <div><div data-cap="">What it uses<small>{used.size} of your tokens</small></div><div data-uses="">
         {rows.map(([label, list]) => <div key={label}><span>{label}</span><span>{list.map((role, i) => <Fragment key={role}>{i > 0 && ' · '}{tk(role)}</Fragment>)}</span></div>)}
         <div><span>Font</span><span>{roles.font ?? <span data-x="df">{own}</span>}</span></div>

@@ -164,6 +164,8 @@ html, body { margin: 0; background: var(--page); }
 .d-side .nv + .acct { margin-top: 4px; }
 .d-side .acct .d-av { flex: none; }
 .d-av { border-radius: var(--radius-8); }
+/* With no name or photo, the person icon sits in the middle */
+.d-av:has(> svg) { display: inline-grid; place-items: center; padding: 0; }
 /* A 1px translucent ring outside every avatar, so a dark picture doesn't melt into the page (design components.css, 10:51;
    Primer's avatar ring). The About page's app icon is a picture, not an avatar (sc-settings-about draws it bare). */
 .d-av, .av:not(.app) { box-shadow: 0 0 0 1px var(--black-a12); }

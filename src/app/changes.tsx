@@ -13,7 +13,8 @@ import type { Workspace } from '../../shared/workspace.ts'
 import { leftLine, restLines, restOf } from '../../shared/left-colors.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import { modesOf, type System } from '../../shared/system.ts'
-import { request } from '../api.ts'
+import { isPublic, request } from '../api.ts'
+import { DemoCompare } from '../demo/compare.tsx'
 import { diffRows } from './check.tsx'
 import { nearby, type Around } from './diff-lines.ts'
 import { lineCount } from './diff-lines.ts'
@@ -456,7 +457,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={valuesEdited(proposal) && !stale ? valuesStuck(proposal) ? stuckLine : editedLine('Declar') : !undone && !stale ? own ? own.note : ((workspace.initialized ? wroteNote : writesNote)(proposal)) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={isPublic ? proposal.rationale : valuesEdited(proposal) && !stale ? valuesStuck(proposal) ? stuckLine : editedLine('Declar') : !undone && !stale ? own ? own.note : ((workspace.initialized ? wroteNote : writesNote)(proposal)) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
@@ -468,12 +469,12 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
-      {previewFor(workspace, proposal, applied) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
+      {isPublic ? <DemoCompare system={workspace.system} proposal={proposal} applied={applied} /> : previewFor(workspace, proposal, applied) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
         : stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} undone={!!undone} />}
-      {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
+      {!added && !isPublic && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       {/* D131 (sc-change-revised-adds): what the last follow-up did to the draft, and Undo revision */}
       {proposal.status === 'pending' && proposal.revised?.summary && <RevisedLine proposal={proposal} repo={repo} onUndone={onPicked} />}
-      <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : wrote ? plural(proposal.changes.filter(c => c.kind === 'token').length, 'token') + ' · ' + writeBackCounts(wrote) : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : touches(proposal)}</small></h2>
+      <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : wrote ? plural(proposal.changes.filter(c => c.kind === 'token').length, 'token') + ' · ' + writeBackCounts(wrote) : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : isPublic ? touches(proposal).replace('token', 'design token') : touches(proposal)}</small></h2>
         {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} applied={applied} system={workspace.system} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
       {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}</>}
       {!own?.tip && stylesTip(proposal, undone)}
@@ -567,6 +568,9 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
   const stage = useMemo(() => proposal.status === 'rejected' || scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" size={16} /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div>
     <span className="sp" /><button className="d-btn on-window" onClick={onUndo}>Undo</button></div>
+  // The demo's card names the change and where it stands, with no token names (D150)
+  if (isPublic) { const st = statusOf(workspace.proposals, proposal); return <div className="d-change enter"><div className="cf"><b>{proposal.title}</b><span className="sp" />
+    {proposal.status === 'pending' && !shown ? <button className="d-btn primary" onClick={onReview}>Review</button> : <button className={cx('d-status', st.cls)} onClick={onReview} style={{ background: 'none' }}>{st.label.split(' · ')[0]}</button>}</div></div> }
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   // A type scale's card names the change, not its first token (sc-check-type-scale)
   // A change that edits the app's stylesheet (sc-reach-apply-css): its title, the tokens and the file, and the modes it touches

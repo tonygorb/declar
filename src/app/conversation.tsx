@@ -14,7 +14,8 @@ import { ChangeCard as Card, changesApi } from './changes.tsx'
 import { PartAsk, PartCard, PartRun, type PartActions } from './parts.tsx'
 import { partAsks, partRuns, partStep, type PartAnswer } from './part-words.ts'
 import { importLine } from '../../shared/changes.ts'
-import { api } from '../api.ts'
+import { api, isPublic } from '../api.ts'
+import { scripted } from '../demo/script.ts'
 import { css, duration, sendsOnPick, showsNext, underPage, type RunEnd } from './model.ts'
 import { ago } from './pages.tsx'
 import { Icon } from './icons.tsx'
@@ -379,7 +380,10 @@ export function Composer({ state, connections, placeholder, attached, setAttache
     const images = attached.flatMap(item => item.image ? [item.image] : [])
     if (!provider && noAgent && onAgentAsk) { onAgentAsk(text, attached.filter(item => !item.image).map(item => item.key), images); setText(''); setAttached([]); return }
     if (!provider && (notReady || noAgent)) { if (noAgent) { asked.current = true; setAsk(n => n + 1) } return }
-    void state.send(text, attached.filter(item => !item.image).map(item => item.key), undefined, provider, undefined, images); setText(''); setAttached([]); onCapped?.(false) }
+    void state.send(text, attached.filter(item => !item.image).map(item => item.key), undefined, provider, undefined, images)
+    // The demo answers its two examples only: over anything else the dialog opens, and the message stays as typed (D150)
+    if (isPublic && !scripted(text)) return
+    setText(''); setAttached([]); onCapped?.(false) }
   // Files: images become chips (cap 15, add what fits); everything else opens the import dialog as before
   const take = async (files: { file: File; path: string }[]) => {
     const images = files.filter(item => isImage(item.file)), rest = files.filter(item => !isImage(item.file))

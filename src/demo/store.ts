@@ -1,27 +1,26 @@
-// The browser demo's state (D085): Declar Starter's workspace, its conversations and its last Check run, kept in this
-// browser until Start over. At start there is no change, no conversation and no Check run (design answer 4, 13 Dec).
-import type { CheckRun } from '../../shared/check-run.ts'
+// The browser demo's state (D085, D150): Declar Starter as it ships, and what the two examples do to it. It lives in this page's
+// memory only, so a reload starts over; this browser keeps nothing but the theme.
 import { starterSystem } from '../../shared/starter.ts'
 import { defaultProfile, type Profile, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
 
 export const demoRepo: Repo = { id: 'example', path: 'declar/example', name: 'declar/example', branch: 'main' }
-export type DemoState = { workspace: Workspace; threads: Thread[]; check: CheckRun | null }
-const key = 'declar-demo-v1'
+export type DemoState = { workspace: Workspace; threads: Thread[] }
+const startState = (): DemoState => ({ workspace: { repo: demoRepo, initialized: true, revision: 'demo-start', system: structuredClone(starterSystem), proposals: [] }, threads: [] })
+let now = startState()
+/** A copy each time, as a server's answer is */
+export const readState = (): DemoState => structuredClone(now)
+export const saveState = (state: DemoState) => { now = structuredClone(state) }
+export const startOver = () => { now = startState() }
 
-export const startState = (): DemoState => ({
-  workspace: { repo: demoRepo, initialized: true, revision: 'demo-start', system: structuredClone(starterSystem), proposals: [] },
-  threads: [], check: null
-})
-export function readState(): DemoState {
-  try { const value = localStorage.getItem(key); if (value) return JSON.parse(value) } catch { /* a damaged copy starts over */ }
-  return startState()
-}
-export const saveState = (state: DemoState) => { localStorage.setItem(key, JSON.stringify(state)); return state }
-/** Start over: this browser forgets the demo's changes, conversations and Check run */
-export const forget = () => localStorage.removeItem(key)
+const key = 'declar-profile'
+/** The first demo kept a visitor's changes in their browser; they go, so the example is the same for everyone */
+export const clearOld = () => { try { localStorage.removeItem('declar-demo-v1') } catch { /* storage is off */ } }
 
 export function readProfile(): Profile {
-  try { const value = localStorage.getItem('declar-profile'); if (value) return { ...defaultProfile, ...JSON.parse(value) } } catch { /* the default */ }
+  try { const theme = JSON.parse(localStorage.getItem(key) ?? '{}').theme; if (theme) return { ...defaultProfile, theme } } catch { /* the default */ }
   return defaultProfile
 }
-export const saveProfile = (profile: Profile) => { localStorage.setItem('declar-profile', JSON.stringify(profile)); return profile }
+export function saveTheme(theme: Profile['theme']): Profile {
+  try { localStorage.setItem(key, JSON.stringify({ theme })) } catch { /* it lasts until the page closes */ }
+  return { ...defaultProfile, theme }
+}

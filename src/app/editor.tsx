@@ -9,7 +9,7 @@ import { contrastPairs, ratioText } from '../../shared/contrast.ts'
 import { applyChanges, cssName, cssRead, modesOf, resolveToken, valueIn, type Draft, type System, type Token } from '../../shared/system.ts'
 import { valueText, type TokenType } from '../../shared/tokens.ts'
 import type { Workspace } from '../../shared/workspace.ts'
-import { api } from '../api.ts'
+import { api, isPublic } from '../api.ts'
 import { FontField, ownFont } from './fonts.tsx'
 import { BezierEditor, BorderLines, curveOf, curves, MotionCard, motionOf, neighbors, RadiusTiles, ShadowCard, shadowOf, sizes, SpacingBars, systemDuration, Tile } from './previews.tsx'
 import { isCorner } from './specimens.tsx'
@@ -17,6 +17,7 @@ import { Icon } from './icons.tsx'
 import { InfoTip } from './info-tip.tsx'
 import { emptyIcon } from './pages.tsx'
 import { hexFrom, hsvOf, pickerHex } from './picker-color.ts'
+import { MacOnly } from '../demo/mac.ts'
 import { Spotlight, type Shown } from './spotlight.tsx'
 import { isBreakpoint, areaOf, css, oldValue, plural, tokensIn } from './model.ts'
 import type { Area } from './route.ts'
@@ -37,7 +38,7 @@ function swatchOf(system: System, text: string, mode?: string) {
 async function save(workspace: Workspace, draft: Draft | undefined, saved: (change?: string) => Promise<void>, fail: (text: string) => void, busy: (on: boolean) => void) {
   if (!draft) return
   busy(true)
-  try { const change = await api.draft(workspace.repo.id, draft); await saved(change.id) } catch (error) { fail((error as Error).message); busy(false) }
+  try { const change = await api.draft(workspace.repo.id, draft); await saved(change.id) } catch (error) { if (!(error instanceof MacOnly)) fail((error as Error).message); busy(false) }
 }
 
 // ---------- The panel
@@ -146,7 +147,7 @@ function TokenEditor({ workspace, id, close, saved, onReview, onSpot, mode: view
       // A rename moves the token: its old entry is gone, so the panel closes on the saved toast, with nothing to discard
       if (name.trim() === id) { setBusy(false); saving.current = false }
       toast(<>Saved <b>{name.trim() || id}</b> · {missed ? oldValue(missed, modesOf(system)) : 'not published yet'}</>, { label: 'Undo', run: () => void api.ownEdit(workspace.repo.id, undo).then(() => saved(), e => toast((e as Error).message)) })
-    } catch (e) { setError((e as Error).message); setBusy(false) }
+    } catch (e) { if (!(e instanceof MacOnly)) setError((e as Error).message); setBusy(false) }
   }
   const same = mode !== first ? 'Same as ' + first : ''
   const row = (label: ReactNode, field: ReactNode, key: string) => <div data-r="" key={key}><span>{label}</span>{field}</div>
@@ -304,6 +305,8 @@ export function useUsage(repo: string, id: string) {
   const [usage, setUsage] = useState<TokenUsage | null>(null)
   useEffect(() => {
     let live = true; setUsage(null)
+    // The browser demo has no app whose code could use a token
+    if (isPublic) return
     void fetch('/api/workspace/' + repo + '/usage?token=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(u => { if (live) setUsage(u) }).catch(() => undefined)
     return () => { live = false }
   }, [repo, id])
