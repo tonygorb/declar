@@ -36,6 +36,25 @@ To set it up, open **Settings › Outside agents** in Declar, click **Connect** 
 
 ## Try it
 
+One Declar runs on your computer and holds all your projects. To set it up and add your first app, open Claude Code in that app's folder, or in an empty folder if the app is new. Copy this prompt and paste it in:
+
+```text
+Set up Declar on my computer. It's one free, open source app that holds the design systems of all my projects: https://github.com/tonygorb/declar
+
+1. Check for Git, and Node 24 (or 22.19 or later). If one is missing, tell me where to get it and stop.
+2. Use this folder as my first project. If it's my home folder, Desktop, Documents or Downloads, ask me which folder to use. If it doesn't use Git yet, run git init.
+3. Start Declar in the background and leave it running: npx -y declarapp@latest
+4. Give me its address, and ask if you should connect Declar to yourself for all my projects. Only if I say yes, run the command below. On Windows, point me to Settings > Outside agents in Declar instead.
+   Claude Code: claude mcp add declar --scope user -- npx -y declarapp@latest mcp
+   Codex: codex mcp add declar -- npx -y declarapp@latest mcp
+
+Don't change my app's files.
+```
+
+Then answer Declar's first questions in your browser. Once your agent is connected, start a new chat in the same folder and say what to build. On Windows, connect in **Settings › Outside agents** in Declar instead.
+
+If you use a terminal, you can start Declar yourself in a folder that uses Git:
+
 ```sh
 cd your-app
 npx declarapp
@@ -43,7 +62,7 @@ npx declarapp
 
 Declar opens in your browser and asks a few short questions.
 
-You don't need a Declar for each project: one Declar holds them all. Start it in any app's folder that uses Git, and that app is added to your projects. To add another, click **New project** in Declar, or open a second terminal in the other app's folder and run `npx declarapp` there too. It opens in the Declar you already have.
+To add another app, click **New project** in Declar, or open a second terminal in the other app's folder and run `npx declarapp` there too. It opens in the Declar you already have.
 
 To look around first, [open the demo](https://tonygorb.github.io/declar/). There's nothing to install.
 
@@ -55,7 +74,7 @@ You need a free [GitHub](https://github.com) account, [GitHub Desktop](https://d
 
 1. **Connect your project to GitHub.** In Lovable, open **More › Developer › Git › GitHub** and click **Connect** (the first time, the button says **Add connection**). In Bolt, click the GitHub icon at the top right and choose **Log in to GitHub**. Install its GitHub app through the **Configure the GitHub App** link, then name your repository and click **Create repository**. If GitHub asks which repositories to allow, choose **Only select repositories**.
 2. **Copy it to your computer.** In GitHub Desktop, choose **File › Clone Repository**, pick your project and click **Clone**.
-3. **Open Declar.** In GitHub Desktop, press **Ctrl** and the backtick key (above Tab on most keyboards). A terminal opens in your project's folder. Type `npx declarapp` and press Enter.
+3. **Open Declar.** Open the copied folder in Claude Code and paste [the prompt above](#try-it). Or, in GitHub Desktop, press **Ctrl** and the backtick key (above Tab on most keyboards). A terminal opens in your project's folder. Type `npx declarapp` and press Enter.
 4. **Send your changes back.** In Declar, click **Publish**, then **Create draft PR**, then **Open on GitHub**. Click **Ready for review**, **Merge pull request** and **Confirm merge**. Open your project in Lovable or Bolt and wait about a minute for the change to appear. If Lovable says **Preview is out of date**, click **Update preview**. In Lovable, your live site changes only when you publish it there again.
 
 After you merge, or change the app in Lovable or Bolt, click **Fetch origin** and then **Pull origin** in GitHub Desktop before you go back to Declar.
