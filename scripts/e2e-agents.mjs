@@ -102,7 +102,7 @@ try {
       const other = await browser.newPage({ viewport: page.viewportSize() })
       await other.goto(url + '/' + review(look)); await other.locator('.via').waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'the draft didn’t open: ' + look.slice(0, 200)))
       expect(await other.locator('.d-cmp').count() === 1 && await other.locator('.cmp').count() === 0, at + 'an agent’s two colors: ' + await other.locator('.d-cmp').count() + ' previews, ' + await other.locator('.cmp').count() + ' swatch pairs')
-      expect(/Now[\s\S]*After/.test(await other.locator('.d-cmp').innerText().catch(() => '')) && await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth), at + 'the preview of an agent’s draft doesn’t read Now and After, or runs off the screen (' + samples + ')')
+      expect(/Now[\s\S]*After/.test(await other.locator('.d-cmp').innerText().catch(() => '')) && await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth), at + 'the preview of an agent’s draft doesn’t read Now and After, or runs off the screen')
       await other.goto(url + '/' + review(one)); await other.getByRole('heading', { name: 'A darker ink' }).first().waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'the one-token draft didn’t open'))
       await other.waitForTimeout(300)
       expect(await other.locator('.cmp').count() === 1 && await other.locator('.d-cmp').count() === 0, at + 'an agent’s one token lost its large Now and After')
