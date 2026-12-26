@@ -1,6 +1,6 @@
 // Checks the packed file as a stranger gets it, on Mac, Windows and Linux: installs it in an empty folder, then runs what the README
 // says: --version, the three exports, the agent tools, and the app itself. No agent, no GitHub, no real home folder.
-// Usage: npm pack, then node scripts/smoke-pack.mjs declarapp-0.1.0.tgz
+// Usage: npm pack, then node scripts/smoke-pack.mjs declarapp-0.1.1.tgz
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'

@@ -38,7 +38,7 @@ const scoped = /^\/api\/workspace\/([^/]+)(?:\/([a-z-]+))?$/
 /** One request, as server/http.ts answers it */
 export function demoRequest(path: string, payload?: unknown): unknown {
   const p = new URL(path, location.origin).pathname
-  if (p === '/api/boot') { clearOld(); return { current: demoRepo, recent: [], profile: readProfile(), dataPath: 'In this browser', version: '0.1.0', onboarded: true } }
+  if (p === '/api/boot') { clearOld(); return { current: demoRepo, recent: [], profile: readProfile(), dataPath: 'In this browser', version: '0.1.1', onboarded: true } }
   // Light and dark is part of looking around; an agent is not
   if (p === '/api/profile' && payload) {
     const { theme, ...rest } = payload as Profile, { theme: _, ...now } = readProfile()

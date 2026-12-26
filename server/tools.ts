@@ -559,13 +559,13 @@ function said(tool: string, data: unknown) {
 const about = (name: string) => ({ title: (name[0].toUpperCase() + name.slice(1)).replaceAll('_', ' '), annotations: readOnlyTools.includes(name) ? { readOnlyHint: true, openWorldHint: false } : { readOnlyHint: false, destructiveHint: false, openWorldHint: false } })
 export async function startMcpWithout(reason: string) {
   // Said when it connects, so an agent in a repo without a system doesn't call fourteen tools to learn it
-  const mcp = new McpServer({ name: 'Declar', version: '0.1.0' }, { instructions: reason + ' Leave these tools alone unless the person asks about Declar.' })
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.1' }, { instructions: reason + ' Leave these tools alone unless the person asks about Declar.' })
   for (const tool of outsideTools) mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, () => ({ isError: true, content: [{ type: 'text' as const, text: reason }] }))
   await mcp.connect(new StdioServerTransport())
 }
 
 export async function startMcp(repo: Repo, context: ToolContext = {}) {
-  const mcp = new McpServer({ name: 'Declar', version: '0.1.0' }, context.author ? undefined : { instructions: outsideText(repo) })
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.1' }, context.author ? undefined : { instructions: outsideText(repo) })
   const calls: string[] = []
   for (const tool of context.author ? ownTools : outsideTools) {
     mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, (data: unknown) => {

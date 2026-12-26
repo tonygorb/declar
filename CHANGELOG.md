@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 (beta)
+
+- Running `npx declarapp` in another app's folder while Declar is open now adds that app and opens it in the Declar you already have. Before, it ended with "Port 4370 is in use".
+- The project list keeps all your projects. Before, it kept only the 12 latest.
+- The README, the Start Declar guide and `--help` now say that one Declar holds all your projects.
+- The pictures in the README open full size when you click them.
+
 ## 0.1.0 (beta)
 
 The first beta of Declar, a local web app for your app's design system. Run `npx declarapp` in your app's folder.

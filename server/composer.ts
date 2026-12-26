@@ -427,7 +427,7 @@ function codex(turn: Turn): Promise<void> {
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) return abort()
     void (async () => {
-      await request('initialize', { clientInfo: { name: 'declar', version: '0.1.0' }, capabilities: { experimentalApi: true } })
+      await request('initialize', { clientInfo: { name: 'declar', version: '0.1.1' }, capabilities: { experimentalApi: true } })
       send({ method: 'initialized' })
       const dynamicTools = turn.useSystem ? ownTools.map(tool => ({
         name: tool.name, description: tool.description, inputSchema: z.toJSONSchema(tool.input), deferLoading: false
