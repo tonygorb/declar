@@ -378,10 +378,10 @@ try {
       await page.goto(url + '/#/p/' + tid + '/typography'); await page.locator('[data-ty] [data-n]', { hasText: 'text.display' }).waitFor({ timeout: 15000 }).catch(async () => console.log('ty page:', (await page.locator('main').innerText().catch(() => '')).slice(0, 300)))
       const ty = await page.evaluate(() => ({ heads: [...document.querySelectorAll('[data-ty] h3')].map(h => h.innerText.replace(/\s+/g, ' ')),
         rows: [...document.querySelectorAll('[data-ty] [data-tr]')].map(r => [...r.children].map(c => c.innerText.replace(/\s*\n\s*/g, ' ')).join(' | ')),
-        big: (s => s && [getComputedStyle(s).fontSize, getComputedStyle(s).lineHeight, getComputedStyle(s).fontWeight])(document.querySelector('[data-ty] [data-tr] [data-s]')),
+        big: (s => s && [getComputedStyle(s).fontSize, getComputedStyle(s).lineHeight, getComputedStyle(s).fontWeight])(document.querySelector('[data-ty] [data-tr]:not([data-f]) [data-s]')),
         cols: (r => r && getComputedStyle(r).gridTemplateColumns)(document.querySelector('[data-ty] [data-tr]')) }))
-      const rows = ['Display | text.display 40 / 55 · Medium · Geist', 'Body small | text.body.small 12 / 19.5 · Regular · Geist', 'Geist Regular Medium | font.ui']
-      expect(ty.heads.join() === 'Headings 1,Text 1,Families 1' && ty.rows.join('\n') === rows.join('\n') && ty.big?.join() === '40px,55px,500', at('sc-typography-scale: headings, text, then families as drawn, ' + JSON.stringify(ty)))
+      const rows = ['Geist Regular Medium | font.ui', 'Display | text.display 40 / 55 · Medium · Geist', 'Body small | text.body.small 12 / 19.5 · Regular · Geist']
+      expect(ty.heads.join() === 'Families 1,Headings 1,Text 1' && ty.rows.join('\n') === rows.join('\n') && ty.big?.join() === '40px,55px,500', at('sc-typography-scale: families, headings, then text as drawn, ' + JSON.stringify(ty)))
       if (width === 1440) {
         expect(ty.cols?.split(' ').slice(1).join() === '280px', at('sc-typography-scale: columns ' + ty.cols))
         // sc-typography-tablet: the same two columns, and under 900 the name and values go under the sample

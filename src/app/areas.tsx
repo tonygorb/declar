@@ -498,7 +498,7 @@ function TokenTiles({ system, keys, onEdit }: { system: System; keys: string[]; 
   })}</div>
 }
 
-// ---------- Typography, Overview: the type scale, each style's own name set in itself, then the fonts
+// ---------- Typography, Overview: the fonts, then the type scale set in them, each style's own name set in itself
 function TypographyOverview(p: AreaProps) {
   const { system } = p.workspace
   const pending = pendingOf(p.workspace)
@@ -520,9 +520,6 @@ function TypographyOverview(p: AreaProps) {
     <PageHead title="Typography" line={[entries + kept ? plural(entries + kept, 'token') : 'No tokens yet', joinedLine(styles), code.line, pendingLine(pending.list.length)].filter(Boolean).join(' · ')} />
     <div className="body">{code.node}{code.has && entries > 0 && <h2 className="ovs std-h">Tokens<small>{entries}</small></h2>}
       {entries || styles.length || fonts.length ? <div data-ty="">
-        {styleGroups(styles).map(group => section(group.title, group.styles))}
-        {sizes.length > 0 && section('Sizes', sizes)}
-        {!styles.length && <section><h3>Text styles<small>0</small></h3><div data-add=""><span>No text styles yet.</span>{editable && <button className="d-btn" onClick={() => p.ui.setDialog('add-token:typography')}>Add style</button>}</div></section>}
         {fonts.length > 0 && <section><h3>Families<small>{fonts.length}</small></h3>{fonts.map(font => {
           // The weights the styles use, each set in itself
           const weights = [...new Map(styles.filter(style => style.family && firstFont(style.family) === font.name).flatMap(style => style.weights).map(weight => [cssWeight(weight), weight])).entries()].sort(([a], [b]) => a - b)
@@ -530,6 +527,9 @@ function TypographyOverview(p: AreaProps) {
             {weights.length > 0 && <span data-w="">{weights.map(([css, weight]) => <span key={css} style={{ fontWeight: css }}>{weightName(weight)}</span>)}</span>}</span>
             <span data-m="">{font.keys.map(nameOfKey)}</span></div>
         })}</section>}
+        {styleGroups(styles).map(group => section(group.title, group.styles))}
+        {sizes.length > 0 && section('Sizes', sizes)}
+        {!styles.length && <section><h3>Text styles<small>0</small></h3><div data-add=""><span>No text styles yet.</span>{editable && <button className="d-btn" onClick={() => p.ui.setDialog('add-token:typography')}>Add style</button>}</div></section>}
       </div> : code.has ? null : <Empty icon="text-aa" text="No typography tokens yet." action={editable ? 'Add token' : undefined} onAction={() => p.ui.setDialog('add-token:typography')} />}
     </div></Frame>
 }
