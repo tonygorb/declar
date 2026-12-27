@@ -765,6 +765,11 @@ test('D111: a change fixes only the pairs it makes fail; a pair that already fai
   // A change that makes a pair fail still gets its fix: ink.default moved onto a step that no longer reads
   const breaking = [token('color.gray.900', color('#f0f0f0'))] as typeof base
   assert.ok(fixDraftContrast(system, breaking).length > 1 || JSON.stringify(fixDraftContrast(system, breaking)) !== JSON.stringify(breaking))
+  // The draft writes that token's own stylesheet line too: the system keeps what the line says, and Check reports the pair
+  const faint = [token('ink.default', alias('color.gray.100'))] as typeof base
+  assert.notDeepEqual(fixDraftContrast(system, faint), faint)
+  const both = [...faint, { kind: 'code' as const, id: 'app.css', value: { edits: [{ line: 2, before: '  --ink-default: var(--color-gray-900);', after: '  --ink-default: var(--color-gray-100);' }] } }]
+  assert.deepEqual(fixDraftContrast(system, both), both)
 })
 
 // QA 17 Dec: a from-scratch draft's feedback.error-surface was paired as text on the surfaces (1.0 and 1.1 below 4.5),

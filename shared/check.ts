@@ -723,10 +723,13 @@ export function fixDraftContrast(system: System, changes: Change[], { every = fa
   // the draft, so every failing pair is its own
   const key = (pair: Pair) => pair.fg + '|' + pair.bg + '|' + pair.mode
   const before = new Set(every ? [] : check(system, [], { only: { areas: ['Contrast'] } }).findings.flatMap(f => f.kind === 'contrast' ? (f.pairs ?? []).map(key) : []))
+  // A token whose own stylesheet line the draft writes keeps what it says there: moved only in the system, the two would disagree
+  const written = changes.flatMap(c => c.kind === 'code' && /\.(css|scss|pcss|less)$/.test(c.id) ? c.value?.edits.map(e => e.after) ?? [] : []).join('\n')
+  const inCode = (id: string) => new RegExp('(?:^|[\\s;{])' + cssName(id) + '\\s*:').test(written)
   for (let round = 0; round < 4; round++) {
     const after = applyChanges(system, out)
     const failing = check(after, [], { only: { areas: ['Contrast'] } }).findings
-      .filter(f => f.kind === 'contrast' && f.token && f.pairs?.length)
+      .filter(f => f.kind === 'contrast' && f.token && !inCode(f.token) && f.pairs?.length)
       .map(f => ({ ...f, pairs: f.pairs!.filter(pair => !before.has(key(pair))) })).filter(f => f.pairs.length)
     let moved = false
     const all = failing.length ? contrastPairs(after) : []

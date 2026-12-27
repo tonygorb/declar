@@ -529,7 +529,7 @@ export function colorsNoName(repo: Repo) {
 }
 /** Every place that writes a hex, outside the stylesheet: what a cleanup measures its reach against (leftWhy) */
 function writtenIn(repo: Repo, files: { path: string; text: string }[], hex: string) {
-  const sheet = stylesheetOf(repo, files)?.path
+  const sheet = (stylesheetOf(repo, files) ?? valuesSheet(repo, files))?.path
   return files.reduce((n, f) => n + (f.path === sheet ? 0 : f.text.match(new RegExp(hex + '(?![\\w-])', 'gi'))?.length ?? 0), 0)
 }
 /** The code finds one of the color's classes by its name, so a new name would break it */
@@ -551,7 +551,8 @@ function draftColorTokens(repo: Repo, input: { names: { value: string; name: str
   const files = sources(repo)
   const three = tailwind3(repo, styles(repo))
   const colors = paletteOf(repo)
-  const stylesheet = stylesheetOf(repo, files)
+  // Tailwind 4's own way: the names stand in a plain @theme, with no :root. A class can point at one of them there
+  const stylesheet = stylesheetOf(repo, files) ?? (three ? undefined : valuesSheet(repo, files))
   if (!stylesheet && !three) throw new Error('The app loads no stylesheet with :root to add tokens to.')
   const { system, revision } = readSystem(repo)
   const tokenAt = (name: string, mode?: string) => { try { const token = resolveToken(system.tokens, name, mode); return token.type === 'color' ? token : undefined } catch { return undefined } }

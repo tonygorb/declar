@@ -304,7 +304,10 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   const theme = themeValues(text)
   const owned = [...theme].filter(([name]) => !options.skip?.includes(name) && themeOwns(theme, name))
   if (owned.length) {
-    if (!first) first = perMode.has('Light') ? 'Light' : 'Default'
+    // A theme with a light block and no dark one, whose own colors differ, is the other look: dark first, light on a switch. Taken for
+    // light, its colors were dropped, and a change to one reached only the light block
+    const light = perMode.get('Light'), apart = !!light && !perMode.has('Dark') && owned.some(([name, written]) => { const own = readValue(written), there = light.get(tokenKey(name)); return !!there && !('issue' in own) && JSON.stringify(own) !== JSON.stringify(there) })
+    if (!first) first = light && !apart ? 'Light' : 'Default'
     const values = perMode.get(first) ?? new Map()
     perMode.set(first, values)
     for (const [name, written] of owned) {
