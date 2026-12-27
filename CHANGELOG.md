@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.4 (beta)
+
+Fixed:
+
+- Asked to make every purple use your main color, Declar now changes all of those Tailwind 4 classes, also the ones your code keeps in a list. If a class has to stay as it is, Declar tells your agent which one, so it can tell you.
+- Declar can now add and use colors in a Tailwind 4 app that keeps them in a plain `@theme` block. Before, it refused, and your agent had to find its own way.
+- An app that is dark first, with a separate light theme, is now imported with both. Before, its dark colors were left out, so a change to the main color reached only light.
+- When your agent changes a color in your stylesheet, Declar no longer saves a different one for it in the system to keep text readable. Check still reports it.
+
 ## 0.1.3 (beta)
 
 Fixed:
