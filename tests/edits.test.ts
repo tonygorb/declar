@@ -55,11 +55,19 @@ test('a value left as it was keeps its exact numbers', () => {
   assert.deepEqual(token.modes, { Dark: hexColor('#3452e2') })
 })
 
-test('a mode left the same as the first follows it, and an empty mode follows it too', () => {
+test('an empty mode follows the first', () => {
   const draft = editTokenDraft(system, 'surface.panel', { description: '', values: { Light: '#eeeeee', Dark: '' } })!
   const token = applyChanges(system, draft.changes).tokens['surface.panel']
   assert.equal(token.modes, undefined)
   assert.deepEqual(token.value, hexColor('#eeeeee'))
+})
+
+test('a mode whose value matches the first keeps it when the first changes again', () => {
+  const save = (from: typeof system, values: Record<string, string>) => applyChanges(from, editTokenDraft(from, 'surface.panel', { description: '', values })!.changes)
+  const equal = save(system, { Light: '#111111', Dark: '#111111' })
+  assert.deepEqual(equal.tokens['surface.panel'].modes, { Dark: hexColor('#111111') })
+  const moved = save(equal, { Light: '#eeeeee', Dark: '#111111' }).tokens['surface.panel']
+  assert.deepEqual([moved.value, moved.modes], [hexColor('#eeeeee'), { Dark: hexColor('#111111') }])
 })
 
 test('nothing changed, no draft; a bad value says what is wrong, with the mode', () => {

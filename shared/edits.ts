@@ -53,12 +53,13 @@ export function parseValue(type: TokenType, input: string): unknown {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-/** A token with a value per mode: the first mode is `value`; another mode that matches it is left out, so it follows it. */
+/** A token with a value per mode: the first mode is `value`. Another mode follows it only when it has no value of its own; one that
+ *  matches keeps its value, so a later edit of the first mode never moves it. */
 function withValues(base: Token, system: Pick<System, 'modes'>, values: Record<string, unknown>): Token {
   const modes = modesOf(system)
   const first = modes.length ? values[modes[0]] : values['']
   const others: Record<string, unknown> = {}
-  for (const mode of modes.slice(1)) if (mode in values && !same(values[mode], first)) others[mode] = values[mode]
+  for (const mode of modes.slice(1)) if (mode in values) others[mode] = values[mode]
   const { modes: _dropped, ...rest } = base
   const next = { ...rest, value: first, ...(Object.keys(others).length ? { modes: others } : {}) }
   return tokenSchema.parse(next)
