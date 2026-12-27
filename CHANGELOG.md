@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 (beta)
+
+Fixed:
+
+- Apply no longer refuses a change where your agent edits several lines of your stylesheet at once. Before, it said that a line "changed since this was drafted" when nobody had touched it. If a change is already stuck this way, ask your agent for it again.
+- When Apply, Reject or Revert fails, the reason now shows under the change's title. On many changes it was at the bottom of the page, out of sight.
+
 ## 0.1.2 (beta)
 
 - When you ask a connected agent to build UI in an app that has no design system yet, it asks once if you want to start one in Declar. If you say no, it builds without Declar and doesn't ask again in that chat.
