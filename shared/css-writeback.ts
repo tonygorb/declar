@@ -333,7 +333,7 @@ export function syncAddedLines(files: { path: string; text: string }[], changes:
     const all = declarations(file.text, first), lookup = finder(all), now = [...change.value.edits].sort((a, b) => a.line - b.line)
     const lines = file.text.split(/\r?\n/), spans = new Map<number, { from: number; count: number }>()
     let shift = 0
-    for (const edit of now) { const text = edit.after.split('\n'); spans.set(edit.line, { from: edit.line + shift, count: text.length }); lines.splice(edit.line - 1 + shift, 1, ...text); shift += text.length - 1 }
+    for (const edit of now) { const text = edit.after.split('\n'), was = spanOf(edit); spans.set(edit.line, { from: edit.line + shift, count: text.length }); lines.splice(edit.line - 1 + shift, was, ...text); shift += text.length - was }
     const puts = new Map<number, Put[]>()
     for (const found of declarations(lines.join('\n'), first, true)) {
       const token = tokens.get(found.name)
@@ -392,6 +392,62 @@ export function mergeLineEdits(older: { line: number; before: string; after: str
   let after = '', at = 0
   for (const hunk of hunks.sort((a, b) => a.from - b.from || a.to - b.to)) { after += was.slice(at, hunk.from).join('') + hunk.words.join(''); at = hunk.to }
   return { ...newer, after: after + was.slice(at).join('') }
+}
+
+type LineEdit = { line: number; before: string; after: string }
+/** How many lines of the file an edit stands for */
+export const spanOf = (edit: { before: string }) => edit.before.split('\n').length
+/** The first line two of these edits both hold: applied one after the other, the second no longer finds what it changes */
+export const sharedLine = (edits: LineEdit[]) => { let end = 0; for (const edit of [...edits].sort((a, b) => a.line - b.line)) { if (edit.line < end) return edit.line; end = edit.line + spanOf(edit) } return undefined }
+/** An edit over several lines, as what becomes of each: its new text, or null where the line goes. A line is matched by the variable
+ *  it sets, else by its text; lines put in go with the one above them */
+function piecesOf(edit: LineEdit): (Omit<LineEdit, 'after'> & { after: string | null })[] {
+  const was = edit.before.split('\n'), now = edit.after.split('\n')
+  if (was.length === 1) return [edit]
+  const keyOf = (line: string) => /^\s*(--[\w-]+)\s*:/.exec(line)?.[1] ?? line.trim()
+  const out = was.map((): string[] => [])
+  let from = 0, at = 0
+  const same = (to: number) => { while (from < to) out[from++].push(now[at++]) }
+  for (const hunk of hunksOf(was.map(keyOf), now.map(keyOf))) {
+    same(hunk.from)
+    const put = now.slice(at, at += hunk.words.length), gone = hunk.to - hunk.from
+    if (!gone) { if (from) out[from - 1].push(...put); else out[0].push(...put) }
+    else if (gone === put.length) put.forEach((line, i) => out[from + i].push(line))
+    else out[from].push(...put)
+    from = hunk.to
+  }
+  same(was.length)
+  return was.map((before, i) => ({ line: edit.line + i, before, after: out[i].length ? out[i].join('\n') : null }))
+}
+/** Pieces as edits again: a line that goes is one edit with the line beside it, and a line left as it is needs none */
+function editsOf(pieces: ReturnType<typeof piecesOf>): LineEdit[] {
+  const out: LineEdit[] = []
+  let gone: LineEdit | undefined
+  for (const piece of [...pieces].sort((a, b) => a.line - b.line)) {
+    const last = out.at(-1), { line, before, after } = piece
+    if (after === null) {
+      if (last && last.line + spanOf(last) === line) last.before += '\n' + before
+      else if (gone) gone.before += '\n' + before
+      else gone = { line, before, after: '' }
+    } else { out.push(gone ? { line: gone.line, before: gone.before + '\n' + before, after } : { line, before, after }); gone = undefined }
+  }
+  return out.filter(edit => edit.before !== edit.after)
+}
+/** An edit over several lines as one for each line it changes. An agent may write a whole block as one edit (propose_change) */
+export const oneLineEach = (edits: LineEdit[]) => editsOf(edits.flatMap(piecesOf))
+/** The lines an edit changes, not the ones it only passes over */
+export const linesChanged = (edits: LineEdit[]) => new Set(edits.flatMap(piecesOf).filter(piece => piece.before !== piece.after).map(piece => piece.line))
+/** Two sets of edits of one file, as one that holds each line once, whichever lines each edit covers. The newer wins on a line both change */
+export function joinEdits(older: LineEdit[], newer: LineEdit[]): LineEdit[] {
+  const meets = (edit: LineEdit, others: LineEdit[]) => others.some(other => other.line < edit.line + spanOf(edit) && edit.line < other.line + spanOf(other) && (other.line !== edit.line || other.before !== edit.before))
+  const byLine = new Map<number, ReturnType<typeof piecesOf>[number]>()
+  for (const edit of older) for (const piece of meets(edit, newer) ? piecesOf(edit) : [edit]) byLine.set(piece.line, piece)
+  for (const edit of newer) for (const piece of meets(edit, older) ? piecesOf(edit) : [edit]) {
+    const was = byLine.get(piece.line)
+    if (was && piece.before === piece.after) continue
+    byLine.set(piece.line, was && was.after !== null && piece.after !== null ? mergeLineEdits(was as LineEdit, piece as LineEdit) : piece)
+  }
+  return editsOf([...byLine.values()])
 }
 
 /** An edit with another edit of its line taken out of it: a rename the picks may take back, under what a conversation changed there */

@@ -7,7 +7,7 @@ import { canBox } from './box.ts'
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { check, fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { failRange, surfacesLine } from '../shared/changes.ts'
-import { declarations, winner } from '../shared/css-writeback.ts'
+import { declarations, sharedLine, winner } from '../shared/css-writeback.ts'
 import { resolve, sep } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -486,6 +486,8 @@ function checkCode(repo: Repo, input: unknown, main?: string) {
       const was = String(edit.before ?? '').split('\n').length
       if (lines.slice(edit.line - 1, edit.line - 1 + was).join('\n') !== edit.before) throw new Error(file + ' line ' + edit.line + ' doesn’t read as your edit says. Read it again with read_styles and copy the line exactly.')
     }
+    const twice = sharedLine(change.value?.edits as Parameters<typeof sharedLine>[0] ?? [])
+    if (twice) throw new Error(file + ' line ' + twice + ' is in two of your edits. Put each line in one edit only.')
   }
 }
 

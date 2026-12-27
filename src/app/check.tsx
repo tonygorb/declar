@@ -21,7 +21,7 @@ import { stylesTip } from './open-rows.tsx'
 import { ago } from './pages.tsx'
 import { WorkStage, type StagePill } from './references.tsx'
 import { areas as areaTitles, go, href } from './route.ts'
-import { AppliedBar, ChangeBar, FloatBar, PageHead, cx, useCompact } from './shell.tsx'
+import { ActionError, AppliedBar, ChangeBar, FloatBar, PageHead, cx, useCompact } from './shell.tsx'
 import { Empty } from './states.tsx'
 
 const scope = (id: string) => '/api/workspace/' + id
@@ -327,6 +327,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onR
     {/* On a phone the actions sit in the bar, as on every change page (sc-phone-change), a rejected change's Undo too */}
     {compact && acts && (proposal.status !== 'applied' ? <ChangeBar>{acts}</ChangeBar> : <AppliedBar published={proposal.published} revert={onRevert && !undone ? { busy, run: () => run(onRevert) } : undefined} onPublish={onPublish}>{acts}</AppliedBar>)}
     <div className="body">
+      <ActionError text={error} />
       <div className="blk"><div className="why"><Prose text={proposal.rationale} system={workspace.system} /></div></div>
       <div className="blk"><h2 className="s">What changes<small>{plural(changed, 'line')}{finding ? steady ? ' · same value' : ' · other modes follow the token' : ''}</small></h2>
         <div className="sptbl"><div className="h"><span>Line</span><span>Rule</span><span>Sets</span><span>{proposal.status === 'applied' ? 'Before' : 'Now'}</span><span>{proposal.status === 'applied' ? 'Now' : 'After'}</span></div>
@@ -345,7 +346,6 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onR
         {finding?.left && <div className="pfw"><div className="pf"><span className="pi"><Icon name="eye-slash" size={14} /></span><b>Left as they are</b><small>{plural(finding.left.count, 'other ' + finding.literal + ' value')}: {finding.left.why}</small></div></div>}
       </div>
       {stylesTip(proposal, undone || undefined)}
-      {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     <FloatBar checks={checks} />
   </>

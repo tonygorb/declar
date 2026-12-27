@@ -194,6 +194,12 @@ function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: s
 export const OpenCheck = createContext<((area?: string) => void) | undefined>(undefined)
 // "5 findings" keeps its number when a phone's bar drops the word (D120: the bar holds the change, the filter and the count)
 const counted = (text: string) => { const m = /^(\d+)(\s.*)$/.exec(text); return m ? <span>{m[1]}<span className="ckw">{m[2]}</span></span> : text }
+/** Why an action of a change page failed: under the actions, not below a long change, and brought into view when the page is scrolled */
+export function ActionError({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (text) ref.current?.scrollIntoView({ block: 'center' }) }, [text])
+  return text ? <p className="d-err" role="alert" ref={ref} style={{ marginBottom: 16 }}>{text}</p> : null
+}
 export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; on?: string; onSeg?: (value: string) => void; checks?: string; change?: { title: string; onReview: () => void } }) {
   const ok = checks === 'No findings'
   const open = useContext(OpenCheck)

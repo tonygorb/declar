@@ -11,7 +11,7 @@ import { stylesTip } from './open-rows.tsx'
 import { revertedBy } from '../../shared/changes.ts'
 import { Icon } from './icons.tsx'
 import { ago } from './pages.tsx'
-import { AppliedBar, ChangeBar, PageHead, Popover, UndoReject, cx, useCompact, useRowMenu } from './shell.tsx'
+import { ActionError, AppliedBar, ChangeBar, PageHead, Popover, UndoReject, cx, useCompact, useRowMenu } from './shell.tsx'
 import { href } from './route.ts'
 import { diffRows } from './check.tsx'
 import { compareOf } from './changes.tsx'
@@ -23,7 +23,7 @@ const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('e
 const names = (ids: string[]) => ids.length <= 12 ? ids.join(', ') : ids.slice(0, 12).join(', ') + ' and ' + (ids.length - 12) + ' more'
 
 export function MoveInChange({ workspace, proposal, agentReady, onUndo, onDecide, onChanged, onRevert, onPublish }: {
-  workspace: Workspace; proposal: Proposal; agentReady: boolean; onUndo?: () => Promise<void>; onDecide: (decision: 'apply' | 'reject') => void; onChanged: (next: Workspace) => void
+  workspace: Workspace; proposal: Proposal; agentReady: boolean; onUndo?: () => Promise<void>; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onChanged: (next: Workspace) => void
   /** Applied, Revert, as every change page has it until it's merged (test round 7, Kai: a duplicated Library system had no way back) */ onRevert?: () => Promise<void>; /** On a phone, in the bar */ onPublish?: () => void
 }) {
   const [reverting, setReverting] = useState(false)
@@ -71,7 +71,8 @@ export function MoveInChange({ workspace, proposal, agentReady, onUndo, onDecide
   }
   const side = (look: { text: string; swatch?: string }, name: string) => <span className="mvc">{look.swatch && <i className="mv-sw" style={{ background: look.swatch }} />}<b>{name}</b><small>{look.text}</small></span>
   const undo = proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert ? () => { setReverting(true); void onRevert().finally(() => setReverting(false)) } : undefined
-  const decideActs = pending && <><button className="d-btn quiet" disabled={busy} onClick={() => onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={busy || renamingNow} onClick={() => onDecide('apply')}>Apply</button></>
+  const decide = (choice: 'apply' | 'reject') => { setBusy(true); setError(''); void onDecide(choice).catch(e => setError((e as Error).message)).finally(() => setBusy(false)) }
+  const decideActs = pending && <><button className="d-btn quiet" disabled={busy} onClick={() => decide('reject')}>Reject</button><button className="d-btn primary" disabled={busy || renamingNow} onClick={() => decide('apply')}>Apply</button></>
     || undo && <button className="d-btn" disabled={reverting} onClick={undo}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
     || proposal.status === 'rejected' && onUndo && <UndoReject run={onUndo} />
   return <>
@@ -80,6 +81,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onUndo, onDecide
       line={<>{line}{origin.imported && <span className="mvimp">Imported {origin.imported} first, in this change.</span>}{keeps && <span className="mvimp">{keeps}</span>}</>}
       acts={decideActs} />
     <div className="body" aria-busy={busy || undefined}>
+      <ActionError text={error} />
       {origin.roles === 'running' && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">Pairing by use</span></div>}
       {/* D143, decided overnight 22 Dec: Now and After, from the first pair on, so a row picked shows at once and never moves
           the rows (test round 9, Vera took Primer without seeing it) */}
@@ -109,7 +111,6 @@ export function MoveInChange({ workspace, proposal, agentReady, onUndo, onDecide
           </div>
         })}
         {origin.roles === 'skipped' && !agentReady && <p className="mvy mvlast">Pairs by use need an agent</p>}</>}
-      {error && <p className="d-err">{error}</p>}
       {edited.length > 0 && <div className="mvsec"><h3>{!renamed.length ? 'Added to the code' : adds ? 'Changed in the code' : 'Renamed in the code'}<small>{(renamed.length === 1 ? renamed[0].app + ' becomes ' + renamed[0].incoming + ' · ' : renamed.length ? plural(renamed.length, 'token') + ' renamed · ' : '') + plural(lineCount, 'line') + ' in ' + plural(edited.length, 'file')}</small></h3>
         <div className="pfl">{edited.map(change => {
           const edits = change.kind === 'code' && change.value ? change.value.edits : [], on = file === change.id

@@ -16,7 +16,7 @@ import { plural } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { OldValues, StaleBanner } from './states.tsx'
-import { AppliedBar, ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, UndoReject, useCompact, useRowMenu } from './shell.tsx'
+import { ActionError, AppliedBar, ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, UndoReject, useCompact, useRowMenu } from './shell.tsx'
 
 // Each agent's own install page, for "How to install" when it isn't on this computer
 const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claude.com/docs/en/setup', 'claude-desktop': 'https://claude.ai/download', codex: 'https://github.com/openai/codex', grok: 'https://docs.grok.com/build', opencode: 'https://opencode.ai' }
@@ -127,7 +127,7 @@ export function AgentDraft({ workspace, proposal, using, onUndo, onDecide, check
   const agent = origin?.agent || proposal.author
   const compact = useCompact()
   const pending = proposal.status === 'pending'
-  const decide = (d: 'apply' | 'reject') => onDecide(d).catch(e => setError((e as Error).message))
+  const decide = (d: 'apply' | 'reject') => { setError(''); return onDecide(d).catch(e => setError((e as Error).message)) }
   // Apply stays off until the change is redrafted when the system moved on after it was drafted (sc-states, Out of date)
   const stale = (pending && proposal.base !== workspace.revision && proposal.base !== 'empty') || (pending && !!roles?.questions.length)
   const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button><button className={cx('d-btn primary', stale && 'is-disabled')} aria-disabled={stale} onClick={() => { if (!stale) void decide('apply') }}>Apply change</button></>
@@ -147,6 +147,7 @@ export function AgentDraft({ workspace, proposal, using, onUndo, onDecide, check
     {compact && acts && <ChangeBar>{acts}</ChangeBar>}
     {compact && applied && <AppliedBar published={proposal.published} onPublish={onPublish}>{null}</AppliedBar>}
     <div className="body">
+      <ActionError text={error} />
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {applied && !!proposal.missed?.length && <OldValues missed={proposal.missed} modes={modesOf(workspace.system)} agent={using} />}
       {roles ? <ColorRolesAgent proposal={proposal} applied={proposal.status === 'applied'} modes={modesOf(workspace.system)} why={<div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>} /> : <>
@@ -156,7 +157,6 @@ export function AgentDraft({ workspace, proposal, using, onUndo, onDecide, check
         {wrote ? <WriteBackTable files={wrote} applied={applied} system={workspace.system} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
       {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}</>}
       <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' || agent === 'Grok Build' || agent === 'OpenCode' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
-      {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     <FloatBar checks={checks} />
   </>

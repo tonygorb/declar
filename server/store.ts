@@ -13,7 +13,7 @@ import { defaultProfile, initialOf, noGitLine, projectMarks, providers, versionO
 import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, reverseOne, revertDraft, summaryText } from '../shared/changes.ts'
-import { mergeLineEdits, missedValues, syncAddedLines, writeBack, type Resolve } from '../shared/css-writeback.ts'
+import { joinEdits, linesChanged, missedValues, syncAddedLines, writeBack, type Resolve } from '../shared/css-writeback.ts'
 import { hasPair } from '../shared/css-tokens.ts'
 import { loadedSheets, pageScheme } from './loaded.ts'
 import { devScripts } from './capture.ts'
@@ -453,9 +453,10 @@ function stylesheetLines(repo: Repo, item: Proposal, system: System, origin?: Pr
       continue
     }
     const mine = own >= 0 ? (changes[own] as Extract<Change, { kind: 'code' }>).value?.edits ?? [] : []
-    const edits = change.value.edits.filter(edit => !mine.some(other => other.line === edit.line))
+    // By the lines it changes, not the line it starts on: one over a block left Declar's edits inside it, and Apply refused both
+    const theirs = linesChanged(mine), edits = change.value.edits.filter(edit => !theirs.has(edit.line))
     if (!edits.length) continue
-    if (own >= 0) changes[own] = { kind: 'code', id: change.id, value: { edits: [...mine, ...edits].sort((a, b) => a.line - b.line) } }
+    if (own >= 0) changes[own] = { kind: 'code', id: change.id, value: { edits: joinEdits(edits, mine) } }
     else { changes.push({ kind: 'code', id: change.id, value: { edits } }); before.push(null) }
     const rows = report[i].rows.filter(row => edits.some(edit => edit.line === row.line))
     kept.push({ ...report[i], rows })
@@ -974,8 +975,7 @@ export function addToDraft(draft: Proposal, newer: Proposal, keepTitle = false):
     fresh.delete(key(change))
     const next = newer.changes[j]
     if (change.kind === 'code' && next.kind === 'code' && change.value && next.value) {
-      const held = new Map(change.value.edits.map(edit => [edit.line, edit])), lines = new Set(next.value.edits.map(edit => edit.line))
-      changes.push({ kind: 'code', id: change.id, value: { edits: [...change.value.edits.filter(edit => !lines.has(edit.line)), ...next.value.edits.map(edit => { const was = held.get(edit.line); return was ? mergeLineEdits(was, edit) : edit })].sort((a, b) => a.line - b.line) } })
+      changes.push({ kind: 'code', id: change.id, value: { ...next.value, edits: joinEdits(change.value.edits, next.value.edits) } })
     // Where the code holds a color stays known when a follow-up gives only its new value
     } else changes.push(change.kind === 'token' && next.kind === 'token' && change.value && next.value && themePath(change.value as Token) && !themePath(next.value as Token) ? { ...next, value: { ...next.value as Token, extensions: { ...(next.value as Token).extensions, 'org.declar.code': (change.value as Token).extensions!['org.declar.code'] } } } as Change : next)
     before.push(newer.before[j])

@@ -17,7 +17,7 @@ import { ChangeCard, earlierDay } from './conversation.tsx'
 import { Icon } from './icons.tsx'
 import { css, duration, plural, totalsAfter, underPage, writesNote } from './model.ts'
 import { href } from './route.ts'
-import { AppliedBar, ChangeBar, Dialog, FloatBar, Mark, PageHead, UndoReject, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
+import { ActionError, AppliedBar, ChangeBar, Dialog, FloatBar, Mark, PageHead, UndoReject, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
 import { Banner, Empty } from './states.tsx'
@@ -609,7 +609,7 @@ export function ImportProposal({ workspace, state, proposal, onUndo, onDecide, o
   const totals = totalsAfter(workspace.system, proposal, workspace.proposals)
   const modes = detail.modes
   const pending = proposal.status === 'pending'
-  const decide = (d: 'apply' | 'reject') => onDecide(d).catch(e => setError((e as Error).message))
+  const decide = (d: 'apply' | 'reject') => { setError(''); return onDecide(d).catch(e => setError((e as Error).message)) }
   // Applied, it stays on this page as a change does (sc-adopt-reimport-applied, as change-applied): Revert, until it's merged.
   // A first import makes version 1 (sc-adopt-js-applied)
   const undo = proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert ? () => void onRevert().catch(e => setError((e as Error).message)) : undefined
@@ -643,6 +643,7 @@ export function ImportProposal({ workspace, state, proposal, onUndo, onDecide, o
   if (js) return <>
     <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={writesNote(proposal)} acts={acts || undefined} />
     <div className="body">
+      <ActionError text={error} />
       <div className="sum"><div><b>{jsTotal.toLocaleString('en-US')}</b><small>{jsTotal === 1 ? 'token' : 'tokens'}</small></div><div><b>{jsColors.toLocaleString('en-US')}</b><small>{jsColors === 1 ? 'color' : 'colors'}</small></div>
         <div><b>{Math.max(1, modes.length)}</b><small>{modes.length > 1 ? 'modes' : 'mode'}</small></div><div><b>{(jsTotal - jsColors).toLocaleString('en-US')}</b><small>other tokens</small></div></div>
       {jsTotal > 0 && <section className="sec"><div className="sh"><h2>Tokens</h2><small>{plural(jsTotal, 'token')}</small></div>
@@ -653,13 +654,13 @@ export function ImportProposal({ workspace, state, proposal, onUndo, onDecide, o
               {shown.map((i, n) => <span key={i} className={cx(n > 0 && 'dimhx')} title={row.values[i]}>{row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.hex?.[i] ?? row.values[i]}</span> : row.values[i] || <span className="dim">Same</span>}</span>)}</div>)}
           </Fragment>)}
         </div></section>}
-      {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     {compact && (acts && !undo ? <ChangeBar>{acts}</ChangeBar> : undo && <AppliedBar published={proposal.published} revert={{ run: undo }} onPublish={onPublish}>{acts}</AppliedBar>)}
   </>
   return <>
     <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={writesNote(proposal)} acts={acts || undefined} />
     <div className="body">
+      <ActionError text={error} />
       <div className="sum">
         <div><b>{c.changedColors || c.modeColors ? c.newColors + c.changedColors + c.modeColors : totals.colors}{detail.source.kind === 'css' && c.distinctColors > 0 && <s>{c.distinctColors} distinct</s>}</b><small>{c.changedColors || c.modeColors ? [plural(c.newColors, 'new color'), c.changedColors ? c.changedColors + ' changed' : '', c.modeColors ? c.modeColors + ' ' + (c.modeColors === 1 ? 'gets ' : 'get ') + modeValue(detail.newModes) : ''].filter(Boolean).join(', ') : 'color tokens'}</small></div>
         <div><b>{Math.max(1, modes.length)}{modes.length > 1 && <s>{modes.length < 3 ? modes.join(' and ') : modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1]}</s>}</b><small>{modes.length > 1 ? 'modes' : 'mode'}</small></div>
@@ -680,7 +681,6 @@ export function ImportProposal({ workspace, state, proposal, onUndo, onDecide, o
               <span className="code2 cell wide">{row.variable}{row.file && <small className="dim"> · {row.file}</small>}</span><span className="m r wide">{row.used}</span></div>)}
           </Fragment>)}
         </div></section>}
-      {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     {compact && (acts && !undo ? <ChangeBar>{acts}</ChangeBar> : undo && <AppliedBar published={proposal.published} revert={{ run: undo }} onPublish={onPublish}>{acts}</AppliedBar>)}
   </>

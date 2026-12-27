@@ -97,6 +97,11 @@ try {
       const drafted = async (title, changes) => { const said = await client.callTool({ name: 'propose_change', arguments: { title, rationale: 'Asked for in the chat.', changes } }); return JSON.parse(readFileSync(join(system, '.declar/system.json'), 'utf8')) && said.content.map(part => part.text).join(' ') }
       const look = await drafted('A purple brand', [color('action.primary', '#7C3AED'), color('ink.primary', '#1E1B4B')])
       const one = await drafted('A darker ink', [color('ink.primary', '#000000')])
+      // One edit over the lines of both its tokens, as an agent writes a block
+      const sheet = join(system, 'app.css'), block = (page, ink) => ':root {\n  --surface-page: ' + page + ';\n  --ink-primary: ' + ink + ';\n}\n', was = block('#FFFFFF', '#171717')
+      writeFileSync(sheet, was)
+      const lines = text => text.split('\n').slice(1, 3).join('\n')
+      const wide = await drafted('A warm page', [color('surface.page', '#FFF7ED'), color('ink.primary', '#431407'), { kind: 'code', id: 'app.css', value: { edits: [{ line: 2, before: lines(was), after: lines(block('#FFF7ED', '#431407')) }] } }])
       await client.close()
       const review = said => /#\/[^\s"')]+/.exec(said)?.[0] ?? ''
       const other = await browser.newPage({ viewport: page.viewportSize() })
@@ -106,6 +111,19 @@ try {
       await other.goto(url + '/' + review(one)); await other.getByRole('heading', { name: 'A darker ink' }).first().waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'the one-token draft didn’t open'))
       await other.waitForTimeout(300)
       expect(await other.locator('.cmp').count() === 1 && await other.locator('.d-cmp').count() === 0, at + 'an agent’s one token lost its large Now and After')
+      // A refused Apply says why where the person is looking, also when the page is scrolled; the line back as it was, it applies
+      await other.goto(url + '/' + review(wide)); await other.getByRole('heading', { name: 'A warm page' }).first().waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'the draft with a stylesheet edit didn’t open: ' + wide.slice(0, 200)))
+      await other.waitForTimeout(600)
+      writeFileSync(sheet, was.replace('#171717', '#222222'))
+      await other.locator('.via').scrollIntoViewIfNeeded()
+      const apply = other.getByRole('button', { name: 'Apply change', exact: true }).first(), why = other.getByRole('alert').filter({ hasText: 'changed since this was drafted' })
+      await apply.click(); await why.waitFor({ timeout: 5000 }).catch(() => failures.push(at + 'a refused Apply says nothing'))
+      if (process.env.SHOT) await other.screenshot({ path: process.env.SHOT + '-refused-' + width + '.png' })
+      const seen = await why.boundingBox().catch(() => null), tall = other.viewportSize().height
+      expect(seen && seen.y >= 0 && seen.y + seen.height <= tall, at + 'why Apply was refused is off screen: ' + JSON.stringify(seen))
+      writeFileSync(sheet, was); await apply.click()
+      await other.getByText('Applied', { exact: true }).first().waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'an edit over two lines Declar writes too didn’t apply'))
+      expect(readFileSync(sheet, 'utf8').toLowerCase() === block('#fff7ed', '#431407'), at + 'the stylesheet after Apply: ' + readFileSync(sheet, 'utf8'))
       await other.close()
 
       // Right-click on a connected agent's row opens the same menu as its …, at the pointer (build questions 16 Dec 21:50)

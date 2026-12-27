@@ -27,7 +27,7 @@ import { stylesTip } from './open-rows.tsx'
 import { ago } from './pages.tsx'
 import { partOf, placesLine, runsLine, valuesAsk, valuesEdited, valuesOf, valuesStuck } from './part-words.ts'
 import { href } from './route.ts'
-import { ChangeBar, FloatBar, OpenCheck, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
+import { ActionError, ChangeBar, FloatBar, OpenCheck, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
 import { ModePick, copy } from './areas-parts.tsx'
 import { Empty, OldValues, StaleBanner } from './states.tsx'
 import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
@@ -455,7 +455,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
       {/* Under the actions that failed, not below a long list of tokens (journey sims round 2, Kai: Revert's error was off screen) */}
-      {error && <p className="d-err" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
+      <ActionError text={error} />
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {applied && !undone && !!proposal.missed?.length && <OldValues missed={proposal.missed} modes={modesOf(workspace.system)} agent={agent} />}
       {own ? own.body : second ? <SecondBody workspace={workspace} proposal={proposal} second={second} onPicked={onPicked} /> : proposal.origin?.kind === 'color-roles' && !proposal.revised?.summary && holdsExact(proposal) ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
