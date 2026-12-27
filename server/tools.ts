@@ -92,11 +92,14 @@ const instructionLimit = 4000
  *  or says yes to the offer: anywhere else it asks once, when UI work starts */
 const noSystem = (repo: Repo) => 'There\u2019s no Declar system in ' + shortPath(repo.path) + ' yet.'
 const firstSystem = 'The first one is a draft too: call propose_change once with the colors, type, spacing and corners the app needs, titled in the person\u2019s words. If the app\u2019s code already holds styles, don\u2019t draft one: tell the person to run npx declarapp in this folder and choose Import from code. A draft is not applied: tell the person it is waiting, and give them the link in review. Once they apply it, call search_system before you add or restyle UI. Never write .declar/system.json by hand.'
-const offer = ' When a task builds UI, such as a page, a screen or a component, ask the person once, before you write any of it: \u201cWant me to start a design system in Declar?\u201d Then wait for the answer. If they say no, build it without Declar and don\u2019t bring Declar up again in this chat. If the task isn\u2019t about UI, don\u2019t mention Declar. After a yes: '
+// "End your turn": an agent that can ask in the background asked, then built the page before the person could answer
+// It comes first, before the folder is named: Codex shows its agent only about the first 250 characters
+const offer = 'Before you build any UI here (a page, a screen, a component), ask the person once: \u201cWant me to start a design system in Declar?\u201d End your turn with that question, never in the background, and build nothing until they answer. If they say no, build it without Declar and don\u2019t bring Declar up again in this chat. If the task isn\u2019t about UI, don\u2019t mention Declar. '
+const afterYes = ' After a yes: '
 /** The same offer in a folder without Git, which Declar needs. The tools answer in this chat once git init has run */
-const offerNoGit = offer + 'first list what this folder holds, and don\u2019t run git init before you have. If it is empty or holds only this app, run git init in it. If it holds other projects or is a home folder, leave it as it is and tell the person to start a new chat in a folder of the app\u2019s own. ' + firstSystem
+const offerNoGit = afterYes + 'first list what this folder holds, and don\u2019t run git init before you have. If it is empty or holds only this app, run git init in it. If it holds other projects or is a home folder, leave it as it is and tell the person to start a new chat in a folder of the app\u2019s own. ' + firstSystem
 /** In a home folder, or one that holds other projects: Git never starts there, so the way on is a folder of the app's own */
-const offerShared = offer + 'never run git init in this folder, because it holds more than this app. Tell the person to start a new chat in a folder of the app\u2019s own, and don\u2019t build here until they have answered.'
+const offerShared = afterYes + 'never run git init in this folder, because it holds more than this app. Tell the person to start a new chat in a folder of the app\u2019s own, and don\u2019t build here until they have answered.'
 const sharedReason = (reason: string) => reason + ' It holds more than one app, so don\u2019t run git init here. Tell the person to start a new chat in a folder of the app\u2019s own.'
 const firstTools = new Set(['propose_change', 'propose_token_import', 'revise_change', 'list_changes'])
 /** Why a tool can't answer in a repo with no system yet, or nothing when it can */
@@ -115,7 +118,7 @@ function beforeFirst(repo: Repo, name: string) {
   return found.file && !found.unset ? 'Not drafted. ' + found.file + ' already holds this app\u2019s styles. Tell the person to open this folder in Declar and choose Import from code, so the system starts from what the app has.' : undefined
 }
 export function outsideText(repo: Repo) {
-  if (!readSystem(repo).initialized) return noSystem(repo) + (inList(repo) ? ' The person has this folder in Declar, so when a task touches UI, draft its design system first. ' : offer) + firstSystem
+  if (!readSystem(repo).initialized) return (inList(repo) ? noSystem(repo) + ' The person has this folder in Declar, so when a task touches UI, draft its design system first. ' : offer + noSystem(repo) + afterYes) + firstSystem
   const rules = rulesOf(repo)
   if (!rules) return outsideInstructions
   const lines = rules.split('\n'), more = '\nMore rules: search_system with kind guideline.'
@@ -609,7 +612,7 @@ type Served = { repo: Repo; pin?: number } | NotServed
 /** Each call looks at the folder again, so a folder that got Git during the chat is served without a new one */
 export async function startMcpWithout(first: NotServed, again: () => Served) {
   // Said when it connects, so an agent in a repo without a system doesn't call fourteen tools to learn it
-  const mcp = new McpServer({ name: 'Declar', version: '0.1.2' }, { instructions: first.reason + (first.noGit === 'own' ? offerNoGit : first.noGit ? offerShared : ' Leave these tools alone unless the person asks about Declar.') })
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.2' }, { instructions: first.noGit ? offer + first.reason + (first.noGit === 'own' ? offerNoGit : offerShared) : first.reason + ' Leave these tools alone unless the person asks about Declar.' })
   const calls: string[] = []
   for (const tool of outsideTools) mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, (data: unknown) => {
     // Git started in a shared folder all the same is still not this app's repo: nothing is drafted for it

@@ -195,7 +195,9 @@ test('a folder without Git gets the same offer, and git init in the same chat is
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp'], cwd: app, env: { ...process.env } as Record<string, string> }))
   try {
     const told = client.getInstructions() ?? ''
-    for (const word of ['When a task builds UI', 'Want me to start a design system in Declar?', 'If they say no', 'isn’t about UI']) assert.ok(told.slice(0, 512).includes(word), word)
+    for (const word of ['Before you build any UI here', 'Want me to start a design system in Declar?', 'End your turn with that question', 'build nothing until they answer', 'If they say no', 'isn’t about UI']) assert.ok(told.slice(0, 512).includes(word), word)
+    // Codex shows its agent about 250 characters: the question and the stop must be whole in them, wherever the folder is
+    assert.ok(told.slice(0, 235).includes('End your turn with that question'))
     assert.match(told, /After a yes: first list what this folder holds.* If it is empty or holds only this app, run git init in it\./)
     const draft = async () => await client.callTool({ name: 'propose_change', arguments: firstDraft('No Git') }) as { isError?: boolean; content: { text: string }[] }
     const before = await draft()
@@ -253,7 +255,7 @@ test('a connected agent drafts the first system in a repo with none, and the per
   const repo = store.getRepo(app)
   // Not one of the person's projects: the agent offers once when UI work starts, and what it needs for that comes first
   const { told } = await callIn(app)
-  for (const word of ['When a task builds UI', 'ask the person once', 'Want me to start a design system in Declar?', 'If they say no', 'isn’t about UI']) assert.ok(told.slice(0, 512).includes(word), word)
+  for (const word of ['Before you build any UI here', 'ask the person once', 'Want me to start a design system in Declar?', 'End your turn with that question', 'build nothing until they answer', 'If they say no', 'isn’t about UI']) assert.ok(told.slice(0, 512).includes(word), word)
   store.rememberRepo(repo)
   const drafted = await callIn(app, 'propose_change', firstDraft())
   assert.ok(!drafted.isError, drafted.content[0].text)
