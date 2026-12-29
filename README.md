@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.webp">
-  <img src="docs/assets/header-light.webp" alt="Declar open in a browser window, on its home page: a box to describe your app's look, and six ways to start, from code to Figma." width="100%">
+  <img src="docs/assets/header-light.webp" alt="Declar. The design system your app never had. A big key that says Apply change, among tiles with the parts of an app: buttons, a slider, a chart, a theme switch." width="100%">
 </picture>
 
 [![Version](https://img.shields.io/npm/v/declarapp?label=version&labelColor=0a0a0a&color=525252)](https://www.npmjs.com/package/declarapp) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-525252?labelColor=0a0a0a)](LICENSE) [![Check](https://github.com/tonygorb/declar/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/tonygorb/declar/actions/workflows/check.yml)
