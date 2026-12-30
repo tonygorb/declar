@@ -46,11 +46,12 @@ for (const [name, files] of Object.entries<Record<string, string>>({ 'Tailwind 3
     const proposal = store.workspace(repo).proposals.find(p => p.id === made.id)!, origin = proposal.origin as ColorRoles
     assert.deepEqual(origin.merged!.map(m => [m.value, m.into, m.classes, m.css, m.intoCss]), [['#7C51F8', 'brand', 1, '#7c51f8', '#7a5af8'], ['#5146E5', 'brand', 1, '#5146e5', '#7a5af8'], ['#6847F4', 'brand', 1, '#6847f4', '#7a5af8']])
     assert.equal(origin.values, undefined); assert.equal(origin.clean, undefined)
-    // The hover stays its own color, or it would stop showing; the drawing isn't a class. Both are said, by Declar's own count
-    assert.deepEqual(made.stillInCode, [{ value: '#7C51F8', places: 1, first: ['src/App.tsx:8'] }, { value: '#6847F4', places: 1, first: ['src/App.tsx:6'] }])
-    assert.equal(made.placesWithAnOldColor, 2)
+    // The hover stays its own color, or it would stop showing; a drawing in Tailwind 3 isn't reached. Both are said, by Declar's own count
+    const drawn = name === 'Tailwind 4'
+    assert.deepEqual(made.stillInCode, [...(drawn ? [] : [{ value: '#7C51F8', places: 1, first: ['src/App.tsx:8'] }]), { value: '#6847F4', places: 1, first: ['src/App.tsx:6'] }])
+    assert.equal(made.placesWithAnOldColor, drawn ? 1 : 2)
     store.decideProposal(repo, made.id, 'apply')
-    assert.equal(read('src/App.tsx'), page.replace('bg-[#7A5AF8] p-2', 'bg-brand p-2').replace('text-[#7a5af8]', 'text-brand').replace('bg-[#7C51F8]', 'bg-brand').replace('border-[#5146E5]', 'border-brand').replace('bg-[#7A5AF8] hover', 'bg-brand hover').replace('text-[#6847F4]', 'text-brand'))
+    assert.equal(read('src/App.tsx'), page.replace('fill="#7C51F8"', drawn ? 'fill="var(--brand)"' : 'fill="#7C51F8"').replace('bg-[#7A5AF8] p-2', 'bg-brand p-2').replace('text-[#7a5af8]', 'text-brand').replace('bg-[#7C51F8]', 'bg-brand').replace('border-[#5146E5]', 'border-brand').replace('bg-[#7A5AF8] hover', 'bg-brand hover').replace('text-[#6847F4]', 'text-brand'))
     assert.match(read(name === 'Tailwind 3' ? 'tailwind.config.js' : 'src/index.css'), /brand/)
     // Later, one more joins the name the app has now
     writeFileSync(join(repo.path, 'src/App.tsx'), read('src/App.tsx').replace('</main>', '  <u className="text-[#6938EF]" />\n</main>'))

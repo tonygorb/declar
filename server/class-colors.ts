@@ -48,6 +48,12 @@ function classesIn(node: unknown, out: Group, at: { start?: boolean; end?: boole
       } else classesIn(value, out, { sides })
     } return
     case 'CallExpression': if (helpers.has(String((node.callee as Node).name))) { each(node.arguments); return } out.open = true; return
+    // className={({ isActive }) => ...}: a link that styles itself by its state gives what the function gives
+    case 'ArrowFunctionExpression': case 'FunctionExpression': {
+      const body = node.body as Node, given = body.type !== 'BlockStatement' ? body : (body.body as Node[]).length === 1 && (body.body as Node[])[0].type === 'ReturnStatement' ? (body.body as Node[])[0].argument : undefined
+      if (given) classesIn(given, out, at); else out.open = true
+      return
+    }
     default: if (!names.has(node.type)) out.open = true
   }
 }
@@ -136,11 +142,50 @@ export function appOf(sources: Source[]): App {
   } }
 }
 
+const paintAttribute = /^(?:fill|stroke|color|stopColor|stop-color|floodColor|flood-color|lightingColor|lighting-color)$/
+/** Points the colors typed in a page's own drawings (<circle stroke="#1fcb6b" />) at their names, as #hex in lowercase to var(--name).
+ *  A drawing with three colors or more changes only when each of them has a name: one color of another brand's logo can be the app's */
+export function drawingSwap(source: Source, names: Map<string, string>, skip?: (value: string, line: number) => boolean): { text: string; painted: Map<string, number> } {
+  const painted = new Map<string, number>(), none = { text: source.text, painted }, lower = source.text.toLowerCase()
+  if (!/\.(tsx|jsx)$/.test(source.path) || !lower.includes('<svg') || apart.test(source.text) || apart.test(source.path) || ![...names.keys()].some(value => lower.includes(value))) return none
+  let tree: unknown
+  try { tree = parse(source.text, { sourceType: 'module', plugins: source.path.endsWith('.tsx') ? ['jsx', 'typescript', 'decorators-legacy'] : ['jsx', 'flow'] }).program } catch { return none }
+  const edits: { start: number; end: number; text: string }[] = []
+  type Typed = { value: string; start: number; end: number }
+  const walk = (node: unknown, drawing?: Typed[]) => {
+    if (Array.isArray(node)) { for (const item of node) walk(item, drawing); return }
+    if (!isNode(node)) return
+    let own = drawing
+    if (node.type === 'JSXElement') {
+      const tag = (node.openingElement as Node).name as Node, name = tag.type === 'JSXIdentifier' ? String(tag.name) : ''
+      if (name === 'svg' && !drawing) own = []
+      if (own && /^[a-z]/.test(name)) for (const item of (node.openingElement as Node).attributes as Node[]) {
+        if (item.type !== 'JSXAttribute' || !paintAttribute.test(String((item.name as Node).name)) || !isNode(item.value)) continue
+        const value = item.value.type === 'JSXExpressionContainer' ? item.value.expression as Node : item.value
+        const hex = value.type === 'StringLiteral' ? /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.exec(String(value.value))?.[0].toLowerCase() : undefined
+        if (hex) own.push({ value: hex, start: value.start + 1, end: value.end - 1 })
+      }
+    }
+    for (const key in node) if (key !== 'loc') walk(node[key], own)
+    if (own && !drawing) {
+      const all = new Set(own.map(c => c.value))
+      if (all.size < 3 || [...all].every(value => names.has(value))) for (const c of own) if (names.has(c.value) && !skip?.(c.value, lineAt(source.text, c.start))) {
+        edits.push({ ...c, text: 'var(' + names.get(c.value) + ')' })
+        painted.set(c.value, (painted.get(c.value) ?? 0) + 1)
+      }
+    }
+  }
+  walk(tree)
+  let text = source.text
+  for (const e of edits.sort((a, b) => b.start - a.start)) text = text.slice(0, e.start) + e.text + text.slice(e.end)
+  return { text, painted }
+}
+
 /** Points each color class at its name, where that is safe in this app. A color is as the class writes it: orange-500, or
  *  [#9bdf26] in lowercase */
 export function classSwapper(sources: Source[], sorts = order): Swap {
   const app = appOf(sources), read = new Map<string, Group[]>()
-  return (source, names, skip) => {
+  return Object.assign((source: Source, names: Map<string, string>, skip?: (value: string, line: number) => boolean) => {
     const swapped: ReturnType<Swap>['swapped'] = new Map()
     const lower = source.text.toLowerCase()
     if (![...names.keys()].some(value => lower.includes(value))) return { text: source.text, swapped }
@@ -179,5 +224,5 @@ export function classSwapper(sources: Source[], sorts = order): Swap {
     let text = source.text
     for (const e of edits.sort((a, b) => b.start - a.start)) text = text.slice(0, e.start) + e.text + text.slice(e.end)
     return { text, swapped }
-  }
+  }, { draw: drawingSwap })
 }

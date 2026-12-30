@@ -6,19 +6,21 @@ import type { Change } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { sources, styles } from './adopt.ts'
 import { sizeReader, sizeSwapper, typedSizes, type Reader } from './class-sizes.ts'
-import { nameCorners, nameSpaces } from './class-steps.ts'
+import { nameCorners, nameShadows, nameSpaces } from './class-steps.ts'
 import { readerOf, rootSizes } from './size-draft.ts'
 import { draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { configSizes } from './tailwind-colors.ts'
 import { tailwind3, tailwindConfigs } from './tailwind.ts'
 import { mergeKinds, type MergeKind, type Source } from '../shared/color-roles.ts'
 
-const kinds = { 'text size': 'text', 'line height': 'leading', spacing: 'space', corner: 'corner' } as const
-const words: Record<MergeKind, string> = { 'text size': 'text sizes', 'line height': 'line heights', spacing: 'spacing', corner: 'corners' }
+const kinds = { 'text size': 'text', 'line height': 'leading', spacing: 'space', corner: 'corner', shadow: 'shadow' } as const
+const words: Record<MergeKind, string> = { 'text size': 'text sizes', 'line height': 'line heights', spacing: 'spacing', corner: 'corners', shadow: 'shadows' }
 export type SizeMerge = { kind: MergeKind; value: string; into: string }
 export type Merged = { kind: MergeKind; value: string; into: string; /** What the classes say now: [13px], or the name it has already */ now: string; classes: number; /** Classes that keep the old value */ left: number }
 
 const length = /^\d*\.?\d+(?:px|rem)$/
+/** A shadow as its class writes it: 0_2px_6px_rgb(0_0_0/0.05) */
+const shadow = /^(?:inset_)?-?[\d.][^\s\[\]{};'"\\]*_[^\s\[\]{};'"\\]*$/
 /** What stands in a class for a value: the name the app or Tailwind has for exactly it, or nothing */
 function nameOf(kind: MergeKind, value: string, files: Source[], config: Source | undefined): string | undefined {
   if (kind === 'text size') {
@@ -27,6 +29,7 @@ function nameOf(kind: MergeKind, value: string, files: Source[], config: Source 
     if (config) return configSizes(config.text).find(step => step.value === value)?.name
     return [...theme!].find(([name, own]) => own === value && /^--text-(?!shadow)[a-z\d_]+$/.test(name) && !theme!.has(name + '--line-height'))?.[0].slice(7).replace('_', '.')
   }
+  if (kind === 'shadow') return nameShadows([value], [], files, config)[0]?.put
   const roots = rootSizes(files)
   if (!roots) return undefined
   const found = kind === 'corner' ? nameCorners([value], files, config, roots) : nameSpaces(kind === 'spacing' ? 'space' : 'leading', [value], files, config, roots)
@@ -48,10 +51,10 @@ export function mergeSizes(files: Source[], config: Source | undefined, merge: S
   const steps = config ? configSizes(config.text) : [...themeValues(files.filter(f => f.path.endsWith('.css')).map(f => f.text).join('\n'))].flatMap(([name, value]) => /^--text-(?!shadow)[a-z\d_]+$/.test(name) ? [{ name: name.slice(7).replace('_', '.'), value }] : [])
   const merged: Merged[] = []
   for (const kind of mergeKinds) {
-    const own = merge.filter(m => m.kind === kind)
+    const own = merge.filter(m => m.kind === kind).map(m => kind === 'shadow' ? { ...m, value: m.value.trim().replace(/\s+/g, '_'), into: m.into.trim().replace(/\s+/g, '_') } : m)
     if (!own.length) continue
-    const wrong = own.flatMap(m => [m.value, m.into]).find(value => !length.test(value))
-    if (wrong) throw new Error(wrong + ' isn’t a size: write it as the classes do, such as 13.5px.')
+    const wrong = own.flatMap(m => [m.value, m.into]).find(value => !(kind === 'shadow' ? shadow : length).test(value))
+    if (wrong) throw new Error(wrong + (kind === 'shadow' ? ' isn’t a shadow: write it as the classes do, such as 0_2px_6px_rgb(0_0_0/0.05).' : ' isn’t a size: write it as the classes do, such as 13.5px.'))
     const chain = own.find(m => own.some(o => o.value === m.into) || own.some(o => o !== m && o.value === m.value) || m.value === m.into)
     if (chain) throw new Error('Give ' + chain.value + ' one size to become, and one that stays: ' + chain.into + ' can’t be merged itself.')
     const names = new Map(own.flatMap(m => { const name = nameOf(kind, m.value, now, config); return name ? [[name, m.value] as const] : [] }))

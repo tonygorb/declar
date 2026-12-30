@@ -59,3 +59,25 @@ test('a list a component keeps is not a search for a class, and a search for one
     "on.includes(id) && el.classList.add('bg-[#1ecc6b]')", "on.includes(id) || html.indexOf('bg-[#1ecc6b]')", "document.querySelector('.bg-\\\\[\\\\#1ecc6b\\\\]')"])
     assert.equal(looksFor(line, cls), true, line)
 })
+test('near-identical shadows become one, spaces or underscores, and one the app has a name for takes it', () => {
+  const near = ['shadow-[0_2px_6px_rgb(11_32_22/0.05)]', 'hover:shadow-[0_2px_7px_rgb(11_32_22/0.04)] p-2', 'shadow-[0_8px_20px_rgb(11_32_22/0.12)]']
+  const merge: SizeMerge = { kind: 'shadow', value: '0 2px 7px rgb(11 32 22/0.04)', into: '0_2px_6px_rgb(11_32_22/0.05)' }
+  assert.deepEqual(run(app('', ...near), merge).classes, [near[0], 'hover:shadow-[0_2px_6px_rgb(11_32_22/0.05)] p-2', near[2]])
+  assert.deepEqual(run(app('@theme { --shadow-card: 0 2px 6px rgb(11 32 22/0.05); }', near[1], 'shadow-card'), merge).classes, ['hover:shadow-card p-2', 'shadow-card'])
+  assert.throws(() => run(app('', ...near), { ...merge, into: 'soft' }), /isn’t a shadow/)
+})
+test('colors in a page\u2019s drawings read the name, and another brand\u2019s logo stays', async () => {
+  const { drawingSwap } = await import('../server/class-colors.ts')
+  const names = new Map([['#1fcb6b', '--brand'], ['#d8f7e4', '--brand-soft']]), draw = (jsx: string, path = 'src/A.tsx') => drawingSwap({ path, text: 'export const A = () => <p title="#1fcb6b">' + jsx + '</p>' }, names)
+  const ring = draw('<svg fill="none"><circle stroke="#D8F7E4" /><circle stroke={"#1fcb6b"} strokeWidth="2" /></svg>')
+  assert.match(ring.text, /title="#1fcb6b"><svg fill="none"><circle stroke="var\(--brand-soft\)" \/><circle stroke=\{"var\(--brand\)"\}/)
+  assert.deepEqual([...ring.painted], [['#d8f7e4', 1], ['#1fcb6b', 1]])
+  for (const jsx of ['<svg><path fill="#1fcb6b" /><path fill="#ea4335" /><path fill="#4285f4" /></svg>', '<Chart fill="#1fcb6b" />', '<svg><Dot fill="#1fcb6b" /></svg>', '<b color="#1fcb6b" />']) assert.equal(draw(jsx).painted.size, 0, jsx)
+  assert.equal(draw('<svg fill="#1fcb6b" />', 'emails/a.tsx').painted.size, 0)
+})
+test('a link that styles itself by its state is read', async () => {
+  const { classSwapper } = await import('../server/class-colors.ts')
+  const file = { path: 'src/Tab.tsx', text: "import { NavLink } from 'react-router'\nexport const Tab = () => <NavLink to=\"/\" className={({ isActive }) => `flex ${isActive ? 'text-[#0b2016]' : 'text-[#5d7268]'}`}>Home</NavLink>" }
+  const out = classSwapper([file])(file, new Map([['[#0b2016]', 'foreground'], ['[#5d7268]', 'quiet']]))
+  assert.match(out.text, /'text-foreground' : 'text-quiet'/)
+})

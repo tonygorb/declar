@@ -39,7 +39,7 @@ export type TypedKind = 'text' | 'leading' | 'space' | 'corner' | 'shadow' | 'li
 /** The kinds in the order the page lists them (D124) */
 export const typedKinds: TypedKind[] = ['text', 'leading', 'space', 'corner', 'shadow', 'line']
 /** The kinds of size that can be merged, in the words an agent gives them (server/size-merge.ts) */
-export const mergeKinds = ['text size', 'line height', 'spacing', 'corner'] as const
+export const mergeKinds = ['text size', 'line height', 'spacing', 'corner', 'shadow'] as const
 export type MergeKind = typeof mergeKinds[number]
 /** One value typed in classes and the name it gets: 11px, text-2xs. places: how many classes type it. id: the token it adds; own: a
  *  name the app or Tailwind has already, so nothing is added */
@@ -156,7 +156,7 @@ export function leftWhy(value: string, uses: number, read: Read) {
 const fillName = /^(?:sidebar|(?:sidebar-)?(?:background|card|popover|muted|secondary|accent))$/
 export const jobOf = (name: string) => /(^|-)(foreground|text|ink|fg)(-|$)/.test(name) ? 'text' : /(^|-)(border|input|ring|line|outline|divider|stroke)(-|$)/.test(name) ? 'line' : fillName.test(name) ? 'fill' : undefined
 /** Points the color classes of one file at their names (server/class-colors.ts): only where a class is a class */
-export type Swap = (source: Source, names: Map<string, string>, /** A place to leave as it is */ skip?: (value: string, line: number) => boolean) => { text: string; swapped: Map<string, Read> }
+export type Swap = ((source: Source, names: Map<string, string>, /** A place to leave as it is */ skip?: (value: string, line: number) => boolean) => { text: string; swapped: Map<string, Read> }) & { /** The colors typed in a page's drawings, as #hex to the variable each one reads */ draw?: (source: Source, names: Map<string, string>, skip?: (value: string, line: number) => boolean) => { text: string; painted: Map<string, number> } }
 /** Where a Tailwind 3 app keeps its names: its config (server/tailwind-colors.ts). Tailwind 3 skips @theme */
 export type ConfigHome = Source & {
   /** The config reads its colors from the stylesheet's variables, so a new one is a variable too; otherwise its value goes in the config */ variables: boolean
@@ -247,13 +247,23 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     mergeIn = mergeIn.filter(m => { const said = why(m); if (said) unmerged.push({ value: m.value, why: said }); return !said })
     if (unmerged.length && !mergeIn.length) throw new Error([...new Set(unmerged.map(m => m.why))].join(' '))
   }
+  // A drawing takes no class, so it reads the variable itself: the token's own under :root, or the one Tailwind makes of its @theme
+  const paintOf = (id: string) => {
+    if (config) return undefined
+    const own = cssName(id), says = (variable: string) => new RegExp('(?:^|[\\s;{])' + variable + '\\s*:\\s*([^;]+);').exec(stylesheet?.text ?? '')?.[1].trim()
+    const value = says(own)
+    if (value) return /^(?:#|rgb|hsl|oklch|var\()/i.test(value) ? own : undefined
+    // One this change adds
+    return says('--color-' + own.slice(2)) ? undefined : own
+  }
+  const drawn = (key: string) => { const hex = key.replace(/^\[|\]$/g, ''); return /^#/.test(hex) && sources.some(s => s.path !== stylesheet?.path && !!swapClasses.draw?.(s, new Map([[hex, '--x']])).painted.size) }
   const classesOf = (key: string) => [...new Set(sources.filter(s => s.path !== stylesheet?.path).flatMap(f => f.text.match(new RegExp(utility + '-' + key.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'gi')) ?? []))]
   // Tailwind 4 reads its own violet-500 from --color-violet-500, so a line in the stylesheet can point the classes no swap reaches at the
   // token: one kept in a list, one the code looks for by name. Not where the app has its own value for it, or two colors would meet
   const byLine = (m: { value: string; key: string }) => !config && m.key === m.value && byKey.has(m.value) && !!stylesheet && !new RegExp('--color-' + m.key + '\\s*:').test(stylesheet.text)
   const fixedName = new Set<string>()
   merging(({ value, key }) => {
-    if (key === value ? !byKey.has(value) : !sources.some(s => s.path !== stylesheet?.path && swapClasses(s, new Map([[key, key]])).swapped.has(key))) return value + ' isn’t a color your classes use outside the system.'
+    if (key === value ? !byKey.has(value) : !drawn(key) && !sources.some(s => s.path !== stylesheet?.path && swapClasses(s, new Map([[key, key]])).swapped.has(key))) return value + ' isn’t a color your classes use outside the system.'
     const cls = classesOf(key).find(cls => sources.some(f => looksFor(f.text, cls)))
     if (cls && byLine({ value, key })) { fixedName.add(key); return }
     return cls && 'The code looks for the class ' + cls + ' by name, so ' + value + ' stays.'
@@ -269,7 +279,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   const inClasses = (value: string, files = own) => files.reduce((n, f) => n + (swapClasses(f, new Map([[value, value]])).swapped.get(value)?.classes ?? 0), 0)
   for (const t of typedIn) {
     const hex = t.css
-    if (!inClasses(t.key, own.filter(f => !t.keep?.includes(f.path)))) throw new Error(t.value + ' isn’t written in a color class' + (t.keep?.length ? ' outside the files you keep' : '') + '. Leave it out: a color ' + (t.own ? 'used' : 'typed out') + ' anywhere else stays as it is.')
+    if (!inClasses(t.key, own.filter(f => !t.keep?.includes(f.path))) && !(colorOf(t.name) !== undefined && drawn(t.key))) throw new Error(t.value + ' isn’t written in a color class' + (t.keep?.length ? ' outside the files you keep' : '') + '. Leave it out: a color ' + (t.own ? 'used' : 'typed out') + ' anywhere else stays as it is.')
     // The system has this color already: its classes read that name, and nothing is added
     if (colorOf(t.name) !== undefined) {
       const same = t.own && !config || [undefined, ...modes].every(mode => { const has = readValue(colorOf(t.name, mode) ?? ''), own = readValue(hex); return has && own && !('issue' in has) && !('issue' in own) && sameColor(has.value, own.value) })
@@ -292,7 +302,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   const stay = colors.filter(c => !asked.has(c.key) && !namedValues.has(c.key) && !mergeIn.some(m => m.value === c.key) && c.uses < 3).map(c => c.key)
   // The swaps: every class that writes a named color, and nothing else
   const names = new Map([...roles.map(r => [r.value, r.name] as const), ...mergeIn.filter(m => !fixedName.has(m.key)).map(m => [m.key, classInto(m.into)!] as const)])
-  const counted = new Map<string, Read>()
+  const counted = new Map<string, Read>(), paintedKeys = new Set<string>()
   const swaps: Change[] = []
   let classEdits = 0
   for (const source of own) {
@@ -301,7 +311,11 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     const swap = (rest = new Set<number>()) => swapClasses(source, new Map([...[...names].filter(([value]) => !input.names.some(n => n.value === value && n.keep?.includes(source.path))), ...typedHere]), (value, line) => !!keptLines.get(value)?.has(source.path + ':' + line) || rest.has(line) && mergeIn.some(m => m.key === value))
     // A shade merged into the color it is the hover of would stop showing: on that line it stays as it is
     const were = source.text.split(/\r?\n/), lostOn = mergeIn.length ? swap().text.split(/\r?\n/).flatMap((line, i) => hoverLost(were[i], line) ? [i + 1] : []) : []
-    const { text, swapped } = swap(new Set(lostOn))
+    const { text: classed, swapped } = swap(new Set(lostOn))
+    // The same colors in the page's drawings
+    const inDrawings = new Map([...typedIn.filter(t => !t.keep?.includes(source.path)).map(t => [t.css, paintOf(t.name)] as const), ...mergeIn.map(m => [m.css, paintOf(m.into)] as const)].flatMap(([hex, variable]) => hex && variable ? [[hex, variable] as const] : []))
+    const { text, painted } = swapClasses.draw?.({ ...source, text: classed }, inDrawings, (hex, line) => !!keptLines.get('[' + hex + ']')?.has(source.path + ':' + line)) ?? { text: classed, painted: new Map<string, number>() }
+    for (const hex of painted.keys()) paintedKeys.add('[' + hex + ']')
     for (const [value, n] of swapped) { const was = counted.get(value); counted.set(value, { classes: (was?.classes ?? 0) + n.classes, kinds: Object.entries(n.kinds).reduce((all, [k, c]) => ({ ...all, [k]: (all[k] ?? 0) + c }), was?.kinds ?? {}), light: (was?.light ?? 0) + (n.light ?? 0), dark: (was?.dark ?? 0) + (n.dark ?? 0) }) }
     const lines = source.text.split(/\r?\n/), next = text.split(/\r?\n/)
     const edits = lines.flatMap((before, i) => before === next[i] ? [] : [{ line: i + 1, before, after: next[i] }])
@@ -329,8 +343,8 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   })))
   const lined = mergedAt.filter(m => byLine(m) && !flat.has(m.key)), isLined = new Set(lined.map(m => m.key))
   stillTyped.push(...mergedAt.filter(m => !isLined.has(m.key) && counted.has(m.key)))
-  merging(m => counted.has(m.key) || isLined.has(m.key) ? undefined : m.value + ' is used only where a merge could change more than its color: in code outside a page’s classes, or beside another color on the same element.')
-  const unread = [...roles.map(r => r.value), ...typedIn.map(t => t.key)].filter(value => !counted.has(value))
+  merging(m => counted.has(m.key) || paintedKeys.has(m.key) || isLined.has(m.key) ? undefined : m.value + ' is used only where a merge could change more than its color: in code outside a page’s classes, or beside another color on the same element.')
+  const unread = [...roles.map(r => r.value), ...typedIn.map(t => t.key)].filter(value => !counted.has(value) && !paintedKeys.has(value))
   if (unread.length) throw new Error(unread.join(', ') + (unread.length === 1 ? ' is' : ' are') + ' used only where a new name could change what shows: in code outside a page’s classes, or beside another color on the same element. ' + (stillTyped.some(t => unread.includes(t.key)) ? 'The classes: ' + stillTyped.filter(t => unread.includes(t.key)).map(t => t.value + ' at ' + t.places.join(', ')).join('; ') + '. ' : '') + 'Leave ' + (unread.length === 1 ? 'it' : 'them') + ' out, or for the second, try a name that sorts next to the color it replaces.')
   if (input.clean) for (const [value, read] of counted) {
     const color = byKey.get(value), shown = value.replace(/^\[|\]$/g, ''), name = names.get(value) ?? typedIn.find(t => t.key === value)!.name
