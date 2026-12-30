@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.5 (beta)
 
 - Check says how many text sizes, spacing values and corners are typed by hand again and again, with Clean up beside it. Before, it called those areas clean.
 - Ask Declar to merge near-identical sizes, such as 13.5px and 13px, and it changes the classes in your code, as one change to review.
