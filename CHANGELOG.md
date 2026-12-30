@@ -3,7 +3,8 @@
 ## 0.1.5 (beta)
 
 - Check says how many text sizes, spacing values and corners are typed by hand again and again, with Clean up beside it. Before, it called those areas clean.
-- Ask Declar to merge near-identical sizes, such as 13.5px and 13px, and it changes the classes in your code, as one change to review.
+- Ask Declar to merge near-identical sizes, such as 13.5px and 13px, and it changes the classes in your code, as one change to review. It does the same for shadows that are almost alike.
+- In a Tailwind 4 app, a cleanup also names a color typed in a drawing, such as `stroke="#1fcb6b"`, and one in your stylesheet's own rules, so both follow when you change that color. A logo with colors of its own stays as it is.
 - An app that types all of its text sizes gets names that say the size, such as `text-13` and `text-15`. An app that already uses `text-sm` and the like keeps to words.
 
 Fixed:
@@ -12,6 +13,7 @@ Fixed:
 - Declar no longer drafts a stylesheet rule that covers up a size typed in your code, or one that reads a variable nothing sets, which made text fall back to its default size.
 - Check no longer offers to remove a name such as `text-3.5xl` while your app uses it.
 - A color is no longer left typed in your code only because the same line asks a list something else, such as `on.includes(id)`.
+- A cleanup now reaches links that style themselves when they are active, such as a tab bar's.
 - Changing the default mode no longer overwrites another mode that has the same value.
 
 ## 0.1.4 (beta)
