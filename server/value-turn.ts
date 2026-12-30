@@ -4,6 +4,7 @@
 import { existsSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import { colorsWhy, editedLine, typedPlaces, valueSaid, valuesWhy, type ColorRoles, type HeldValues, type TypedKind, type TypedName, type TypedValues } from '../shared/color-roles.ts'
+import type { TypedSizes } from '../shared/check-run.ts'
 import { cssValue, type Change, type Proposal, type Token } from '../shared/system.ts'
 import { leftReasons, restOf } from '../shared/left-colors.ts'
 import { installFirst } from './capture.ts'
@@ -37,6 +38,17 @@ function drafted(repo: Repo, colors: Change[], shadows?: TypedValues['shadows'])
   const at = (changes: Change[]) => [...editsOf(changes)].map(([path, edits]) => { const before = files.find(f => f.path === path)!.text; return { path, before, after: withEdits(before, edits)! } })
   const counted = () => { const edits = editsOf(draft.changes), after = files.map(f => ({ ...f, text: withEdits(f.text, edits.get(f.path) ?? []) ?? f.text })); return namesWithStays(names, after, after.find(f => f.path === config?.path)) }
   return { names, counted, left: draft.leftValues, other: typedSizes(code, otherReader).size, grows: draft.grows, changes: draft.changes, named: draft.named, blocks: draft.blocks, config: config?.path, files: () => at(draft.changes), colored: () => at(colors), sheet: sheet.path }
+}
+const areaOf: Partial<Record<TypedKind, TypedSizes['area']>> = { text: 'Typography', leading: 'Typography', space: 'Spacing', corner: 'Radius and borders', line: 'Radius and borders' }
+/** What Check says about the sizes typed in classes 3 times or more, by its area: how many a cleanup can name, and the most typed one.
+ *  0 where they can only stay typed: Check doesn't call that area clean, and offers no cleanup that would name nothing */
+export function sizesNoName(repo: Repo): TypedSizes[] | undefined {
+  const code = sources(repo), often = new Set((Object.keys(areaOf) as TypedKind[]).filter(kind => [...typedSizes(code, readerOf(kind)).values()].some(n => n >= 3)).map(kind => areaOf[kind]!))
+  if (!often.size) return undefined
+  let names: TypedName[] = []
+  // A stylesheet or a config that can't take names
+  try { names = drafted(repo, [])?.names ?? [] } catch { /* They stay typed */ }
+  return [...often].map(area => { const own = names.filter(name => areaOf[name.kind] === area).sort((a, b) => b.places - a.places); return { area, count: own.length, ...(own.length ? { top: own[0].value, places: own[0].places } : {}) } })
 }
 /** The folder of the app the stylesheet is in, from the repo's own */
 function rootOf(repo: Repo, sheet: string) {

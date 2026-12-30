@@ -130,3 +130,20 @@ test('Check says which colors typed by hand have no name, after the findings and
   const { repo } = appOf('typed', '  <p className="bg-[#191919] text-[#111111]">x</p>\n'.repeat(3) + '  <p className="text-[#191919]/40 border-[#abcdef]">x</p>\n'.repeat(2))
   assert.deepEqual(runCheck(repo).typed, { count: 1, top: '#191919', places: 5 })
 })
+
+test('Check says which sizes typed by hand have no name, and calls no area clean that has some (sc-check-typed-sizes)', async () => {
+  const { cleanAreas, cleanSizesAsk, countLabel, sizesOf } = await import('../shared/check-run.ts')
+  const line = '  <p className="text-[15px] p-[8px] mt-[8px] rounded-[20px]">x</p>\n'
+  const { repo } = appOf('sizes', line.repeat(3) + '  <p className="text-[15px] shadow">x</p>\n')
+  const run = runCheck(repo)
+  assert.deepEqual(run.sizes, [{ area: 'Typography', count: 1, top: '15px', places: 4 }, { area: 'Spacing', count: 1, top: '8px', places: 6 }, { area: 'Radius and borders', count: 1, top: '20px', places: 3 }])
+  assert.deepEqual([sizesOf(run), sizesOf(run, 'Typography'), sizesOf(run, 'Color')], [{ count: 3, top: '8px', places: 6 }, { count: 1, top: '15px', places: 4 }, undefined])
+  assert.equal(cleanAreas(run).some(area => ['Typography', 'Spacing', 'Radius and borders'].includes(area)), false)
+  assert.deepEqual([cleanSizesAsk(run), cleanSizesAsk(run, 'Spacing')], ['Clean up my text sizes, line heights, spacing, corners and borders.', 'Clean up my spacing.'])
+  assert.match(checkReply(run).text, /\n\n3 sizes in your app have no name yet\. They’re typed by hand again and again, like 8px in 6 places\./)
+  assert.deepEqual([countLabel(0, undefined, { count: 1 }), countLabel(0, { count: 2, top: '', places: 3 }, { count: 3 }), countLabel(1, undefined, { count: 3 })], ['1 size with no name', '2 colors and 3 sizes with no name', '1 finding'])
+  // One a cleanup can't name offers none, and its area still isn't clean: 13px in an app that names sizes with words
+  const words = runCheck(appOf('sizes-words', '  <p className="text-[13px]">x</p>\n'.repeat(3) + '  <p className="text-sm">x</p>\n').repo)
+  assert.deepEqual([words.sizes, sizesOf(words), cleanAreas(words).includes('Typography')], [[{ area: 'Typography', count: 0 }], undefined, false])
+  assert.equal(runCheck(appOf('sizes-few', '  <p className="text-[13px]">x</p>\n'.repeat(2)).repo).sizes, undefined)
+})

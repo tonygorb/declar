@@ -103,6 +103,8 @@ export const systemInstructions = [
   writing,
   // 26 Dec: asked for one violet, a cleanup named one of them and 41 sizes, and its report hid that the rest stayed
   'When the person asks to make colors one (one violet everywhere, merge these grays), that isn\u2019t a cleanup: call read_hand_written, and read_code_only with part Color, then make_color_tokens once, with every shade that becomes another in merge. Its title names the color and holds no count, because some may be left out (\u201cOne violet\u201d). Answer in at most three short sentences, with no list: how many colors become which (\u201c8 other violets become #7A5AF8, the one you use most. I named it brand.\u201d); how many places keep an old color (placesWithAnOldColor) and where (\u201cIt isn\u2019t one violet everywhere yet: 36 places keep an old violet, in drawings, code and hovers.\u201d); and any color of that family you left on purpose, with a next step that adds it. The page lists the rest, so name no other color, file or place.',
+  // 30 Dec: with no tool for it, near-identical sizes were "merged" by rules that override the classes
+  'When the person asks to make sizes one (merge near-identical text sizes, line heights, spacing or corners, or put them on fewer steps), that isn\u2019t a cleanup, which keeps every value: call read_code_only with that part, then merge_sizes once, with all of them. Never write a stylesheet rule for a class that types a value. Say in at most three short sentences how many sizes became which, and that things move a little on screen. When the same message asks for a cleanup too, do only the merge and say that the cleanup gives the sizes names once this is applied.',
   // D146: repeated markup made one component, one group at a time
   'When the person asks to clean up text sizes, line heights, spacing, corners, shadows or borders, call read_hand_written, then make_cleanup once: Declar finds and names those itself, and writes the answer, also when there is nothing to name. Never say your tools can\u2019t reach them.',
   'When the person asks to clean up their components, or for the next part, call read_repeated_parts, then make_component once for the one group you are surest about, and end your reply there: Declar tells the person what it found and checked. Never write out a component\u2019s code, and never draft one with propose_change.',
@@ -467,7 +469,7 @@ export function codexText(said: CodexSaid, method: string, p: any, streamed: boo
 // A finished call to a Declar tool, as any agent reports it: its line in "see what I did", the entry it read, the draft it made.
 // Every tool that drafts a change: the turn links it, so the chat shows the change and its Apply (journey sims round 4, Maya:
 // make_color_tokens drafted a change the turn didn't link, and she had to ask the agent to apply it)
-const draftingTools = ['propose_change', 'propose_token_import', 'make_color_tokens', 'make_cleanup', 'make_component']
+const draftingTools = ['propose_change', 'propose_token_import', 'make_color_tokens', 'make_cleanup', 'make_component', 'merge_sizes']
 function toolDone(emit: Emit, key: string, input: any, raw: unknown) {
   let result: any
   try { result = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { /* not JSON: no step */ }

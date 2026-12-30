@@ -993,3 +993,10 @@ test('An app whose stylesheet holds a look and has no system yet says so, with I
   assert.deepEqual(turn.next?.map(n => n.label), ['Import from code', 'Start from references', 'Add tokens'])
   assert.match(blankTurn('shop').text, /^shop is empty\./)
 })
+
+test('a name with a half step is used by its class, which writes a dot where the variable has an underscore', () => {
+  const token = (value: number) => ({ type: 'dimension' as const, value: { value, unit: 'px' as const } }), css = { path: 'a.css', text: '@import "tailwindcss";\n@theme {\n  --text-3_5xl: 34px;\n  --radius-2_5xl: 20px;\n  --text-12_5: 12.5px;\n  --text-1_5xl: 22px;\n}\n.a { color: var(--ink) }\n' }
+  const system = { version: 1, tokens: { 'text.3_5xl': token(34), 'radius.2_5xl': token(20), 'text.12_5': token(12.5), 'text.1_5xl': token(22) }, components: {} } as never
+  const unused = check(system, [css, { path: 'a.tsx', text: '<p className="text-3.5xl md:text-12.5"><i className="rounded-t-2.5xl" /></p>' }]).findings.filter(f => f.kind === 'unused').flatMap(f => f.tokens!)
+  assert.deepEqual(unused, ['text.1_5xl'])
+})

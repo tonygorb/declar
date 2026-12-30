@@ -19,7 +19,7 @@ put('package.json', JSON.stringify({ name: 'shop', scripts: { dev: 'vite', build
 put('.gitignore', 'node_modules\n')
 put('node_modules/.keep', '') // its packages are installed: Declar runs only an app that has them
 put('src/globals.css', '@import "tailwindcss";\n:root {\n  --background: #ffffff;\n}\n@theme inline {\n  --color-background: var(--background);\n}\n')
-put('src/app.tsx', 'export const App = () => <div>' + '<p className="text-[11px] bg-[#9BDF26]">a</p>'.repeat(3) + '<p className="text-[13px]">b</p></div>\n')
+put('src/app.tsx', 'export const App = () => <div>' + '<p className="text-[11px] bg-[#9BDF26]">a</p>'.repeat(3) + '<p className="text-[13px]">b</p><p className="text-sm">c</p></div>\n')
 execFileSync('git', ['init', '-q'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path }); execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one'], { cwd: path })
 const repo = getRepo(path)
 initSystem(repo, { mode: 'blank' })
@@ -65,7 +65,7 @@ test('an app whose stylesheet only starts Tailwind gets its names there; with tw
   const app = (name: string, files: Record<string, string>) => {
     const path = join(dir, name)
     for (const [file, text] of Object.entries({ 'package.json': JSON.stringify({ name, scripts: { dev: 'vite' }, dependencies: { tailwindcss: '^3.4.0' } }), 'node_modules/.keep': '', '.gitignore': 'node_modules\n',
-      'tailwind.config.js': 'export default {\n  content: [\'./src/**/*.tsx\'],\n  theme: {\n    extend: {},\n  },\n}\n', 'src/app.tsx': 'export const App = () => <div>' + '<p className="text-[11px]">a</p>'.repeat(3) + '</div>\n', ...files })) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
+      'tailwind.config.js': 'export default {\n  content: [\'./src/**/*.tsx\'],\n  theme: {\n    extend: {},\n  },\n}\n', 'src/app.tsx': 'export const App = () => <div>' + '<p className="text-[11px]">a</p>'.repeat(3) + '<p className="text-sm">b</p></div>\n', ...files })) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
     execFileSync('git', ['init', '-q'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path })
     const repo = getRepo(path); initSystem(repo, { mode: 'blank' })
     return valuesFor(repo, [])?.names.map(n => n.name)

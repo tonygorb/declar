@@ -1,0 +1,46 @@
+// Near-identical sizes made one in the classes themselves (server/size-merge.ts), and the stylesheet rules that did it before refused
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { mergeSizes, type SizeMerge } from '../server/size-merge.ts'
+import { overridden } from '../server/tools.ts'
+
+const app = (css: string, ...classes: string[]) => [{ path: 'src/index.css', text: '@import "tailwindcss";\n' + css }, { path: 'src/App.tsx', text: 'export default function App() {\n  return <main>\n' + classes.map(c => '    <p className="' + c + '">a</p>').join('\n') + '\n  </main>\n}\n' }]
+const classesOf = (files: { path: string; text: string }[]) => [...files[1].text.matchAll(/className="([^"]*)"/g)].map(m => m[1])
+const run = (files: ReturnType<typeof app>, ...merge: SizeMerge[]) => { const out = mergeSizes(files, undefined, merge); assert.equal(out.files[0].text, files[0].text, 'the stylesheet stays'); return { classes: classesOf(out.files), merged: out.merged } }
+
+test('a text size becomes another, and takes the name that one has', () => {
+  const merge: SizeMerge = { kind: 'text size', value: '14.5px', into: '15px' }
+  assert.deepEqual(run(app('', 'text-[14.5px] font-bold', 'md:text-[14.5px]', 'text-[15px]'), merge).classes, ['text-[15px] font-bold', 'md:text-[15px]', 'text-[15px]'])
+  assert.deepEqual(run(app('@theme { --text-md: 15px; }', 'text-[14.5px]', 'text-md'), merge).classes, ['text-md', 'text-md'])
+  // Tailwind's text-sm sets a line height too, and so does a name of the app's with one beside it
+  assert.deepEqual(run(app('', 'text-[13.5px]'), { ...merge, value: '13.5px', into: '14px' }).classes, ['text-[14px]'])
+  assert.deepEqual(run(app('@theme { --text-md: 15px; --text-md--line-height: 1.2; }', 'text-[14.5px]'), merge).classes, ['text-[15px]'])
+})
+test('spacing and corners take the step they fall on, a negative margin too', () => {
+  const out = run(app('', 'mt-[13px] -ml-[13px] px-[13px]', 'rounded-[19px] gap-[13px]', 'rounded-t-[19px]'), { kind: 'spacing', value: '13px', into: '12px' }, { kind: 'corner', value: '19px', into: '20px' })
+  assert.deepEqual(out.classes, ['mt-3 -ml-3 px-3', 'rounded-[20px] gap-3', 'rounded-t-[20px]'])
+  assert.deepEqual(out.merged.map(m => [m.now, m.classes, m.left]), [['3', 4, 0], ['[20px]', 2, 0]])
+  assert.deepEqual(run(app('', 'rounded-[15px]'), { kind: 'corner', value: '15px', into: '16px' }).classes, ['rounded-2xl'])
+})
+test('a size that a cleanup named can still be merged', () => {
+  assert.deepEqual(run(app('@theme { --text-md: 15px; --text-3_5xl: 34px; }', 'text-3.5xl', 'text-[33px]'), { kind: 'text size', value: '34px', into: '33px' }).classes, ['text-[33px]', 'text-[33px]'])
+  assert.deepEqual(run(app('', 'p-3.25 mt-[13px]', 'p-3'), { kind: 'spacing', value: '13px', into: '12px' }).classes, ['p-3 mt-3', 'p-3'])
+})
+test('two sizes on one element stay, and are counted', () => {
+  const out = run(app('', 'text-[13.5px] text-[20px]', 'text-[13.5px]'), { kind: 'text size', value: '13.5px', into: '13px' })
+  assert.deepEqual(out.classes, ['text-[13.5px] text-[20px]', 'text-[13px]'])
+  assert.deepEqual([out.merged[0].classes, out.merged[0].left], [1, 1])
+})
+test('refused with a reason: a size no class types, one that is merged and stays, and no size at all', () => {
+  const files = app('', 'text-[13.5px] p-[8px]')
+  assert.throws(() => run(files, { kind: 'text size', value: '12.5px', into: '13px' }), /No class here types 12\.5px as a text size\. The text sizes typed in classes: 13\.5px ×1\./)
+  assert.throws(() => run(files, { kind: 'text size', value: '13.5px', into: '13px' }, { kind: 'text size', value: '13px', into: '14px' }), /can’t be merged itself/)
+  assert.throws(() => run(files, { kind: 'text size', value: 'small', into: '13px' }), /isn’t a size/)
+})
+test('a rule over a class with a typed value is found, and any other rule is not', () => {
+  assert.equal(overridden('}', '}\n.text-\\[13\\.5px\\] {\n  font-size: var(--text-13) !important;\n}'), 'text-[13.5px]')
+  assert.equal(overridden('', '.md\\:rounded-\\[19px\\], .card { border-radius: 20px }'), 'md:rounded-[19px]')
+  for (const css of ['.card { padding: 8px }', '.w-1\\/2 { width: 50% }', '/* .text-\\[13px\\] */ .a { color: red }', '[data-size="a-[b]"] { color: red }']) assert.equal(overridden('', css), undefined, css)
+  // One that is there already can be edited or taken out
+  assert.equal(overridden('.text-\\[13\\.5px\\] { font-size: 13px }', '.text-\\[13\\.5px\\] { font-size: 14px }'), undefined)
+})

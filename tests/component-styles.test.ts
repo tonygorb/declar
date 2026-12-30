@@ -23,7 +23,7 @@ writeFileSync(join(path, 'src', 'ui.tsx'), [
   'export function Badge({ tone }) {',
   "  return <span className={`badge ${tone}`} />",
   '}', ''].join('\n'))
-const css = ['.page { color: red }', '.button { display: inline-flex;', '  border-radius: var(--control-radius) }', '.button.primary { background: var(--blue) }', '.badge { padding: 2px }', '.button-like { x: 1 }', ''].join('\n')
+const css = ['.page { color: red }', '.button { display: inline-flex;', '  border-radius: var(--control-radius) }', '.button.primary { background: var(--blue) }', '.badge { padding: 2px }', '.button-like { x: 1 }', ':root { --radius-pill: 999px }', ''].join('\n')
 writeFileSync(join(path, 'src', 'styles.css'), css)
 const repo = store.getRepo(path)
 store.initSystem(repo, { mode: 'starter' })
@@ -51,6 +51,15 @@ test('the stylesheet edit goes into the same pending change; the file is written
   assert.equal(readFileSync(join(path, 'src', 'styles.css'), 'utf8'), css, 'nothing written while pending')
   store.decideProposal(repo, draft.id, 'apply')
   assert.match(readFileSync(join(path, 'src', 'styles.css'), 'utf8'), /border-radius: var\(--radius-pill\) \}/)
+})
+
+test('an edit that reads a token’s variable nothing sets is refused, unless the same change sets it', () => {
+  const change = (...edits: { line: number; before: string; after: string }[]) => systemTool(repo, 'propose_change', { title: 'Small text', rationale: 'x', changes: [{ kind: 'token', id: 'text.small', value: { type: 'dimension', value: { value: 12, unit: 'px' }, description: 'x' } }, { kind: 'code', id: 'src/styles.css', value: { edits } }] }, { author: 'Declar' })
+  const read = { line: 5, before: '.badge { padding: 2px }', after: '.badge { padding: 2px; font-size: var(--text-small) }' }
+  assert.throws(() => change(read), /--text-small is read here and nothing in the app sets it/)
+  assert.ok(change({ ...read, after: read.after.replace('--text-small', '--text-small, 12px') }))
+  assert.ok(change(read, { line: 7, before: ':root { --radius-pill: 999px }', after: ':root { --radius-pill: 999px; --text-small: 12px }' }))
+  assert.throws(() => change({ ...read, after: read.before + '\n.text-\\[13px\\] { font-size: 12px }' }), /overrides a class the code types[^]*merge_sizes/)
 })
 
 test('an agent’s code edit must be a stylesheet in the repo, and its lines must read as they do today', () => {

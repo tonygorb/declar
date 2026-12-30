@@ -222,7 +222,9 @@ function usage(sources: Source[]) {
       'inset-shadow': ['inset-shadow'], 'drop-shadow': ['drop-shadow'], 'text-shadow': ['text-shadow'], container: ['max-w', 'min-w', 'w', 'basis', 'columns'], spacing: spaced }
     const byClass = new Map<string, string[]>()
     // text-lg reads its line height too (--text-lg--line-height)
-    for (const name of theme.keys()) for (const [space, prefixes] of Object.entries(spaces)) if (name.startsWith('--' + space + '-')) for (const prefix of prefixes) { const cls = prefix + '-' + name.slice(space.length + 3).split('--')[0]; byClass.set(cls, [...(byClass.get(cls) ?? []), name]) }
+    for (const name of theme.keys()) for (const [space, prefixes] of Object.entries(spaces)) if (name.startsWith('--' + space + '-')) for (const prefix of prefixes) { const own = prefix + '-' + name.slice(space.length + 3).split('--')[0]
+      // --text-3_5xl is text-3.5xl in a class: called unused, it was offered for removal while the app used it (30 Dec)
+      for (const cls of new Set([own, own.replace(/(?<=\d)_(?=\d)/g, '.')])) byClass.set(cls, [...(byClass.get(cls) ?? []), name]) }
     const step = new RegExp('^(' + spaced.join('|') + ')-[\\d.]+$')
     for (const { path, text: raw } of sources) if (/\.([cm]?[jt]sx?|mdx|html|vue|svelte|astro|css)$/.test(path))
       for (const word of (path.endsWith('.css') ? [...raw.matchAll(/@apply\s+([^;]+);/g)].map(m => m[1]).join(' ') : raw).split(/[\s"'`{}$(),;=<>]+/)) {

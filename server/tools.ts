@@ -22,11 +22,13 @@ import { agentNames, agentOf, readOnlyTools, recordCall, type NotServed } from '
 import { draftProposal, foldIntoDraft, inList, listRepo, notePullRequest as noteOnChange, openAddress, proposalsOf, readSystem, readVersion } from './store.ts'
 import { runCheck } from './check.ts'
 import { areaOf } from '../shared/check.ts'
-import { handWrittenOf, makeColorTokens, stillInCode, ownNames, standardOf, colorFacts, paletteOf, tailwindColors } from './standard.ts'
-import { checked, importRun, repoFiles, scan, sources } from './adopt.ts'
+import { handWrittenOf, makeColorTokens, stillInCode, ownNames, standardOf, colorFacts, paletteOf, tailwindColors, themeCssOf } from './standard.ts'
+import { checked, importRun, repoFiles, scan, sources, written } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
 import { knownAs } from './review.ts'
+import { draftSizeMerge, type SizeMerge } from './size-merge.ts'
+import { mergeKinds } from '../shared/color-roles.ts'
 
 const kind = z.enum(['token', 'component', 'guideline'])
 const format = z.enum(['json', 'resolver', 'css', 'md'])
@@ -64,6 +66,7 @@ export const toolSpecs = [
     typed: z.array(z.object({ value: z.string().max(12), name: z.string().max(60), uses: z.string().max(200), keep: z.array(z.string().max(500)).max(50).optional() })).max(100).default([]),
     shadows: z.array(z.object({ value: z.string().max(400), name: z.string().max(40) })).max(20).optional(),
     id: z.string().max(80).optional() }) },
+  { name: 'merge_sizes', description: 'Make near-identical text sizes, line heights, spacing or corners one, in the app\u2019s code, as one change for the person to review: every class that types value (text-[13.5px], or the name it has) says into instead. Use it whenever the person asks to merge, round or make sizes one, never a rule in the stylesheet that overrides a class. read_code_only with part Typography, Spacing or Radius and borders lists the sizes. merge: each { kind, value, into }, both as the classes type them (13.5px, 13px); into is the one used most, or a round one beside it, and one that is itself used. Merge only sizes a person would take for the same: up to about 1px for text, 2px for spacing and corners, and more for large ones only when asked. All of them go in one call. It moves things a little on screen, so title and why say what becomes what, in plain words. left counts classes that keep the old size because another class beside them sets the same thing: say so when it isn\u2019t 0. Sizes only get names in a cleanup, after this change is applied. To revise it, call again with its id and the whole set.', input: z.object({ merge: z.array(z.object({ kind: z.enum(mergeKinds), value: z.string().trim().max(20), into: z.string().trim().max(20) })).min(1).max(100), title: z.string().min(1).max(120), why: z.string().min(1).max(1200), id: z.string().max(80).optional() }) },
   { name: 'read_hand_written', description: 'Read the colors the app\u2019s code types out instead of using the system (hex, rgb, oklch), by value: how many times, how many of those are color classes in a page file (classes, the only ones make_cleanup can name), and where. You judge which are content (product images, device materials, presets, avatars, a third party\u2019s logo) and leave those alone. shadows, when there are any, are the shadows typed in classes in three or more places. The most used come first; on a large app, note says how many are left out. Read-only.', input: z.object({}) },
   // D146: repeated markup made one component. The agent groups by purpose; Declar writes and checks the code
   { name: 'read_repeated_parts', description: 'Read the parts of the app written out as the same markup in three or more places instead of one component: each group with its tag, its classes, and every place with its file, line, the words it shows (says) and what it does (does). pages is how many pages with a fixed address draw some of them. alike lists groups that look close; that alone never means they are the same thing. names are the names the app uses already. leftOut, when there, says how many other parts repeat and why they aren\u2019t in groups: when you draft none, end your reply with that sentence, word for word, say nothing else about those parts, and never say that groups is everything that repeats. When groups is empty, reply with say, word for word. Read-only.', input: z.object({}) },
@@ -79,7 +82,7 @@ export const toolSpecs = [
 // make_cleanup edits the app's code (D124): only Declar's own agent drafts it, from the import it follows (security review of 2dc1129)
 /** The step a read of the repeated parts leaves in the conversation */
 export const partsRead = 'Read the parts written out more than once'
-export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits', 'note_pull_request', 'make_cleanup', 'offer_rule', 'read_repeated_parts', 'make_component'])
+export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits', 'note_pull_request', 'make_cleanup', 'offer_rule', 'read_repeated_parts', 'make_component', 'merge_sizes'])
 export const outsideTools = toolSpecs.filter(tool => !ownOnly.has(tool.name))
 /** Tools only outside agents get: Declar's own conversation shows changes and Check in the app itself */
 export const outsideOnly = new Set(['list_changes', 'revise_change'])
@@ -188,7 +191,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     // The refusal leaves a mark in the Library copy's own folder (Declar's data, never a repo), so the run that asked, in
     // whichever process its agent ran this tool, ends with Duplicate (sc-library-readonly)
     if (isLibraryRepo(repo)) { writeFileSync(refusedMark(repo), ''); throw new Error('This is a Library system, which is read-only. Tell the person to duplicate it into their repo to change it.') }
-    checkCode(repo, input, context.main)
+    checkCode(repo, input, context.main, context.origin?.kind !== 'agent')
     // A revision of a references draft keeps what the person didn't ask to change (shared/revision.ts): otherwise it goes back
     // to the agent with the reason, before anyone sees it
     if (context.guard && existsSync(context.guard)) {
@@ -274,6 +277,12 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       // How many classes the change edits. read_hand_written can count a few more: a new name that would change which color shows is left out
       const named = o.roles.reduce((n, role) => n + role.classes, 0)
       return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, classesNamed: named, leftAlone: o.left ?? 0, tailwindColorsLeft: paletteOf(repo).filter(color => color.uses >= 3 && !o.roles.some(role => role.value === color.key)).length, ...(o.out ? { leftOut: o.out } : {}), ...(o.jobs ? { differentJobs: o.jobs } : {}), ...stillOf(o.still) }
+    }
+    case 'merge_sizes': {
+      if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')
+      const { proposal, merged } = draftSizeMerge(repo, toolSpecs.find(tool => tool.name === 'merge_sizes')!.input.parse(data) as { merge: SizeMerge[]; title: string; why: string; id?: string }, context.author || 'Declar')
+      context.onProposal?.(proposal.id)
+      return { id: proposal.id, title: proposal.title, status: proposal.status, classes: merged.reduce((n, m) => n + m.classes, 0), merged }
     }
     case 'read_repeated_parts': return partsForAgent(repo, canBox())
     case 'make_component': {
@@ -467,7 +476,23 @@ export function readStyles(repo: Repo, source: string, name: string, example = '
   return { file: code.file, classes, sheets, ...(cut ? { truncated: true } : {}), ...(!sheets.length ? { note: 'No stylesheet in the repo has a rule for these class names.' } : {}) }
 }
 /** An agent's code edits: only to a stylesheet in the repo, and every line must read today as the edit says it does. */
-function checkCode(repo: Repo, input: unknown, main?: string) {
+/** A class with a typed value that an edit writes a new rule for: text-[13.5px] in .text-\\[13\\.5px\\] { … } */
+export function overridden(before: string, after: string) {
+  const rules = (text: string) => new Set([...text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.((?:\\.|[\w-])*-\\\[(?:\\.|[\w-])*)/g)].map(m => m[1].replace(/\\(.)/g, '$1')))
+  const was = rules(before)
+  return [...rules(after)].find(cls => !was.has(cls))
+}
+/** A token's variable an edit starts to read, with nothing to fall back on, that neither the app nor the change sets. One of another
+ *  kind may come from a library while the page runs (--radix-popover-trigger-width) */
+export function notSet(repo: Repo, before: string, after: string, changes: { kind?: string; id?: string; value?: { edits?: { after?: string }[] } | null }[]) {
+  const reads = (text: string) => new Set([...text.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)].map(m => m[1])), was = reads(before), tokens = new Set([...Object.keys(readSystem(repo).system.tokens), ...changes.flatMap(change => change.kind === 'token' && change.id ? [change.id] : [])].map(cssName))
+  const fresh = [...reads(after)].filter(name => !was.has(name) && (tokens.has(name) || /^--(?:text|color|radius|spacing|font|shadow|leading)-/.test(name)))
+  if (!fresh.length) return undefined
+  const all = [themeCssOf(repo), ...written(repo).map(file => file.text), ...changes.flatMap(change => change.kind === 'code' ? (change.value?.edits ?? []).map(edit => String(edit.after ?? '')) : [])]
+  // Written anywhere but inside a var() counts: a script can set one, and so can a class
+  return fresh.find(name => !all.some(text => new RegExp('(?<!var\\(\\s*)(?<![\\w-])' + name + '(?![\\w-])').test(text)))
+}
+function checkCode(repo: Repo, input: unknown, main?: string, own = true) {
   const changes = (input as { changes?: { kind?: string; id?: string; value?: { edits?: { line: number; before: string }[] } | null }[] })?.changes
   if (!Array.isArray(changes)) return
   const root = realpathSync(repo.path)
@@ -485,6 +510,13 @@ function checkCode(repo: Repo, input: unknown, main?: string) {
     for (const edit of change.value?.edits ?? []) {
       const was = String(edit.before ?? '').split('\n').length
       if (lines.slice(edit.line - 1, edit.line - 1 + was).join('\n') !== edit.before) throw new Error(file + ' line ' + edit.line + ' doesn’t read as your edit says. Read it again with read_styles and copy the line exactly.')
+    }
+    for (const edit of (change.value?.edits ?? []) as { before: string; after?: string }[]) {
+      const over = overridden(String(edit.before ?? ''), String(edit.after ?? ''))
+      // The code would still say one value while the screen shows another (30 Dec: 23 rules like it after one cleanup)
+      if (over) throw new Error('Not drafted. A rule for ' + over + ' overrides a class the code types, so the code would say one value and the screen show another. ' + (own ? 'Change the classes: merge_sizes for text sizes, line heights, spacing and corners, make_color_tokens with merge for colors.' : 'Change the class in the app\u2019s code instead.'))
+      const unset = notSet(repo, String(edit.before ?? ''), String(edit.after ?? ''), changes as { kind?: string; id?: string; value?: { edits?: { after?: string }[] } | null }[])
+      if (unset) throw new Error('Not drafted. ' + unset + ' is read here and nothing in the app sets it, so the browser would drop the line. A token in the system file alone doesn\u2019t set it: add its line to :root (or @theme in Tailwind 4) in the same change.')
     }
     const twice = sharedLine(change.value?.edits as Parameters<typeof sharedLine>[0] ?? [])
     if (twice) throw new Error(file + ' line ' + twice + ' is in two of your edits. Put each line in one edit only.')
@@ -569,6 +601,7 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
     case 'propose_change': case 'propose_token_import': return { label: 'Drafted 1 change', detail: 'pending' }
     case 'read_code_only': return { label: 'Read ' + String(input?.part ?? '').toLowerCase() + ' in the code only', detail: (result.groups ?? []).map((g: { title: string; values: unknown[] }) => g.values.length + ' ' + g.title.toLowerCase().replace(/ in the code( only)?$/, '')).join(', ') }
     case 'make_cleanup': return { label: input?.id ? 'Revised the cleanup' : 'Drafted 1 change', detail: [(result.roles ?? 0) + ' colors', ...(result.questions ? [result.questions + ' questions'] : [])].join(', ') }
+    case 'merge_sizes': return { label: input?.id ? 'Revised 1 change' : 'Drafted 1 change', detail: (result.classes ?? 0) + (result.classes === 1 ? ' class' : ' classes') }
     case 'read_repeated_parts': return { label: partsRead, detail: (result.groups?.length ?? 0) + (result.groups?.length === 1 ? ' group' : ' groups') }
     case 'make_component': return result.id ? { label: result.asks ? 'Found parts that may differ' : 'Grouped by purpose', detail: result.title + ', ' + result.places + ' places' } : undefined
     case 'make_color_tokens': return { label: input?.id ? 'Revised the colors change' : 'Drafted 1 change', detail: (result.roles ?? 0) + ' roles' + (result.questions ? ', ' + result.questions + ' questions' : '') }

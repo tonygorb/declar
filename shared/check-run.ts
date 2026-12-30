@@ -12,7 +12,11 @@ export type CheckRun = CheckResult & { at: string; seconds: number; revision: st
   palette?: { count: number; top: string }
   /** Colors typed by hand in classes 3 times or more that no token holds: how many, and the most typed one with its places. Said after
    *  the findings and never counted as one (sc-check-typed-colors) */
-  typed?: { count: number; top: string; places: number } }
+  typed?: { count: number; top: string; places: number }
+  /** The same for text sizes, line heights, spacing, corners and borders, by area */
+  sizes?: TypedSizes[] }
+/** Sizes typed by hand in classes 3 times or more: count is how many a cleanup can name, 0 where they can only stay typed */
+export type TypedSizes = { area: 'Typography' | 'Spacing' | 'Radius and borders'; count: number; top?: string; places?: number }
 /** What the work stage hears while Check runs (sc-check-working): a step starts, ends, or fails; then the run. */
 export type CheckEvent = { type: 'step'; label: string; state: 'n' | 'd' | 'e' } | { type: 'done'; run: CheckRun } | { type: 'error'; text: string }
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
@@ -78,13 +82,27 @@ export function sinceLast(run: CheckRun, last?: CheckRun | null) {
   if (!fixed && !added) return { same: 'Same ' + plural(run.findings.length, 'finding') + ' as the last check. Nothing changed since.' }
   return { lead: fixed && added ? fixed + ' fixed and ' + added + ' new since the last check.' : fixed ? fixed + ' fixed since the last check, ' + run.findings.length + ' left.' : added + ' new since the last check.' }
 }
-export const checkReply = (run: CheckRun, last?: CheckRun | null) => ({ role: 'assistant' as const, text: (since => since?.same ?? (since?.lead ? since.lead + ' ' : '') + answer(run))(sinceLast(run, last)) + typedLine(run) + paletteLine(run), ...(next => next.length ? { next } : {})([...(run.failed?.length ? [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] : fixNexts(run)), ...(run.typed ? [{ icon: 'palette', label: 'Clean up colors', action: 'again:' + cleanColorsAsk }] : run.palette ? [{ icon: 'palette', label: 'Open Color', action: 'open:color' }] : [])]) })
+export const checkReply = (run: CheckRun, last?: CheckRun | null) => ({ role: 'assistant' as const, text: (since => since?.same ?? (since?.lead ? since.lead + ' ' : '') + answer(run))(sinceLast(run, last)) + typedLine(run) + sizesLine(run) + paletteLine(run), ...(next => next.length ? { next } : {})([...(run.failed?.length ? [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] : fixNexts(run)), ...(run.typed ? [{ icon: 'palette', label: 'Clean up colors', action: 'again:' + cleanColorsAsk }] : sizesOf(run) ? [{ icon: 'ruler', label: 'Clean up sizes', action: 'again:' + cleanSizesAsk(run) }] : run.palette ? [{ icon: 'palette', label: 'Open Color', action: 'open:color' }] : [])]) })
 /** What Clean up sends, from the reply and from the page's row */
 export const cleanColorsAsk = 'Clean up my colors.'
+const sizeWords = { Typography: 'text sizes, line heights', Spacing: 'spacing', 'Radius and borders': 'corners, borders' }
+type Sized = Pick<CheckRun, 'sizes'>
+/** The sizes a cleanup can name, in one area or in all: how many, and the most typed one with its places */
+export function sizesOf({ sizes = [] }: Sized, area: string = 'All') {
+  const own = sizes.filter(s => s.count && (area === 'All' || s.area === area)).sort((a, b) => b.places! - a.places!)
+  return own.length ? { count: own.reduce((n, s) => n + s.count, 0), top: own[0].top!, places: own[0].places! } : undefined
+}
+/** Clean up my text sizes, line heights and spacing. */
+export const cleanSizesAsk = ({ sizes = [] }: Sized, area: string = 'All') => 'Clean up my ' + sizes.filter(s => s.count && (area === 'All' || s.area === area)).map(s => sizeWords[s.area]).join(', ').replace(/, ([^,]*)$/, ' and $1') + '.'
+/** An area whose values are typed by hand again and again isn't clean, whatever its tokens are like */
+export const cleanAreas = (run: Pick<CheckRun, 'clean' | 'typed' | 'sizes'>) => run.clean.filter(area => !(area === 'Color' && run.typed) && !run.sizes?.some(s => s.area === area))
+const sizesLine = (run: CheckRun) => { const s = sizesOf(run); return !s ? '' : '\n\n' + (s.count === 1 ? '1 size in your app has no name yet: ' + s.top + ', typed by hand in ' + plural(s.places, 'place') + '.'
+  : plural(s.count, 'size') + ' in your app have no name yet. They’re typed by hand again and again, like ' + s.top + ' in ' + plural(s.places, 'place') + '.') }
 const typedLine = ({ typed: t }: CheckRun) => !t ? '' : '\n\n' + (t.count === 1 ? '1 color in your app has no name yet: ' + t.top + ', typed by hand in ' + plural(t.places, 'place') + '.'
   : plural(t.count, 'color') + ' in your app have no name yet. They’re typed by hand again and again, like ' + t.top + ' in ' + plural(t.places, 'place') + '.')
 /** The page's line and the corner: the findings, or the colors with no name once none are left */
-export const countLabel = (findings: number, typed?: CheckRun['typed']) => findings ? plural(findings, 'finding') : typed ? plural(typed.count, 'color') + ' with no name' : 'No findings'
+export const countLabel = (findings: number, typed?: CheckRun['typed'], sizes?: { count: number }) => findings ? plural(findings, 'finding')
+  : typed || sizes ? [...(typed ? [plural(typed.count, 'color')] : []), ...(sizes ? [plural(sizes.count, 'size')] : [])].join(' and ') + ' with no name' : 'No findings'
 const paletteLine = ({ palette: p }: CheckRun) => !p ? '' : '\n\nYour app also uses ' + p.count.toLocaleString('en-US') + ' of Tailwind’s own colors, ' + (p.count === 1 ? p.top + ', that isn’t' : 'like ' + p.top + ', that aren’t') + ' in your system.'
 /** With one or two findings, the next steps are their own fixes, contrast first (build questions, "Demo Check reply with 2
  *  findings", 13 Dec 20:20) */

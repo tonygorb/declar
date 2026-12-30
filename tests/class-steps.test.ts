@@ -134,7 +134,7 @@ test('spacing: the classes that take it, and the change it makes', () => {
 })
 test('spacing read back, a negative one too, as Tailwind 4 writes them', () => {
   const css = four(), { named } = withSizes([page(el('-mt-[7px] p-[7px]', 3)), css], [], { sheet: css.path }, never)!
-  assert.equal(ruleBack('.-mt-1\\.75 { margin-top: calc(var(--spacing) * -1.75); }', named), '.-mt-\\[7px\\] { margin-top: calc(7px * -1); }')
+  assert.equal(ruleBack('.-mt-1\\.75 { margin-top: calc(var(--spacing) * -1.75); }', named), '.-mt-\\[7px\\] { margin-top: calc(-7px); }')
   assert.equal(ruleBack('.p-1\\.75 { padding: calc(var(--spacing) * 1.75); }', named), '.p-\\[7px\\] { padding: 7px; }')
 })
 test('a line height read back: Tailwind 4 keeps it in a variable too, written with --spacing', () => {
@@ -147,7 +147,7 @@ test('a line height read back: Tailwind 4 keeps it in a variable too, written wi
   assert.ok(valuesDiffer(before, seen('leading-6', names[0].written, 'calc(.25rem * 7)'), names))
 })
 test('an edited cleanup typed out again: the edit stays, the names go back to what they stand for now', () => {
-  const css = four(), files = [page(el('hover:text-[11px] border-b-[1px] border bg-[#fff]', 3)), css], draft = withSizes(files, [], { sheet: css.path }, never)!
+  const css = four(), files = [page(el('hover:text-[11px] border-b-[1px] border bg-[#fff]', 3)), css, { path: 'src/b.tsx', text: el('text-sm') }], draft = withSizes(files, [], { sheet: css.path }, never)!
   const edits = new Map(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : [])), page1 = edits.get('src/a.tsx')!
   const edited = new Map(edits).set('src/a.tsx', page1.map(e => ({ ...e, after: e.after.replaceAll('bg-[#fff]', 'bg-[#eee]') })))
   const again = typedAgain(files, edited, draft.named, id => id === 'text.2xs' ? '12px' : undefined)

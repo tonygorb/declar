@@ -18,7 +18,7 @@ import { ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, scree
 import { CodeImportDialog } from './code-import.tsx'
 import { CheckPage, CodeChange, FindingRows, shownFindings, busyNote, checkApi, isCodeChange, useCheck } from './check.tsx'
 import { readableAsk } from '../../shared/check.ts'
-import { countLabel } from '../../shared/check-run.ts'
+import { countLabel, sizesOf } from '../../shared/check-run.ts'
 import { addWhatFits, readImage, type Attached } from './composer-parts.tsx'
 import { allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
 import { PartOrChange, type PartActions } from './parts.tsx'
@@ -853,7 +853,7 @@ function App() {
       // with Color, and reads No findings when the area is clean, Other included (design, 16 Dec 22:42); every other page keeps
       // the whole system's count
       const ownFindings = (checker.run?.findings ?? []).filter(f => areaOfFinding(f) === area)
-      const areaChecks = !checker.run ? undefined : countLabel(ownFindings.length, area === 'color' ? checker.run.typed : undefined)
+      const areaChecks = !checker.run ? undefined : countLabel(ownFindings.length, area === 'color' ? checker.run.typed : undefined, sizesOf(checker.run, areas[area].title))
       // Your words drafted it until the draft is read, also once the run is over (settling)
       const fromWords = described === workspace.repo.id || conversation.thread?.kind === 'described'
       // A draft about to start here (the first run's or the References dialog's) shows its stage from the first frame, not the

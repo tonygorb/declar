@@ -38,6 +38,9 @@ export type ColorRoles = { kind: 'color-roles'; thread?: string; held?: HeldValu
 export type TypedKind = 'text' | 'leading' | 'space' | 'corner' | 'shadow' | 'line'
 /** The kinds in the order the page lists them (D124) */
 export const typedKinds: TypedKind[] = ['text', 'leading', 'space', 'corner', 'shadow', 'line']
+/** The kinds of size that can be merged, in the words an agent gives them (server/size-merge.ts) */
+export const mergeKinds = ['text size', 'line height', 'spacing', 'corner'] as const
+export type MergeKind = typeof mergeKinds[number]
 /** One value typed in classes and the name it gets: 11px, text-2xs. places: how many classes type it. id: the token it adds; own: a
  *  name the app or Tailwind has already, so nothing is added */
 export type TypedName = { stays?: Stay[]; kind: TypedKind; name: string; value: string; places: number; id?: string; own?: 'app' | 'tailwind' }

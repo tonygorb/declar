@@ -43,6 +43,24 @@ export function nameSizes(values: string[], steps: Step[], roots: number[] = [16
   return names
 }
 
+/** Whether an app's text sizes are named by their pixels, text-13, and not by words. One style in an app, never both (30 Dec): an app
+ *  that uses a word already, one of Tailwind's or its own, keeps to words, and one that types every size gets numbers for all of them, as
+ *  Tailwind has no word for 13 or 17. tailwind-merge takes text-13 for a color and would drop it beside one, so there it's words too */
+export function countsSizes(sources: Source[], own: Step[]): boolean {
+  if (own.length) return own.every(step => /^\d+(?:\.\d+)?$/.test(step.name))
+  return !sources.some(source => /["']tailwind-merge["']/.test(source.text) || /(?<![\w-])text-(?:\d*xs|sm|base|lg|\d*xl)(?![\w-])/.test(source.text))
+}
+/** A number for each size, the most used first. One in rem says its pixels only where the page's root size is 16 */
+export function countSizes(values: string[], steps: Step[], roots: number[] = [16]): Map<string, string> {
+  const names = new Map<string, string>(), taken = new Set(steps.map(s => s.name)), fixed = roots.every(root => root === 16)
+  for (const value of values) {
+    const name = value.endsWith('px') || fixed ? String(Number(pixels(value)?.toFixed(3))) : ''
+    if (!name || name === '0' || taken.has(name)) continue
+    names.set(value, name); taken.add(name)
+  }
+  return names
+}
+
 const typed = /^\[(?:length:)?(\d*\.?\d+(?:px|rem))\]$/
 /** A class that sets the text size: what it stands against, and the size it types, when it is only that */
 function sizeOf(text: string, own: Set<string>) {

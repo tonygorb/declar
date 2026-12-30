@@ -4,7 +4,7 @@
 import type { Change, Token } from '../shared/system.ts'
 import { lineEdits as cssEdits, linesIn, looksFor, spotIn, typedKinds, type Source, type TypedKind } from '../shared/color-roles.ts'
 import { readValue, themeValues, tokenKey } from '../shared/css-tokens.ts'
-import { nameSizes, otherReader, sizeSwapper, tailwindText, typedSizes, type Step } from './class-sizes.ts'
+import { countSizes, countsSizes, nameSizes, otherReader, sizeSwapper, tailwindText, typedSizes, type Step } from './class-sizes.ts'
 import { cornerReader, lineNames, lineReader, nameCorners, nameLines, nameShadows, nameSpaces, shadowReader, shadowText, spaceReader, type GivenShadow } from './class-steps.ts'
 import { addSteps, configBlocked, configSizes, lineEdits, sizeVariable as variableOf, withEdits, type StepKey } from './tailwind-colors.ts'
 import type { Named } from './value-proof.ts'
@@ -72,9 +72,10 @@ export function sizeDraft(files: Source[], sheet: Source | undefined, config: So
   const looked = (value: string) => files.some(f => looksFor(f.text, 'text-[' + value + ']'))
   const wanted = [...counted].filter(([value, n]) => n >= enough && !looked(value)).sort((a, b) => b[1] - a[1]).map(([value]) => value)
   // A name something already answers to: a token, a variable, a class of that name. It is no step, but no size may take it
-  const used = ['md', ...[2, 3, 4, 5, 6, 7].map(n => n + 'xs'), ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => n + '.5xl')].filter(name => !steps.some(s => s.name === name)
+  const counts = countsSizes(files, own), all = counts ? [...new Set(wanted.flatMap(value => [...countSizes([value], [], roots).values()]))] : ['md', ...[2, 3, 4, 5, 6, 7].map(n => n + 'xs'), ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => n + '.5xl')]
+  const used = all.filter(name => !steps.some(s => s.name === name)
     && (taken(tokenKey(variableOf(name))) || files.some(f => new RegExp('(?<![\\w-])(?:' + variableOf(name) + '|text-' + escaped(name) + ')(?![\\w.-])').test(f.text))))
-  const names = nameSizes(wanted, [...steps, ...used.map(name => ({ name, value: '' }))], roots)
+  const names = (counts ? countSizes : nameSizes)(wanted, [...steps, ...used.map(name => ({ name, value: '' }))], roots)
   if (!names.size) return undefined
 
   return written(files, sheet, config, file => swap(file, names), typed, [...names].map(([value, name]) => ({ key: value, value, name: 'text-' + name, variable: variableOf(name), says: 'The text size ' + value,
