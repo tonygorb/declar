@@ -175,12 +175,16 @@ const tailwindFamily = /^(?:\d|(?:origin|clip|blend|gradient|linear|radial|conic
 export const tailwindTakes = (name: string) => tailwindOwn.has(name) || tailwindFamily.test(name)
 /** What a class says after bg-, text- and the rest, when it isn't a color: text-sm, bg-center, border-2 */
 export const notColor = (name: string) => !/^(?:white|black|transparent|current|inherit)$/.test(name) && (tailwindOwn.has(name) || /^\d|^\[(?:-?[\d.]|length:|calc|clamp|min\(|max\(|url|position:|percentage:|size:)/.test(name) || /^(?:origin|clip|blend|gradient|linear|radial|conic|opacity|spacing|offset|repeat|no|from)-/.test(name))
+/** A line without the lists it asks about something else: on.includes(id) ? 'bg-[#1ecc6b]' : '' picks a class, it doesn't look for one.
+ *  A call stays when it is about classes, or names the class itself or a variable the same line sets */
+const otherLists = (line: string, has: RegExp) => line.replace(/(?<![\w$.\])'"`])([\w$]+(?:\??\.[\w$]+)*)\??\.(?:includes|indexOf)\(([^()]*)\)/g, (call, list: string, item: string) =>
+  /class/i.test(list + ' ' + item) || has.test(item) || (list + ' ' + item).match(/[\w$]+/g)!.some(name => new RegExp('(?:const|let|var)\\s+' + name.replace(/\$/g, '\\$&') + '(?![\\w$])').test(line)) ? call : '')
 /** Other code that looks for a class by name: renamed in the page, it would find nothing */
 export const looksFor = (text: string, cls: string) => {
   const has = new RegExp('(?<![\\w-])' + cls.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'i')
   // As a selector writes it, .bg-\[\#9BDF26\], in a stylesheet or in a string
   return text.replace(/\\/g, '').split('\n').some(line => has.test(line) && (new RegExp('\\.' + cls.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'i').test(line)
-    || /classList|querySelector|closest\(|matches\(|getElementsByClassName|hasClass|addClass|removeClass|toggleClass|toHaveClass|includes\(|indexOf\(/.test(line)
+    || /classList|querySelector|closest\(|matches\(|getElementsByClassName|hasClass|addClass|removeClass|toggleClass|toHaveClass|includes\(|indexOf\(/.test(otherLists(line, has))
     // An attribute selector counts when it asks for this class or a piece of it: shadcn's [class*='size-'] asks for another
     || [...line.matchAll(/\[class[*~^$|]?=\s*(["']?)(.+?)\1\s*(?:i\s*)?\](?!\])/g)].some(m => m[2].toLowerCase().includes(cls.toLowerCase()) || cls.toLowerCase().includes(m[2].toLowerCase()))))
 }

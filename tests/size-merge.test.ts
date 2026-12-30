@@ -50,3 +50,12 @@ test('the change page shows only the classes that changed in a line of markup', 
   assert.equal(cssEditCells({ before: '<p className="a-b">One</p>', after: '<p className="a-b">Two words</p>' }), undefined)
   assert.equal(cssEditCells({ before: 'const a = one', after: 'const a = two' }), undefined)
 })
+test('a list a component keeps is not a search for a class, and a search for one still is', async () => {
+  const { looksFor } = await import('../shared/color-roles.ts')
+  const cls = 'bg-[#1ecc6b]'
+  for (const line of ["className={`h-8 ${on.includes(id) ? 'justify-end bg-[#1ecc6b]' : 'bg-gray-200'}`}", "<i className={state.open?.includes(item.id) ? 'bg-[#1ecc6b]' : ''} />", "className={ids.indexOf(id) > -1 ? 'bg-[#1ecc6b]' : ''}"])
+    assert.equal(looksFor(line, cls), false, line)
+  for (const line of ["if (names.includes('bg-[#1ecc6b]')) return", "el.className.includes(on) ? 'bg-[#1ecc6b]' : ''", "['bg-[#1ecc6b]', 'p-2'].includes(name)", "const all = ['bg-[#1ecc6b]']; all.includes(name)", "const c = 'bg-[#1ecc6b]'; list.includes(c)",
+    "on.includes(id) && el.classList.add('bg-[#1ecc6b]')", "on.includes(id) || html.indexOf('bg-[#1ecc6b]')", "document.querySelector('.bg-\\\\[\\\\#1ecc6b\\\\]')"])
+    assert.equal(looksFor(line, cls), true, line)
+})

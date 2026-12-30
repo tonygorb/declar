@@ -11,6 +11,7 @@ Fixed:
 - A cleanup in a Tailwind 4 app no longer drops all of its size names because of a negative margin, or because the app had no Tailwind spacing step yet.
 - Declar no longer drafts a stylesheet rule that covers up a size typed in your code, or one that reads a variable nothing sets, which made text fall back to its default size.
 - Check no longer offers to remove a name such as `text-3.5xl` while your app uses it.
+- A color is no longer left typed in your code only because the same line asks a list something else, such as `on.includes(id)`.
 - Changing the default mode no longer overwrites another mode that has the same value.
 
 ## 0.1.4 (beta)
