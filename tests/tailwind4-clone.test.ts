@@ -131,3 +131,14 @@ test('a color past what sRGB can show is only the same as the same numbers', () 
   assert.equal(at('#00a63e').sameAs, undefined)
   assert.deepEqual(at('#00a63e').looksLike, ['muted-foreground'])
 })
+
+test('sizes typed by hand are listed beside the steps the code uses, so near ones can be merged', () => {
+  const repo = app({ 'package.json': asks('4.2.4'), 'src/main.tsx': "import './index.css'\n", 'src/index.css': '@import "tailwindcss";\n',
+    'src/App.tsx': 'export default () => <main>\n  <p className="rounded-[18px] text-[13.5px] mt-[13px]">a</p>\n  <p className="rounded-[18px] rounded-full">b</p>\n  <p className="rounded-t-[20px] p-2 leading-[19px]">c</p>\n</main>\n' })
+  store.initSystem(repo, { mode: 'blank' })
+  const typed = (part: string) => (systemTool(repo, 'read_code_only', { part }, { author: 'Declar' }) as { typedInClasses?: { kind: string; value: string; uses: number }[] }).typedInClasses?.map(t => [t.kind, t.value, t.uses])
+  assert.deepEqual(typed('Radius and borders'), [['corner', '18px', 2], ['corner', '20px', 1]])
+  assert.deepEqual(typed('Typography'), [['text size', '13.5px', 1], ['line height', '19px', 1]])
+  assert.deepEqual(typed('Spacing'), [['spacing', '13px', 1]])
+  assert.equal(typed('Motion'), undefined)
+})

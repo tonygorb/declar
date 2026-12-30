@@ -43,7 +43,7 @@ function app(name, wrong = false, shows = '') {
     'src/globals.css': '@import "tailwindcss";\n:root {\n  --background: #ffffff;\n  --foreground: #0a0a0a;\n}\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n}\nbody { background: var(--background); color: var(--foreground); }\n',
     'src/main.tsx': 'import { createRoot } from "react-dom/client"\nimport "./globals.css"\ncreateRoot(document.getElementById("root")!).render(' + (shows === 'blank' ? 'location.hash !== "#never" ? null : ' : '') + '<main>\n'
       + (shows === 'loader' ? '  <div style={{ position: "fixed", inset: 0, background: "white" }}>Loading</div>\n' : '')
-      + ['Made with', 'Shared', 'Saved'].map(t => line('text-[11px] bg-[#9BDF26]', t)).join('') + line('text-[11px]', 'Draft') + ['One', 'Two', 'Three'].map(t => line('text-[10px]', t)).join('') + line('text-[13px]', 'Once') + '</main>)\n'
+      + ['Made with', 'Shared', 'Saved'].map(t => line('text-[11px] bg-[#9BDF26]', t)).join('') + line('text-[11px]', 'Draft') + ['One', 'Two', 'Three'].map(t => line('text-[10px]', t)).join('') + line('text-[13px]', 'Once') + line('text-sm', 'More') + '</main>)\n'
   }
   for (const [file, text] of Object.entries(files)) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), text) }
   cpSync(packages, join(path, 'node_modules'), { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true, filter: from => !/node_modules\/(\.cache|\.vite[^/]*)$/.test(from) })

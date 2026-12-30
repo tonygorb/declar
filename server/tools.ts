@@ -24,6 +24,9 @@ import { runCheck } from './check.ts'
 import { areaOf } from '../shared/check.ts'
 import { handWrittenOf, makeColorTokens, stillInCode, ownNames, standardOf, colorFacts, paletteOf, tailwindColors, themeCssOf } from './standard.ts'
 import { checked, importRun, repoFiles, scan, sources, written } from './adopt.ts'
+import { typedSizes } from './class-sizes.ts'
+import { readerOf } from './size-draft.ts'
+import type { TypedKind } from '../shared/color-roles.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
 import { knownAs } from './review.ts'
@@ -300,8 +303,12 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       if (own.length) return firstThatFits(fileCaps.map(most => () => ({ part, ...names, groups: [{ title: 'Tailwind', values: own.map(v => ({ key: v.key, value: v.value, uses: v.uses, ...(v.dark ? { dark: v.dark } : {}), ...inFiles(v.files, most), ...(v.kinds ? { kinds: v.kinds } : {}), ...app!.match(v.value), ...facts?.get(v.key) })) }],
         note: 'Tailwind\u2019s own colors in this app\u2019s classes. The system has each under Tailwind\u2019s name, which doesn\u2019t say what it is for, so never say it has a name already: make_cleanup can give a role name to one used 3 or more times. When these repeat, there is something to clean up.' })))
       const reading = standardOf(repo).parts.find(p => p.part === part)
-      if (!reading?.groups.length) return { part, ...names, state: 'not-found', groups: [] }
-      return firstThatFits(fileCaps.map(most => () => ({ part, ...names, groups: reading.groups.map(g => ({ title: g.title, values: g.values.map(v => ({ key: v.key, state: 'code-only', value: v.value, uses: v.uses, ...(v.dark ? { dark: v.dark } : {}), ...inFiles(v.files, most), ...(v.kinds ? { kinds: v.kinds } : {}), ...app?.match(v.value), ...facts?.get(v.key) })) })), ...(reading.family ? { family: reading.family } : {}) })))
+      // Sizes typed in brackets aren't Tailwind's steps, so the groups below leave them out: an agent asked to merge corners saw none
+      const typed = ({ Typography: ['text', 'leading'], Spacing: ['space'], 'Radius and borders': ['corner'] } as Record<string, TypedKind[]>)[part]
+        ?.flatMap(kind => [...typedSizes(sources(repo), readerOf(kind))].map(([value, uses]) => ({ kind: { text: 'text size', leading: 'line height', space: 'spacing', corner: 'corner' }[kind as 'text'], value, uses })))
+      const byHand = typed?.length ? { typedInClasses: typed.slice(0, 120), ...(typed.length > 120 ? { moreTyped: typed.length - 120 } : {}), typedInClassesNote: 'Sizes typed by hand in brackets, such as rounded-[18px]. The sizes that have a name are in the system, and one of those can be what others become in merge_sizes.' } : {}
+      if (!reading?.groups.length) return { part, ...names, ...(typed?.length ? byHand : { state: 'not-found' }), groups: [] }
+      return firstThatFits(fileCaps.map(most => () => ({ part, ...names, groups: reading.groups.map(g => ({ title: g.title, values: g.values.map(v => ({ key: v.key, state: 'code-only', value: v.value, uses: v.uses, ...(v.dark ? { dark: v.dark } : {}), ...inFiles(v.files, most), ...(v.kinds ? { kinds: v.kinds } : {}), ...app?.match(v.value), ...facts?.get(v.key) })) })), ...(reading.family ? { family: reading.family } : {}), ...byHand })))
     }
     case 'make_color_tokens': {
       if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')
@@ -515,7 +522,8 @@ function checkCode(repo: Repo, input: unknown, main?: string, own = true) {
       const over = overridden(String(edit.before ?? ''), String(edit.after ?? ''))
       // The code would still say one value while the screen shows another (30 Dec: 23 rules like it after one cleanup)
       if (over) throw new Error('Not drafted. A rule for ' + over + ' overrides a class the code types, so the code would say one value and the screen show another. ' + (own ? 'Change the classes: merge_sizes for text sizes, line heights, spacing and corners, make_color_tokens with merge for colors.' : 'Change the class in the app\u2019s code instead.'))
-      const unset = notSet(repo, String(edit.before ?? ''), String(edit.after ?? ''), changes as { kind?: string; id?: string; value?: { edits?: { after?: string }[] } | null }[])
+      // A redraft edits main's files, which aren't the ones here, and its change was applied once already
+      const unset = main ? undefined : notSet(repo, String(edit.before ?? ''), String(edit.after ?? ''), changes as { kind?: string; id?: string; value?: { edits?: { after?: string }[] } | null }[])
       if (unset) throw new Error('Not drafted. ' + unset + ' is read here and nothing in the app sets it, so the browser would drop the line. A token in the system file alone doesn\u2019t set it: add its line to :root (or @theme in Tailwind 4) in the same change.')
     }
     const twice = sharedLine(change.value?.edits as Parameters<typeof sharedLine>[0] ?? [])
