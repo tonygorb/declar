@@ -302,7 +302,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   const stay = colors.filter(c => !asked.has(c.key) && !namedValues.has(c.key) && !mergeIn.some(m => m.value === c.key) && c.uses < 3).map(c => c.key)
   // The swaps: every class that writes a named color, and nothing else
   const names = new Map([...roles.map(r => [r.value, r.name] as const), ...mergeIn.filter(m => !fixedName.has(m.key)).map(m => [m.key, classInto(m.into)!] as const)])
-  const counted = new Map<string, Read>(), paintedKeys = new Set<string>()
+  const counted = new Map<string, Read>(), paintedKeys = new Map<string, number>()
   const swaps: Change[] = []
   let classEdits = 0
   for (const source of own) {
@@ -315,7 +315,7 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     // The same colors in the page's drawings
     const inDrawings = new Map([...typedIn.filter(t => !t.keep?.includes(source.path)).map(t => [t.css, paintOf(t.name)] as const), ...mergeIn.map(m => [m.css, paintOf(m.into)] as const)].flatMap(([hex, variable]) => hex && variable ? [[hex, variable] as const] : []))
     const { text, painted } = swapClasses.draw?.({ ...source, text: classed }, inDrawings, (hex, line) => !!keptLines.get('[' + hex + ']')?.has(source.path + ':' + line)) ?? { text: classed, painted: new Map<string, number>() }
-    for (const hex of painted.keys()) paintedKeys.add('[' + hex + ']')
+    for (const [hex, n] of painted) paintedKeys.set('[' + hex + ']', (paintedKeys.get('[' + hex + ']') ?? 0) + n)
     for (const [value, n] of swapped) { const was = counted.get(value); counted.set(value, { classes: (was?.classes ?? 0) + n.classes, kinds: Object.entries(n.kinds).reduce((all, [k, c]) => ({ ...all, [k]: (all[k] ?? 0) + c }), was?.kinds ?? {}), light: (was?.light ?? 0) + (n.light ?? 0), dark: (was?.dark ?? 0) + (n.dark ?? 0) }) }
     const lines = source.text.split(/\r?\n/), next = text.split(/\r?\n/)
     const edits = lines.flatMap((before, i) => before === next[i] ? [] : [{ line: i + 1, before, after: next[i] }])
@@ -401,6 +401,21 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   })
   mapped.push(...linedAs)
   const plain = theme ?? spotIn(css, s => s === '@theme')
+  // The same colors in the stylesheet's own rules, such as body { color: #0b2016 }: never in a variable, a comment or a rule for dark
+  const ruled: Insert[] = []
+  if (!config && stylesheet && /\.css$/.test(stylesheet.path)) {
+    const bare = css.replace(/\/\*[\s\S]*?\*\/|url\([^)]*\)|"[^"\n]*"|'[^'\n]*'/g, text => text.replace(/[^\n]/g, ' '))
+    const reads = new Map([...typedIn.map(t => [t.css.toLowerCase(), paintOf(t.name), t.keep] as const), ...mergeIn.map(m => [m.css.toLowerCase(), paintOf(m.into), undefined] as const)].map(([hex, variable, keep]) => [hex, { variable, keep }] as const))
+    for (const m of bare.matchAll(/(?<=[\s:,(])#[\da-f]{3,8}(?![\w-])/gi)) {
+      const to = reads.get(m[0].toLowerCase()), start = Math.max(...[';', '{', '}'].map(end => bare.lastIndexOf(end, m.index))) + 1
+      if (!to?.variable || to.keep?.some(kept => kept === stylesheet.path || kept === stylesheet.path + ':' + css.slice(0, m.index).split('\n').length)) continue
+      if (!/^\s*(?!--)[a-z-]+\s*:/.test(bare.slice(start, m.index))) continue
+      // Every block the line is in
+      let depth = 0, dark = false
+      for (let i = m.index; i >= 0; i--) if (bare[i] === '}') depth++; else if (bare[i] === '{' && depth-- === 0) { depth = 0; const from = Math.max(...[';', '{', '}'].map(end => bare.lastIndexOf(end, i - 1))) + 1; if (/dark/i.test(css.slice(from, i))) dark = true }
+      if (!dark) ruled.push({ at: m.index, drop: m[0].length, text: 'var(' + to.variable + ')' })
+    }
+  }
   // Beside the app's own values in a plain @theme, the line is a token as well: left out, the next look at the code would list it as new
   for (const m of lined) if (inTheme(m.into)) changes.push({ kind: 'token', id: 'color.' + m.key, value: { type: 'color', value: '{' + m.into + '}', description: 'Tailwind’s ' + m.key + ', kept as the name of classes that read ' + m.into + '.' } as Token })
   if (config && tokened.length) {
@@ -416,10 +431,10 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     changes.push({ kind: 'code', id: config.path, value: { edits: config.add(tokened.map(t => ({ name: t.name, value: inConfig(t.css) ? t.css : 'rgb(var(' + cssName(t.name) + ') / <alpha-value>)' }))) } })
   } else if (mapped.length && !tokened.length && !fresh.length) {
     blocks.add(theme || !plain ? '@theme inline' : '@theme')
-    changes.push({ kind: 'code', id: stylesheet!.path, value: { edits: lineEdits(css, plain ? linesIn(plain, mapped) : [{ at: css.trimEnd().length, text: '\n\n@theme inline {\n' + mapped.map(l => '  ' + l).join('\n') + '\n}' }]) } })
+    changes.push({ kind: 'code', id: stylesheet!.path, value: { edits: lineEdits(css, [...ruled, ...(plain ? linesIn(plain, mapped) : [{ at: css.trimEnd().length, text: '\n\n@theme inline {\n' + mapped.map(l => '  ' + l).join('\n') + '\n}' }])]) } })
   }
   else if (tokened.length || fresh.length) {
-    const inserts: Insert[] = []
+    const inserts: Insert[] = [...ruled]
     // A stylesheet that keeps its names in a plain @theme, or has none yet, gets the block
     const add = (block: string, spot: Spot | undefined, lines: string[]) => { blocks.add(block); inserts.push(...(spot ? linesIn(spot, lines) : [{ at: css.trimEnd().length, text: '\n\n' + block + ' {\n' + lines.map(l => '  ' + l).join('\n') + '\n}' }])) }
     add(':root', root, [...tokened.map(t => cssName(t.name) + ': ' + t.css + ';'), ...fresh.map(name => cssName(name) + ': ' + colorOf(name) + ';')])
@@ -433,7 +448,9 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     if (!theme && tailwind) inserts.push({ at: css.trimEnd().length, text: '\n\n@theme inline {\n' + [...tokened.map(t => '--' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');'), ...mapped].map(l => '  ' + l).join('\n') + '\n}' })
     changes.push({ kind: 'code', id: stylesheet!.path, value: { edits: lineEdits(css, inserts) } })
   }
+  else if (ruled.length) changes.push({ kind: 'code', id: stylesheet!.path, value: { edits: lineEdits(css, ruled) } })
   changes.push(...swaps)
+  for (const [key, n] of paintedKeys) if (!counted.has(key)) counted.set(key, { classes: n, kinds: {} })
   const typedRoles: ColorRole[] = typedIn.map(t => ({ name: reused.has(t.name) && config ? classOf(t.name)! : t.name, ...(config && (reused.has(t.name) ? classOf(t.name) !== t.name : inConfig(t.css)) ? { id: reused.has(t.name) ? t.name : idOf(t.name, t.css) } : {}), value: t.own ? t.value : t.css.toUpperCase(), uses: usesOf(t), classes: counted.get(t.key)!.classes, css: t.css, ...(t.own ? {} : { typed: true as const }), ...(reused.has(t.name) ? { had: true as const } : {}) }))
   const files = swaps.length
   const rationale = input.clean

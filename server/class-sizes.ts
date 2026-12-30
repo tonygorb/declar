@@ -120,7 +120,8 @@ export function sizeSwapper(sources: Source[], steps: Step[], reader = sizeReade
     if (source.text.includes(reader.quick)) for (const group of groupsOf(source, app)) {
       const words = wordsOf(source, group, own, reader)
       for (const word of words) if (word.value && names.has(word.value)) {
-        if ((group.open || reader.unknown && group.mixes) && !alone(word, own) || words.some(other => other !== word && meet(word, other))) stays.add(word.from); else edits.set(word.from, word)
+        // tailwind-merge can miss a new name; one typed value for another it reads the same way
+        if ((group.open || reader.unknown && group.mixes && !names.get(word.value)!.startsWith('-[')) && !alone(word, own) || words.some(other => other !== word && meet(word, other))) stays.add(word.from); else edits.set(word.from, word)
       }
     }
     let text = source.text

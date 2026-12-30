@@ -207,6 +207,7 @@ const lovable = ['data-lov-id', 'data-lov-name', 'data-component-path', 'data-co
 /** Where an SVG's lines and points are. A chart works them out as it draws, so the same point is 127.11 once and 127.11000000000001
  *  the next time. Never a size, a stroke or a color */
 const drawn = ['d', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'dx', 'dy', 'transform'], longNumber = /\d*\.?\d+e-\d+|\d*\.\d{7,}/g
+const paints = ['fill', 'stroke', 'color', 'stop-color', 'flood-color', 'lighting-color']
 const shortNumber = (text: string) => text.replace(longNumber, n => String(Number(Number(n).toFixed(6))))
 /** Puts a page in Light or Dark, in the page itself, with nothing fading on the way */
 const setMode = (dark: boolean) => { const root = document.documentElement, still = new CSSStyleSheet(), own = [...document.adoptedStyleSheets]; still.replaceSync('*, ::before, ::after { transition: none !important }'); document.adoptedStyleSheets = [...own, still]; if (dark) { root.classList.add('dark'); root.dataset.theme = 'dark' } else { root.classList.remove('dark'); if (root.dataset.theme === 'dark') root.dataset.theme = 'light' }; void root.offsetWidth; for (const el of document.querySelectorAll('*')) void getComputedStyle(el).color; document.adoptedStyleSheets = own; void root.offsetWidth }
@@ -254,7 +255,7 @@ export async function look(context: any, base: string, path: string, mode: strin
       const next = await shot(), now = await markup(); still = next.equals(last) && now === text; last = next; text = now
     }
     writeFileSync(file, last)
-    const read = await page.evaluate(({ attr, counted, values, lovable, drawn, longNumber }: { attr: string; counted: string; values: boolean; lovable: string[]; drawn: string[]; longNumber: string }) => {
+    const read = await page.evaluate(({ attr, counted, values, lovable, drawn, paints, longNumber }: { attr: string; counted: string; values: boolean; lovable: string[]; drawn: string[]; paints: string[]; longNumber: string }) => {
       const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), dressed: string[] = [], order = new Map<string, number>()
       // As idsInOrder, in the page
       const id = (value: string) => value.replace(new RegExp(counted, 'g'), one => { if (!order.has(one)) order.set(one, order.size + 1); return 'ID' + order.get(one) })
@@ -270,6 +271,8 @@ export async function look(context: any, base: string, path: string, mode: strin
           // spelling of what it took keeps every value, custom property and order
           const style = a.name === 'style' && (el as Partial<HTMLElement>).style
           if (style) return ['style=' + id(style.cssText)]
+          // A drawing's typed color and the name that replaces it: the color it shows is what has to be the same
+          if (values && el.namespaceURI === 'http://www.w3.org/2000/svg' && paints.includes(a.name) && /^(?:#[\da-f]{3,8}|var\(--[\w-]+\))$/i.test(a.value)) return [a.name + '=' + getComputedStyle(el).getPropertyValue(a.name)]
           return [a.name + '=' + (a.name === 'class' ? [...new Set(a.value.split(/\s+/).filter(Boolean))].sort().join(' ') : id(a.value))]
         }).sort()
         const kids = [...(el.shadowRoot?.childNodes ?? []), ...el.childNodes].map(n => n.nodeType === 1 ? form(n as Element) : n.nodeType === 3 ? n.textContent : '').join('')
@@ -280,7 +283,7 @@ export async function look(context: any, base: string, path: string, mode: strin
         // goober (TanStack's developer panel, toasts) adds a rule as each piece first draws, in no set order; one class each, so only which ones there are counts
         if ((sheet.ownerNode as Element | null)?.id === '_goober') css.push(...css.splice(from).sort()) }
       return { dom: form(document.documentElement), css, title: document.title, dressed: [...new Set(dressed)] }
-    }, { attr, counted: countedIds.source, values, lovable, drawn, longNumber: longNumber.source })
+    }, { attr, counted: countedIds.source, values, lovable, drawn, paints, longNumber: longNumber.source })
     const seen = values ? await page.evaluate(readValues) as Seen : undefined, plain = (text: string) => withoutPort(text, base), ids = idsInOrder()
     const at = new URL(page.url()), visible = await page.evaluate(drawnOn, attr) as { drawn: number[]; marks: number[] }
     return { ...(seen ? { values: { classes: seen.classes, rules: seen.rules.map(r => ({ at: r.at, text: plain(r.text) })), styles: seen.styles.map(style => ids(plain(style)).replace(/^(?:d|x|y|cx|cy): .*$/gm, shortNumber)) } } : {}), path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...(drew ? {} : { blank: true as const }), ...(still ? {} : { restless: true as const }), ...read, ...visible, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }

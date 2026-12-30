@@ -43,7 +43,7 @@ function app(name, wrong = false, shows = '') {
     'src/globals.css': '@import "tailwindcss";\n:root {\n  --background: #ffffff;\n  --foreground: #0a0a0a;\n}\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n}\nbody { background: var(--background); color: var(--foreground); }\n',
     'src/main.tsx': 'import { createRoot } from "react-dom/client"\nimport "./globals.css"\ncreateRoot(document.getElementById("root")!).render(' + (shows === 'blank' ? 'location.hash !== "#never" ? null : ' : '') + '<main>\n'
       + (shows === 'loader' ? '  <div style={{ position: "fixed", inset: 0, background: "white" }}>Loading</div>\n' : '')
-      + ['Made with', 'Shared', 'Saved'].map(t => line('text-[11px] bg-[#9BDF26]', t)).join('') + line('text-[11px]', 'Draft') + ['One', 'Two', 'Three'].map(t => line('text-[10px]', t)).join('') + line('text-[13px]', 'Once') + line('text-sm', 'More') + '</main>)\n'
+      + ['Made with', 'Shared', 'Saved'].map(t => line('text-[11px] bg-[#9BDF26]', t)).join('') + line('text-[11px]', 'Draft') + ['One', 'Two', 'Three'].map(t => line('text-[10px]', t)).join('') + line('text-[13px]', 'Once') + line('text-sm', 'More') + '  <svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="#9BDF26" /></svg>\n</main>)\n'
   }
   for (const [file, text] of Object.entries(files)) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), text) }
   cpSync(packages, join(path, 'node_modules'), { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true, filter: from => !/node_modules\/(\.cache|\.vite[^/]*)$/.test(from) })
@@ -136,7 +136,7 @@ try {
     expect(!await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), at('the page fits its width'))
     kept.forEach((file, i) => expect(read(file) === before[i], at('nothing is written before Apply: ' + file)))
     await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(2500)
-    expect(read(kept[1]) === before[1].replaceAll('[#9BDF26]', 'brand').replaceAll('[11px]', '2xs').replaceAll('[10px]', '3xs'), at('applied, only the classes changed: ' + read(kept[1])))
+    expect(read(kept[1]) === before[1].replaceAll('[#9BDF26]', 'brand').replace('fill="#9BDF26"', 'fill="var(--brand)"').replaceAll('[11px]', '2xs').replaceAll('[10px]', '3xs'), at('applied, only the classes and the drawing changed: ' + read(kept[1])))
     expect(/--text-2xs: 11px;/.test(read(kept[0])) && /--text-3xs: 10px;/.test(read(kept[0])) && /--color-brand: var\(--brand\);/.test(read(kept[0])), at('applied, the stylesheet has the names: ' + read(kept[0])))
     await picture('applied')
     const clean = await change(), system = JSON.parse(read('.declar/system.json'))

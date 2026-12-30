@@ -59,12 +59,19 @@ test('a list a component keeps is not a search for a class, and a search for one
     "on.includes(id) && el.classList.add('bg-[#1ecc6b]')", "on.includes(id) || html.indexOf('bg-[#1ecc6b]')", "document.querySelector('.bg-\\\\[\\\\#1ecc6b\\\\]')"])
     assert.equal(looksFor(line, cls), true, line)
 })
-test('near-identical shadows become one, spaces or underscores, and one the app has a name for takes it', () => {
+test('near-identical shadows become one, spaces or underscores, and one the app has a name for takes it', async () => {
   const near = ['shadow-[0_2px_6px_rgb(11_32_22/0.05)]', 'hover:shadow-[0_2px_7px_rgb(11_32_22/0.04)] p-2', 'shadow-[0_8px_20px_rgb(11_32_22/0.12)]']
   const merge: SizeMerge = { kind: 'shadow', value: '0 2px 7px rgb(11 32 22/0.04)', into: '0_2px_6px_rgb(11_32_22/0.05)' }
   assert.deepEqual(run(app('', ...near), merge).classes, [near[0], 'hover:shadow-[0_2px_6px_rgb(11_32_22/0.05)] p-2', near[2]])
   assert.deepEqual(run(app('@theme { --shadow-card: 0 2px 6px rgb(11 32 22/0.05); }', near[1], 'shadow-card'), merge).classes, ['hover:shadow-card p-2', 'shadow-card'])
+  // On a component the merge still reaches it: a typed value for a typed value
+  const linked = { path: 'src/L.tsx', text: "import { Link } from 'react-router'\nexport const L = () => <Link className=\"shadow-[0_2px_7px_rgb(11_32_22/0.04)] p-2\"><i className=\"shadow-[0_8px_20px_rgb(0_0_0/0.1)]\" /></Link>" }
+  const { sizeSwapper } = await import('../server/class-sizes.ts'), { shadowReader } = await import('../server/class-steps.ts')
+  const swapped = (to: string) => sizeSwapper([linked], [], shadowReader)(linked, new Map([['0_2px_7px_rgb(11_32_22/0.04)', to]])).swapped.size
+  assert.equal(swapped('-[0_2px_6px_rgb(11_32_22/0.05)]'), 1); assert.equal(swapped('-card'), 0)
   assert.throws(() => run(app('', ...near), { ...merge, into: 'soft' }), /isn’t a shadow/)
+  // What it becomes is written into the code
+  for (const into of ['0_1px`+alert(1)+`', '0_1px_$x', "0_1px'_a", '0_1px"_a', '0_1px_<b>', '0_1px]_a', '0_1px;_a', '0_1px\\_a', '0_1px&&_a']) assert.throws(() => run(app('', ...near), { ...merge, into }), /isn’t a shadow/, into)
 })
 test('colors in a page\u2019s drawings read the name, and another brand\u2019s logo stays', async () => {
   const { drawingSwap } = await import('../server/class-colors.ts')

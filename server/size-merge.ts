@@ -19,8 +19,8 @@ export type SizeMerge = { kind: MergeKind; value: string; into: string }
 export type Merged = { kind: MergeKind; value: string; into: string; /** What the classes say now: [13px], or the name it has already */ now: string; classes: number; /** Classes that keep the old value */ left: number }
 
 const length = /^\d*\.?\d+(?:px|rem)$/
-/** A shadow as its class writes it: 0_2px_6px_rgb(0_0_0/0.05) */
-const shadow = /^(?:inset_)?-?[\d.][^\s\[\]{};'"\\]*_[^\s\[\]{};'"\\]*$/
+/** A shadow as its class writes it: 0_2px_6px_rgb(0_0_0/0.05). Only what a shadow holds, since it is written into the code: no quote, backtick or $ */
+const shadow = /^(?:inset_)?-?[\d.][\w.,%()#\/+-]*_[\w.,%()#\/+-]*$/
 /** What stands in a class for a value: the name the app or Tailwind has for exactly it, or nothing */
 function nameOf(kind: MergeKind, value: string, files: Source[], config: Source | undefined): string | undefined {
   if (kind === 'text size') {

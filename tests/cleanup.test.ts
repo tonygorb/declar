@@ -283,3 +283,14 @@ test('that empty line never outlives the next thing Declar does, and never costs
   }
   rmSync(dir, { recursive: true, force: true })
 })
+test('a cleaned color is named in a drawing and in the stylesheet\u2019s own rules too', () => {
+  const css = '@import "tailwindcss";\nbody { color: #0B2016; background: #e9eeea; } /* #0b2016 */\n.dark body { color: #0b2016; }\n:root {\n  --old: #0b2016;\n}\n'
+  const page = { path: 'src/A.tsx', text: 'export const A = () => <p className="text-[#0b2016]"><i className="text-[#0b2016]" /><b className="text-[#0b2016]" /><svg fill="#0b2016" /></p>\n' }
+  const files = [{ path: 'src/a.css', text: css }, page]
+  const { draft, origin } = colorRolesDraft(classSwapper(files), { names: [], questions: [], clean: true, typed: [{ value: '#0b2016', name: 'foreground', uses: 'text' }] }, [], files, files[0], ['Light', 'Dark'], () => false)
+  const edits = (id: string) => draft.changes.flatMap(c => c.kind === 'code' && c.id === id && c.value ? c.value.edits.map(e => e.after) : []).join('\n')
+  assert.match(edits('src/A.tsx'), /<p className="text-foreground">.*<svg fill="var\(--foreground\)" \/>/)
+  assert.match(edits('src/a.css'), /^body \{ color: var\(--foreground\); background: #e9eeea; \} \/\* #0b2016 \*\/$/m)
+  assert.doesNotMatch(edits('src/a.css'), /\.dark body|--old: var/)
+  assert.equal(origin.roles[0].classes, 3)
+})
