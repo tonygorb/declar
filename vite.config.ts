@@ -9,7 +9,7 @@ const linkPreview = {
   name: 'link-preview',
   generateBundle() { this.emitFile({ type: 'asset', fileName: 'social-preview.jpg', source: readFileSync(new URL('docs/release/social-preview.jpg', import.meta.url)) }) },
   transformIndexHtml: () => [
-    ...Object.entries({ 'og:type': 'website', 'og:site_name': 'Declar', 'og:url': demo, 'og:title': 'Declar demo', 'og:description': about, 'og:image': `${demo}social-preview.jpg`, 'og:image:type': 'image/jpeg', 'og:image:width': '1280', 'og:image:height': '640', 'og:image:alt': "The design system your app never had. Declar's window on a dark background, with a change that turns seven violets into one." })
+    ...Object.entries({ 'og:type': 'website', 'og:site_name': 'Declar', 'og:url': demo, 'og:title': 'Declar demo', 'og:description': about, 'og:image': `${demo}social-preview.jpg`, 'og:image:type': 'image/jpeg', 'og:image:width': '1280', 'og:image:height': '640', 'og:image:alt': "Declar. The design system your app never had. A big white key that says Apply change, among black tiles with the parts of an app." })
       .map(([property, content]) => ({ tag: 'meta', attrs: { property, content }, injectTo: 'head' as const })),
     { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' }, injectTo: 'head' as const }
   ]
