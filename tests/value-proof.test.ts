@@ -114,3 +114,28 @@ test('a name below 1 read as a build writes it: .75 is 0.75, and no other number
   assert.equal(valuesDiffer(none, root('.625rem'), own), undefined)
   for (const wrong of ['.6rem', '1.625rem', '.6255rem', '.625em']) assert.ok(valuesDiffer(none, root(wrong), own), wrong)
 })
+
+test('a negative margin reads the same however the build writes it', () => {
+  const names: Named[] = [{ from: '-ml-[11px]', to: '-ml-2.75', value: 'calc(11px * -1)', written: 'calc(var(--spacing) * -2.75)' }]
+  const typed = (css: string) => seen('-ml-[11px]', [rule('.-ml-\\[11px\\] { margin-left: ' + css + '; }')]), named = (css: string) => seen('-ml-2.75', [rule('.-ml-2\\.75 { margin-left: ' + css + '; }')])
+  // The dev server writes the first; a finished build writes the second (Vite with Tailwind 4.3.5, 30 Dec)
+  for (const css of ['calc(11px * -1)', 'calc(-11px)']) {
+    assert.equal(valuesDiffer(typed(css), named('calc(var(--spacing) * -2.75)'), names), undefined)
+    for (const wrong of ['calc(var(--spacing) * 2.75)', 'calc(var(--spacing) * -3)', 'calc(12px * -1)', '11px']) assert.ok(valuesDiffer(typed(css), named(wrong), names), css + ' ' + wrong)
+  }
+  // Two that are both positive, or a minus twice over, are never read as a negative one
+  assert.ok(valuesDiffer(typed('calc(-11px * -1)'), named('calc(var(--spacing) * -2.75)'), names))
+})
+
+test('the step Tailwind counts by comes with the first name that uses it, and is let through only then and at its own size', () => {
+  const names: Named[] = [{ from: 'p-[8px]', to: 'p-2', value: '8px', written: 'calc(var(--spacing) * 2)' }]
+  const page = (cls: string, more: string, css: string): Seen => ({ ...seen(cls, [root(more), rule(css)]), styles: [(more ? more.replace(/;\s*$/, '') + '\n' : '') + 'padding: 8px'] })
+  const was = (more = '') => page('p-[8px]', more, '.p-\\[8px\\] { padding: 8px; }'), is = (more: string) => page('p-2', more, '.p-2 { padding: calc(var(--spacing) * 2); }')
+  for (const own of ['--spacing: .25rem; ', '--spacing: 0.25rem; ', '--spacing: 4px; ']) assert.equal(valuesDiffer(was(), is(own), names), undefined, own)
+  assert.ok(valuesDiffer(was(), is('--spacing: 0.3rem; '), names))
+  // One the app had already can't change with a name, not even to the same length
+  assert.equal(valuesDiffer(was('--spacing: 0.25rem; '), is('--spacing: 0.25rem; '), names), undefined)
+  assert.ok(valuesDiffer(was('--spacing: 0.25rem; '), is('--spacing: 4px; '), names))
+  // Without a name that counts by it, it is a change like any other
+  assert.ok(valuesDiffer(before, after({ rules: [root('--spacing: 0.25rem; --text-2xs: 11px; '), rule('.text-2xs { font-size: var(--text-2xs); }'), small, red] }), four))
+})

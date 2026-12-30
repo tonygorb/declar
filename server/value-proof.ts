@@ -26,6 +26,9 @@ export function classesBack(list: string, names: Named[]) {
 /** One character of a variant as a selector writes it: a plain one, an escaped one (has-[>[data-slot=field]]:), or a code, which may
  *  end in a space (2xl: is .\32 xl\:) */
 const variant = '(?:\\\\[0-9a-fA-F]{1,6}\\s?|\\\\[^0-9a-fA-F\\n]|[^\\s.,>+~{}\\\\])'
+/** A negative length as a build writes it: calc(11px * -1) comes out as calc(-11px), and one that counts from --spacing is only worked
+ *  out here (-ml-[11px] and -ml-2.75, a Vite app, 30 Dec). The same length, so both are read as one */
+const minus = (css: string) => css.replace(/calc\(\s*(-?)(\d*\.?\d+)(px|rem)( \* -1)?\s*\)/g, (all, sign, n, unit, times) => !sign === !times ? all : 'calc(-' + Number(n) + unit + ')')
 /** A rule read back the same way: its class, the variable it reads, and the line that defines the variable */
 export function ruleBack(text: string, names: Named[]) {
   let out = text, here = false
@@ -39,7 +42,7 @@ export function ruleBack(text: string, names: Named[]) {
       out = out.replace(new RegExp('var\\(' + literal(name.variable) + '\\)', 'g'), () => name.value!)
     }
   }
-  return out.replace(/\s+/g, ' ').trim()
+  return minus(out).replace(/\s+/g, ' ').trim()
 }
 const touches = (text: string, names: Named[]) => names.some(n => new RegExp(literal(escaped(n.from)) + '(?![\\w-])').test(text))
 
@@ -52,7 +55,11 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   if (before.classes.length !== after.classes.length) return 'elements: ' + before.classes.length + ' | ' + after.classes.length
   for (const [i, list] of before.classes.entries()) { const a = classesBack(list, names), b = classesBack(after.classes[i], names); if (a !== b) return 'classes: ' + a + ' | ' + b }
   const alike = names.some(n => n.from.startsWith('shadow-[')) ? shadowsAlike : (text: string) => text
-  const read = (rules: Rule[]) => rules.map(r => ({ at: r.at, text: alike(ruleBack(r.text, names)) })).filter(r => !/\{\s*\}$/.test(r.text)).map(r => ({ key: r.at + r.text, named: touches(r.text, names) }))
+  // Tailwind 4 writes --spacing only once a class counts by it: in an app that typed all its spacing, it comes with the first name
+  // (a Vite app, 30 Dec). Left out only there, and only at the size those names are worked out from
+  const counts = names.some(n => n.written?.includes('var(--spacing)')) && !before.rules.some(r => /(?<![\w-])--spacing\s*:/.test(r.text))
+  const step = (text: string) => counts ? text.replace(/(?<![\w-])--spacing\s*:\s*(?:0?\.25rem|4px)\s*;\s*/g, '') : text
+  const read = (rules: Rule[]) => rules.map(r => ({ at: r.at, text: alike(ruleBack(step(r.text), names)) })).filter(r => !/\{\s*\}$/.test(r.text)).map(r => ({ key: r.at + r.text, named: touches(r.text, names) }))
   const was = read(before.rules), is = read(after.rules)
   // Tailwind sorts rules by name, so a renamed one may have moved. That is no change where nothing else on the element sets the same
   // thing, which the styles below show; that it is there, inside the same @media and with the same value, is asked here
@@ -68,7 +75,7 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   if (at < rest.length) return 'rule gone, changed or moved: ' + rest[at].key.slice(0, 300)
   if (before.styles.length !== after.styles.length) return 'styles: ' + before.styles.length + ' | ' + after.styles.length
   // The browser lists every variable on every element, the new names' own too. Those are left out only with the exact value
-  const mine = names.flatMap(n => n.variable ? [literal(n.variable) + ': ' + asBuilt(n.written ?? n.value ?? '')] : []), own = mine.length ? new RegExp('^(?:' + mine.join('|') + ')$') : undefined
+  const mine = [...names.flatMap(n => n.variable ? [literal(n.variable) + ': ' + asBuilt(n.written ?? n.value ?? '')] : []), ...(counts ? ['--spacing: (?:0?\\.25rem|4px)'] : [])], own = mine.length ? new RegExp('^(?:' + mine.join('|') + ')$') : undefined
   // Tailwind 4 keeps a line height in a variable too, as it wrote it: 6 times --spacing
   const counted = new Map(names.flatMap(n => { const by = /^calc\(var\(--spacing\) \* ([\d.]+)\)$/.exec(n.written ?? '')?.[1]; return by ? [[new RegExp('calc\\(0?\\.25rem \\* ' + asBuilt(by) + '\\)', 'g'), n.value!] as const] : [] })) // a build writes .25rem
   // ::before stands in front of its first line, which may be a new name's own variable (Horizon, 23 Dec)
