@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Check says how many text sizes, spacing values and corners are typed by hand again and again, with Clean up beside it. Before, it called those areas clean.
+- Ask Declar to merge near-identical sizes, such as 13.5px and 13px, and it changes the classes in your code, as one change to review.
+- An app that types all of its text sizes gets names that say the size, such as `text-13` and `text-15`. An app that already uses `text-sm` and the like keeps to words.
+
+Fixed:
+
+- A cleanup in a Tailwind 4 app no longer drops all of its size names because of a negative margin, or because the app had no Tailwind spacing step yet.
+- Declar no longer drafts a stylesheet rule that covers up a size typed in your code, or one that reads a variable nothing sets, which made text fall back to its default size.
+- Check no longer offers to remove a name such as `text-3.5xl` while your app uses it.
+- Changing the default mode no longer overwrites another mode that has the same value.
+
 ## 0.1.4 (beta)
 
 Fixed:

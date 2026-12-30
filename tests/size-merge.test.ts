@@ -44,3 +44,9 @@ test('a rule over a class with a typed value is found, and any other rule is not
   // One that is there already can be edited or taken out
   assert.equal(overridden('.text-\\[13\\.5px\\] { font-size: 13px }', '.text-\\[13\\.5px\\] { font-size: 14px }'), undefined)
 })
+test('the change page shows only the classes that changed in a line of markup', async () => {
+  const { cssEditCells } = await import('../src/app/model.ts')
+  assert.deepEqual(cssEditCells({ before: '<div className="mt-[11px] rounded-[18px] px-[17px]">', after: '<div className="mt-3 rounded-[20px] px-[17px]">' }), { rule: '', sets: '', now: ['mt-[11px]', 'rounded-[18px]'], after: ['mt-3', 'rounded-[20px]'] })
+  assert.equal(cssEditCells({ before: '<p className="a-b">One</p>', after: '<p className="a-b">Two words</p>' }), undefined)
+  assert.equal(cssEditCells({ before: 'const a = one', after: 'const a = two' }), undefined)
+})

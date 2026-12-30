@@ -177,6 +177,13 @@ export const sendsOnPick = (askedBySend: boolean, state?: { state: string }) => 
 /** One CSS edit as the change table reads it (design spacing-change: Line, Rule, Sets, Now, After): the rules it touches, the
  *  properties whose value it changes, and each value before and after. Lines that aren't plain declarations give no cells. */
 export const NOT_SET = 'Not set', REMOVED = 'Removed'
+/** A line of markup whose classes changed: only the classes that differ, not the whole line twice. Undefined when more than that changed */
+export function classEditCells(edit: { before: string; after: string }) {
+  const words = (text: string) => text.split(/[\s"'`{}]+/).filter(Boolean), was = words(edit.before), now = words(edit.after)
+  if (was.length !== now.length) return undefined
+  const at = was.flatMap((word, i) => word === now[i] ? [] : [i])
+  return at.length && at.every(i => /^[!-]?[\w@:[\]()/%.#,&>*=!-]+$/.test(was[i]) && was[i].includes('-') && now[i].includes('-')) ? { rule: '', sets: '', now: at.map(i => was[i]), after: at.map(i => now[i]) } : undefined
+}
 export function cssEditCells(edit: { before: string; after: string }) {
   const decls = (text: string, selector = '') => {
     const out = new Map<string, { selector: string; value: string }>()
@@ -194,7 +201,7 @@ export function cssEditCells(edit: { before: string; after: string }) {
   }
   const was = decls(edit.before), now = decls(edit.after)
   const keys = [...new Set([...was.keys(), ...now.keys()])].filter(key => was.get(key)?.value !== now.get(key)?.value)
-  if (!keys.length) return undefined
+  if (!keys.length) return classEditCells(edit)
   const prop = (key: string) => key.split('\u0000')[1]
   return {
     rule: [...new Set(keys.map(key => (was.get(key) ?? now.get(key))!.selector).filter(Boolean))].join(', '),
