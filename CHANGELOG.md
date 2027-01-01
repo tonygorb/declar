@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 (beta)
+
+- Fixes in Check, one at a time or with Fix all, write each value exactly where it stands. In a stylesheet with several declarations on one line, a short value could be written inside a longer one: 36px became a broken value. If a Fix all change from an earlier version is still waiting in Changes, reject it and run Fix all again.
+- Fix all keeps a token that its own edits point at, so a color the code starts using no longer leaves the system.
+- A change from an agent Declar has no logo for opens as any other. It used to show a blank page.
+
 ## 0.1.5 (beta)
 
 - Check says how many text sizes, spacing values and corners are typed by hand again and again, with Clean up beside it. Before, it called those areas clean.
