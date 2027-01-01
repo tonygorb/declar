@@ -1000,3 +1000,77 @@ test('a name with a half step is used by its class, which writes a dot where the
   const unused = check(system, [css, { path: 'a.tsx', text: '<p className="text-3.5xl md:text-12.5"><i className="rounded-t-2.5xl" /></p>' }]).findings.filter(f => f.kind === 'unused').flatMap(f => f.tokens!)
   assert.deepEqual(unused, ['text.1_5xl'])
 })
+
+// A stylesheet that keeps whole rules on one line: the text of a short value also stands inside longer ones before it
+const oneLine = { path: 'app.css', text: [
+  '.avatar { width: 36px; height: 210px; border-radius: 10px; } .list { gap: 6px; padding: 6px 8px; }',
+  '  .grid { /* 6px */ min-width: 18px; padding: 8px; font: 13px/18px sans-serif; } .more { margin: 8px; border-radius: 10px; }',
+  '.quit {',
+  '  width: 16px; gap: 6px;',
+  '}',
+  '.stop { background: #C8302F; }'
+].join('\n') }
+const px = (value: number) => ({ type: 'dimension' as const, value: { value, unit: 'px' as const } })
+const oneLineSystem = (more: Record<string, unknown> = {}) => validateSystem({ ...emptySystem('one line'), tokens: { 'space.6': px(6), 'space.8': px(8), 'radius.10': px(10),
+  'color.danger': { type: 'color', value: { colorSpace: 'srgb', components: [200 / 255, 48 / 255, 47 / 255] } }, 'color.old': { type: 'color', value: { colorSpace: 'srgb', components: [0, 0, 1] } }, ...more } })
+const write = (text: string, draft: { changes: { kind: string; value?: unknown }[] }) => {
+  const lines = text.split('\n')
+  for (const change of draft.changes) if (change.kind === 'code') for (const edit of (change.value as { edits: { line: number; before: string; after: string }[] }).edits) { assert.equal(lines[edit.line - 1], edit.before); lines[edit.line - 1] = edit.after }
+  return lines.join('\n')
+}
+
+test('a short value is replaced where it is written, never inside a longer one on the same line', () => {
+  const reads = { path: 'b.css', text: '.x { gap: var(--space-6); }' }
+  const system = oneLineSystem(), { findings } = check(system, [oneLine, reads])
+  const gap = write(oneLine.text, fixFor(system, findings.find(f => f.kind === 'hard-coded' && f.token === 'space.6')!)!).split('\n')
+  assert.equal(gap[0], '.avatar { width: 36px; height: 210px; border-radius: 10px; } .list { gap: var(--space-6); padding: var(--space-6) 8px; }')
+  assert.equal(gap[3], '  width: 16px; gap: var(--space-6);')
+  const { draft } = fixAllDraft(system, findings, 1), fixed = write(oneLine.text, draft)
+  assert.deepEqual(fixed.split('\n'), [
+    '.avatar { width: 36px; height: 210px; border-radius: var(--radius-10); } .list { gap: var(--space-6); padding: var(--space-6) var(--space-8); }',
+    '  .grid { /* 6px */ min-width: 18px; padding: var(--space-8); font: 13px/18px sans-serif; } .more { margin: var(--space-8); border-radius: var(--radius-10); }',
+    '.quit {',
+    '  width: 16px; gap: var(--space-6);',
+    '}',
+    '.stop { background: var(--color-danger); }'])
+  // Nothing of what it fixed is found again
+  assert.deepEqual(check(applyChanges(system, draft.changes), [{ ...oneLine, text: fixed }, reads]).findings.filter(f => f.kind === 'hard-coded'), [])
+  // The edits say only what a change holds
+  for (const change of draft.changes) if (change.kind === 'code') for (const edit of change.value!.edits) assert.deepEqual(Object.keys(edit).sort(), ['after', 'before', 'line'])
+})
+
+test('a declaration says where its value starts, past comments, quotes and other rules on the line', () => {
+  const css = '/* a\n b */ .a { color: red; --x : "}; 8px" ; } .b{margin:8px}\r\n.c {\r\n  padding:\r\n    8px; top: 8px;\r\n}'
+  const lines = css.split(/\r?\n/)
+  for (const d of declarations(css)) if (d.at >= 0) assert.ok(lines[d.line - 1].startsWith(d.value, d.at), d.property)
+  assert.deepEqual(declarations(css).map(d => [d.property, d.at >= 0]), [['color', true], ['--x', true], ['margin', true], ['padding', false], ['top', true]])
+})
+
+test('Fix all never removes a token the same change points at', () => {
+  const system = oneLineSystem(), { findings } = check(system, [oneLine, { path: 'b.css', text: '.x { gap: var(--space-6); }' }])
+  // Check doesn't call a token unused when it is the one the code should read
+  assert.deepEqual(findings.filter(f => f.kind === 'unused').flatMap(f => f.tokens), ['color.old'])
+  const gone = (list: Finding[]) => fixAllDraft(system, list, 1).draft.changes.filter(c => c.kind === 'token' && !c.value).map(c => c.id)
+  assert.deepEqual(gone(findings), ['color.old'])
+  // A run saved before that says so: the change keeps the token all the same
+  const unused = { ...findings.find(f => f.kind === 'unused')!, tokens: ['color.danger', 'color.old'] }
+  assert.deepEqual(gone([...findings.filter(f => f.kind !== 'unused'), unused]), ['color.old'])
+  // So does a token another one is pointed at, and the one that one follows
+  const same = { id: 'd', kind: 'duplicate', area: 'Spacing', title: '', sub: '', token: 'space.8', tokens: ['space.b'] } as Finding, left = { id: 'u', kind: 'unused', area: 'Spacing', title: '', sub: '', tokens: ['space.8', 'space.9'] } as Finding
+  const twin = oneLineSystem({ 'space.b': px(8), 'space.9': px(9) })
+  const draft = fixAllDraft(twin, [same, left], 1).draft
+  assert.deepEqual(draft.changes.filter(c => !c.value).map(c => c.id), ['space.9'])
+  assert.doesNotThrow(() => validateSystem(applyChanges(twin, draft.changes)))
+})
+
+test('Fix all reads the code again when the last check was saved by an older version', async () => {
+  const repo = shadcnRepo('fixall-old')
+  store.rememberRepo(repo)
+  store.decideProposal(repo, adopt.adopt(repo, 'Declar').id, 'apply')
+  const run = runCheck(repo, { thread: true }), { fixAll } = await import('../server/check.ts')
+  assert.ok(run.findings.some(f => f.kind === 'hard-coded'))
+  store.writeData(repo, 'check.json', { ...run, findings: run.findings.map(f => ({ ...f, ...(f.kind === 'hard-coded' ? { places: f.places!.map(({ spans: _, ...p }) => ({ ...p, after: 'broken by an older version' })) } : {}) })) })
+  const { proposal } = fixAll(repo)
+  assert.ok(proposal!.changes.some(c => c.kind === 'code'))
+  assert.ok(!JSON.stringify(proposal).includes('broken by an older version'))
+})

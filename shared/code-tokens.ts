@@ -21,13 +21,16 @@ class Files {
     if (!this.now.has(file)) { const lines = (this.sources.find(s => s.path === file)?.text ?? '').split(/\r?\n/); this.was.set(file, [...lines]); this.now.set(file, lines) }
     return this.now.get(file)!
   }
-  /** Writes `after` where `before` stands in the declaration on that line. False when the line doesn't read so (a value spread over lines). */
-  swap(file: string, line: number, before: string, after: string, from = 0) {
+  moved = new Map<string, { at: number; by: number }[]>()
+  /** Writes `after` where `before` stands on that line: `at` is its column in the line as the file has it, whatever was written on the line
+   *  since. False when the line doesn't read so (a value spread over lines). */
+  swap(file: string, line: number, before: string, after: string, at: number) {
     const lines = this.lines(file)
     const text = lines[line - 1] ?? ''
-    const at = text.indexOf(before, from)
-    if (at < 0) return false
-    lines[line - 1] = text.slice(0, at) + after + text.slice(at + before.length)
+    const moved = this.moved.get(file + ':' + line) ?? [], now = at + moved.reduce((n, m) => m.at < at ? n + m.by : n, 0)
+    if (at < 0 || !text.startsWith(before, now)) return false
+    lines[line - 1] = text.slice(0, now) + after + text.slice(now + before.length)
+    this.moved.set(file + ':' + line, [...moved, { at, by: after.length - before.length }])
     return true
   }
   line(file: string, line: number) { return this.lines(file)[line - 1] }
@@ -51,14 +54,14 @@ function define(files: Files, sources: Source[], defs: [string, string][], near:
   if (root) {
     const text = files.line(root.s.path, root.at + 1)
     const indent = /^\s*/.exec(text)![0]
-    return files.swap(root.s.path, root.at + 1, text, text + '\n' + body(indent + '  '))
+    return files.swap(root.s.path, root.at + 1, text, text + '\n' + body(indent + '  '), 0)
   }
   const file = sheets.find(s => s.path === near) ?? sheets[0]
   if (!file) return false
   const lines = file.text.split(/\r?\n/)
   const last = lines.length
   const text = files.line(file.path, last)
-  return files.swap(file.path, last, text, text + (text === '' ? '\n' : '\n\n') + ':root {\n' + body('  ') + '\n}' + (text === '' ? '\n' : ''))
+  return files.swap(file.path, last, text, text + (text === '' ? '\n' : '\n\n') + ':root {\n' + body('  ') + '\n}' + (text === '' ? '\n' : ''), 0)
 }
 
 function finish(files: Files, sources: Source[], defs: [string, string][], near: string, head: { title: string; rationale: string }, tokens: Record<string, Token>): Draft {
@@ -91,7 +94,7 @@ export function elevationDraft(system: System, sources: Source[], shadows: CodeS
     const key = free(system, n => 'elevation.' + n, next)
     next = Number(key.slice('elevation.'.length)) + 1
     let used = 0
-    for (const place of group.places) if (files.swap(place.file, place.line, place.value, 'var(' + cssName(key) + ')')) used++
+    for (const place of group.places) if (files.swap(place.file, place.line, place.value, 'var(' + cssName(key) + ')', place.at)) used++
     if (!used) continue
     swapped += used
     tokens[key] = { type: 'shadow', value: group.value, description: '' } as Token
@@ -110,7 +113,7 @@ export function borderDraft(system: System, sources: Source[], borders: CodeBord
   const widths = [...new Set(borders.map(border => border.width))].sort((a, b) => a - b)
   const files = new Files(sources), tokens: Record<string, Token> = {}, defs: [string, string][] = []
   let swapped = 0, next = 1
-  const spots = new Map<number, { file: string; line: number }[]>()
+  const spots = new Map<number, { file: string; line: number; at: number }[]>()
   for (const border of borders) for (const spot of border.spots ?? []) spots.set(border.width, [...(spots.get(border.width) ?? []), spot])
   for (const width of widths) {
     const key = free(system, n => 'border.' + n, next)
@@ -118,14 +121,13 @@ export function borderDraft(system: System, sources: Source[], borders: CodeBord
     let used = 0
     const seen = new Set<string>()
     for (const spot of spots.get(width) ?? []) {
-      if (seen.has(spot.file + ':' + spot.line)) continue
-      seen.add(spot.file + ':' + spot.line)
-      const text = files.line(spot.file, spot.line) ?? ''
-      // The declaration's own width: the first length after the property name, as Check's scanner reads it
-      const colon = text.search(/(?:border[\w-]*|outline)\s*:/)
-      const m = colon < 0 ? undefined : [...text.slice(colon).matchAll(/(?<![\w.-])(\d*\.?\d+)px\b/g)][0]
-      if (!m || parseFloat(m[1]) !== width) continue
-      if (files.swap(spot.file, spot.line, m[0], 'var(' + cssName(key) + ')', colon + m.index)) used++
+      const id = spot.file + ':' + spot.line + ':' + spot.at
+      if (seen.has(id)) continue
+      seen.add(id)
+      // The declaration's own width, as Check's scanner read it
+      const m = spot.at < 0 ? undefined : /^\d*\.?\d+px\b/.exec(files.was.get(spot.file)?.[spot.line - 1]?.slice(spot.at) ?? files.line(spot.file, spot.line)?.slice(spot.at) ?? '')
+      if (!m || parseFloat(m[0]) !== width) continue
+      if (files.swap(spot.file, spot.line, m[0], 'var(' + cssName(key) + ')', spot.at)) used++
     }
     if (!used) continue
     swapped += used
@@ -206,7 +208,7 @@ export function motionDraft(system: System, sources: Source[], motion: CodeMotio
       if (part.easing && part.bezier) segment = segment.replace(part.easing, 'var(' + cssName(easingNames.get(bezierKey(part.bezier))!) + ')')
       return segment
     }).join(',')
-    if (next !== item.value && files.swap(item.file, item.line, item.value, next)) swapped++
+    if (next !== item.value && files.swap(item.file, item.line, item.value, next, item.at)) swapped++
   }
   if (!swapped) return undefined
   const durations = [...names.values()], curves = [...easingNames.values()]
@@ -228,7 +230,7 @@ export function typeScaleDraft(system: System, sources: Source[]): Draft | undef
     next = Number(key.slice('font.size.'.length)) + 1
     const places = uses.filter(use => use.px === px)
     let used = 0
-    for (const place of places) if (files.swap(place.file, place.line, place.value, 'var(' + cssName(key) + ')')) used++
+    for (const place of places) if (files.swap(place.file, place.line, place.value, 'var(' + cssName(key) + ')', place.at)) used++
     if (!used) continue
     swapped += used
     const first = places[0].value

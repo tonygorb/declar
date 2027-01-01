@@ -14,7 +14,13 @@ export type Area = 'Contrast' | 'Color' | 'Typography' | 'Spacing' | 'Radius and
 export const checkAreas: Area[] = ['Contrast', 'Color', 'Typography', 'Spacing', 'Radius and borders', 'Elevation', 'Motion', 'Layout', 'Z-index', 'Opacity', 'Other']
 // Check reads values from the code for these areas; Elevation and Motion have no check of their own yet, so they are never reported clean
 const notChecked: Area[] = ['Other', 'Elevation', 'Motion']
-export type Place = { file: string; line: number; selector: string; property: string; value: string; before: string; after: string }
+/** What one replacement writes, and where on the line as it reads now */
+export type Span = { at: number; length: number; text: string }
+export type Place = { file: string; line: number; selector: string; property: string; value: string; before: string; after: string; /** What `after` replaces (none in a run saved before 0.1.6) */ spans?: Span[] }
+/** The line with every span written. Spans never overlap, so each lands where it was found, whatever else the line says */
+const written = (line: string, spans: Span[]) => [...spans].sort((a, b) => b.at - a.at).reduce((text, s) => text.slice(0, s.at) + s.text + text.slice(s.at + s.length), line)
+/** Both lists, without a span that stands where another already does */
+const joined = (spans: Span[], more: Span[]) => more.reduce((all, s) => all.some(o => s.at < o.at + o.length && o.at < s.at + s.length) ? all : [...all, s], spans)
 export type Pair = { fg: string; bg: string; mode: string; ratio: number; needs: number; /** D134: an input border (sc-check-border), checked at 3 like a ring */ border?: boolean }
 /** A color written out whose token holds another value in some other mode: pointing it at the token changes those modes. A Check
  *  saved by an earlier version says it in its own words */
@@ -117,29 +123,35 @@ export function areaOf(key: string, token: Pick<Token, 'type'> & { extensions?: 
 }
 
 // ---------- A stylesheet's declarations, with the line each starts on and the rule it sits in
-export type Declaration = { selector: string; property: string; value: string; line: number; atRules: string[] }
+export type Declaration = { selector: string; property: string; value: string; line: number; /** Where the value starts on that line; -1 when it starts on a later one */ at: number; atRules: string[] }
 export function declarations(css: string): Declaration[] {
   // Comments become spaces, keeping line breaks, so line numbers stay true
   const text = css.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
   const out: Declaration[] = []
   const stack: string[] = []
-  let buf = '', bufLine = 1, line = 1, quote = '', paren = 0
+  let buf = '', bufLine = 1, bufAt = 0, pos = 0, line = 1, quote = '', paren = 0
   const flush = () => {
     const body = buf.trim()
     const colon = body.indexOf(':')
     const selector = [...stack].reverse().find(s => !s.startsWith('@')) ?? ''
     if (colon > 0 && stack.length && selector) {
       const property = body.slice(0, colon).trim().toLowerCase()
-      if (/^-?-?[a-z][\w-]*$/i.test(property)) out.push({ selector, property, value: body.slice(colon + 1).trim().replace(/\s*!important$/, ''), line: bufLine + (buf.match(/^\s*/)![0].match(/\n/g)?.length ?? 0), atRules: stack.filter(s => s.startsWith('@')) })
+      if (/^-?-?[a-z][\w-]*$/i.test(property)) out.push({ selector, property, value: body.slice(colon + 1).trim().replace(/\s*!important$/, ''), line: bufLine + (buf.match(/^\s*/)![0].match(/\n/g)?.length ?? 0), at: startOf(buf), atRules: stack.filter(s => s.startsWith('@')) })
     }
-    buf = ''; bufLine = line
+    buf = ''; bufLine = line; bufAt = pos
+  }
+  /** The column of the value: found by where the declaration stands, because its text can stand earlier on the line (6px inside 36px) */
+  const startOf = (buf: string) => {
+    const name = buf.match(/^\s*/)![0].length, value = /^\s*/.exec(buf.slice(buf.indexOf(':') + 1))![0].length + buf.indexOf(':') + 1
+    return buf.slice(name, value).includes('\n') ? -1 : bufAt + value - (text.lastIndexOf('\n', bufAt + value - 1) + 1)
   }
   for (const c of text) {
+    pos += c.length
     if (quote) { buf += c; if (c === quote) quote = ''; if (c === '\n') line++; continue }
     if (c === '"' || c === "'") { quote = c; buf += c; continue }
     if (c === '(') paren++
     if (c === ')') paren--
-    if (c === '{' && !paren) { stack.push(buf.trim().replace(/\s+/g, ' ')); buf = ''; bufLine = line }
+    if (c === '{' && !paren) { stack.push(buf.trim().replace(/\s+/g, ' ')); buf = ''; bufLine = line; bufAt = pos }
     else if (c === '}' && !paren) { flush(); stack.pop() }
     else if (c === ';' && !paren) flush()
     else buf += c
@@ -160,7 +172,7 @@ const rgbOf = (value: unknown) => value && typeof value === 'object' && 'colorSp
 const same = (a: Rgb, b: Rgb) => Math.round(a.r * 255) === Math.round(b.r * 255) && Math.round(a.g * 255) === Math.round(b.g * 255) && Math.round(a.b * 255) === Math.round(b.b * 255) && Math.abs(a.a - b.a) < 0.005
 
 // ---------- Font sizes: the ones the code writes out, and the ones the system holds
-export type FontSizeUse = { file: string; line: number; selector: string; value: string; px: number; before: string }
+export type FontSizeUse = { file: string; line: number; at: number; selector: string; value: string; px: number; before: string }
 /** Every `font-size: 14px` / `0.875rem` the stylesheets write out on one line (a var() or a calc() already reads something else). */
 export function fontSizeUses(sources: Source[]): FontSizeUse[] {
   const out: FontSizeUse[] = []
@@ -171,8 +183,8 @@ export function fontSizeUses(sources: Source[]): FontSizeUse[] {
       if (decl.property !== 'font-size') continue
       const m = /^(\d*\.?\d+)(px|rem)$/.exec(decl.value)
       const before = lines[decl.line - 1] ?? ''
-      if (!m || !before.includes(decl.value)) continue
-      out.push({ file: source.path, line: decl.line, selector: decl.selector, value: decl.value, px: m[2] === 'rem' ? parseFloat(m[1]) * 16 : parseFloat(m[1]), before })
+      if (!m || decl.at < 0) continue
+      out.push({ file: source.path, line: decl.line, at: decl.at, selector: decl.selector, value: decl.value, px: m[2] === 'rem' ? parseFloat(m[1]) * 16 : parseFloat(m[1]), before })
     }
   }
   return out
@@ -384,7 +396,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       if (isTokenFile(decl)) continue
       const lineText = lines[decl.line - 1] ?? ''
       // Edit only a declaration that sits on one line, exactly as written
-      const at = lineText.indexOf(decl.value)
+      const at = decl.at >= 0 && lineText.startsWith(decl.value, decl.at) ? decl.at : -1
       const multiline = at < 0
       const area: Area | undefined = spacingProps.test(decl.property) ? 'Spacing' : radiusProps.test(decl.property) ? 'Radius and borders' : decl.property === 'font-size' ? 'Typography' : colorProps.test(decl.property) ? 'Color' : undefined
       for (const m of decl.value.matchAll(pxLiteral)) {
@@ -423,11 +435,11 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     const id = area + '|' + token + '|' + literal.toLowerCase()
     const group = groups.get(id) ?? { area, token, literal, places: [], dark }
     groups.set(id, group)
+    const spans = [...decl.value.matchAll(new RegExp('(?<![\\w.#-])' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'gi'))].map(m => ({ at: at + m.index, length: m[0].length, text: codeUse(token) }))
     const existing = group.places.find(p => p.file === source.path && p.line === decl.line)
-    const replaceIn = (text: string) => text.replace(new RegExp('(?<![\\w.#-])' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'gi'), () => codeUse(token))
-    const value = replaceIn(decl.value)
-    if (existing) return
-    group.places.push({ file: source.path, line: decl.line, selector: decl.selector, property: decl.property, value: decl.value, before: lineText, after: lineText.slice(0, at) + value + lineText.slice(at + decl.value.length) })
+    // A line with several rules can write the value in more than one of them: one place, and every one of them is fixed
+    if (existing) { existing.spans = joined(existing.spans!, spans); existing.after = written(lineText, existing.spans); return }
+    group.places.push({ file: source.path, line: decl.line, selector: decl.selector, property: decl.property, value: decl.value, before: lineText, after: written(lineText, spans), spans })
   }
   for (const group of groups.values()) {
     const n = group.places.length
@@ -483,7 +495,8 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   findings.push(...contrastFindings(failing, modes, system))
 
   // ---------- 3. Unused tokens: no var() reads them, and no other token points at them
-  const referenced = new Set<string>()
+  // A token another finding points the code at is not unused: the code only hasn't been pointed at it yet
+  const referenced = new Set<string>([...groups.values()].map(group => group.token))
   for (const token of Object.values(system.tokens)) for (const mode of [undefined, ...modes.slice(1)]) JSON.stringify(valueIn(token, mode)).replace(/\{([\w.-]+)\}/g, (_, key) => { referenced.add(key); return '' })
   if (used.size) {
     const unused = new Map<Area, string[]>()
@@ -838,9 +851,9 @@ export { distance }
 
 // ---------- What the code writes out for the areas a system may have no tokens for yet: shadows, motion, borders.
 // Read with the same stylesheet reader as Check (declarations), so a line number here is the line Check reports.
-export type CodeShadow = { file: string; line: number; selector: string; value: string }
-export type CodeMotion = { file: string; line: number; selector: string; value: string; kind: 'animation' | 'transition' | 'reduced'; /** "0.9s linear, repeats" */ detail: string }
-export type CodeBorder = { id: string; title: string; width: number; style: string; places: number; first: { file: string; line: number }; lines: number[]; selectors: string[]; files: string[]; spots?: { file: string; line: number }[]; color?: { value: string; count: number } }
+export type CodeShadow = { file: string; line: number; at: number; selector: string; value: string }
+export type CodeMotion = { file: string; line: number; at: number; selector: string; value: string; kind: 'animation' | 'transition' | 'reduced'; /** "0.9s linear, repeats" */ detail: string }
+export type CodeBorder = { id: string; title: string; width: number; style: string; places: number; first: { file: string; line: number }; lines: number[]; selectors: string[]; files: string[]; /** Where each width stands */ spots?: { file: string; line: number; at: number }[]; color?: { value: string; count: number } }
 export type CodeValues = { shadows: CodeShadow[]; motion: CodeMotion[]; borders: CodeBorder[]; borderPlaces: number }
 
 const cssFiles = (sources: Source[]) => sources.filter(source => /\.(css|scss)$/.test(source.path))
@@ -857,13 +870,13 @@ function motionDetail(value: string) {
 
 export function codeValues(sources: Source[]): CodeValues {
   const shadows: CodeShadow[] = [], motion: CodeMotion[] = []
-  const found = new Map<string, { width: number; style: string; places: { file: string; line: number; selector: string; color?: string }[] }>()
+  const found = new Map<string, { width: number; style: string; places: { file: string; line: number; at: number; selector: string; color?: string }[] }>()
   for (const source of cssFiles(sources)) {
     const all = declarations(source.text)
     const offset = new Map<string, string>()
     for (const decl of all) if (decl.property === 'outline-offset') offset.set(decl.selector, decl.value)
     for (const decl of all) {
-      const at = { file: source.path, line: decl.line, selector: decl.selector }
+      const at = { file: source.path, line: decl.line, at: decl.at, selector: decl.selector }
       const reduced = decl.atRules.some(rule => /prefers-reduced-motion\s*:\s*reduce/i.test(rule))
       // Keyframe steps (0%, 50%, to) are part of an animation, not rules of their own
       if (decl.atRules.some(rule => /^@(-\w+-)?keyframes/i.test(rule))) continue
@@ -884,7 +897,7 @@ export function codeValues(sources: Source[]): CodeValues {
       const id = outline ? trim(w) + 'px outline' + (gap && parseFloat(gap) ? ', offset ' + trim(parseFloat(gap)) + 'px' : '') : trim(w) + 'px ' + style
       const group = found.get(id) ?? { width: w, style: outline ? 'outline' : style, places: [] }
       found.set(id, group)
-      group.places.push({ ...at, color: color ? color[1] ?? color[0] : undefined })
+      group.places.push({ ...at, at: decl.at < 0 ? -1 : decl.at + width.index, color: color ? color[1] ?? color[0] : undefined })
     }
   }
   const borders: CodeBorder[] = [...found].map(([id, group]) => {
@@ -895,7 +908,7 @@ export function codeValues(sources: Source[]): CodeValues {
     return {
       id, title: id, width: group.width, style: group.style, places: group.places.length, first: { file: first.file, line: first.line },
       lines: [...new Set(group.places.map(place => place.line))].sort((a, b) => a - b), selectors: [...new Set(group.places.map(place => place.selector))],
-      files: [...new Set(group.places.map(place => place.file))], spots: group.places.map(place => ({ file: place.file, line: place.line })), ...(top ? { color: { value: top[0], count: top[1] } } : {})
+      files: [...new Set(group.places.map(place => place.file))], spots: group.places.map(place => ({ file: place.file, line: place.line, at: place.at })), ...(top ? { color: { value: top[0], count: top[1] } } : {})
     }
   }).sort((a, b) => b.places - a.places || a.id.localeCompare(b.id))
   return { shadows, motion, borders, borderPlaces: borders.reduce((sum, border) => sum + border.places, 0) }
@@ -921,6 +934,7 @@ const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('e
 
 // ---------- Fix all (D112): one change for every finding shown that has one fix; the others are left for you
 type Edit = { line: number; before: string; after: string }
+type Spanned = Edit & { spans?: Span[] }
 /** What a Fix all change holds, per area and per finding, for its card and its page (sc-check-many-fixed, -color-fixed) */
 export type FixOrigin = { version: number; area?: Area; total: number; tokens: number; lines: number; files: number; /** Components it takes out of the system */ components?: number
   areas: { area: Area; tokens: number; lines: number; files: number; components?: number; /** What it does, in words */ sub?: string; findings: { id: string; title: string; sub: string }[] }[]
@@ -943,24 +957,34 @@ function leftWords(finding: Finding) {
   const modes = [...new Set((finding.pairs ?? []).filter(pair => pair.mode && pair.ratio < pair.needs).map(pair => pair.mode))]
   return finding.asks && finding.token ? { title: finding.token + ' is too faint to read', sub: (modes.length ? 'In ' + andList(modes) + '. ' : '') + 'Fine if it’s only for disabled text' } : { title: finding.title, sub: 'More than one answer fits, so you pick' }
 }
-/** Two fixes on one line (a color and a spacing value): the second's replacement goes onto the first's result */
-function onto(done: Edit, next: Edit): Edit {
-  if (next.before !== done.before) return done
-  let start = 0
-  while (start < next.before.length && next.before[start] === next.after[start]) start++
-  let end = 0
-  while (end < next.before.length - start && next.before[next.before.length - 1 - end] === next.after[next.after.length - 1 - end]) end++
-  const from = next.before.slice(start, next.before.length - end), to = next.after.slice(start, next.after.length - end)
-  return from && done.after.includes(from) ? { ...done, after: done.after.replace(from, to) } : done
+/** Two fixes on one line (a color and a spacing value): both are written, each where it was found */
+function onto(done: Spanned, next: Spanned): Spanned {
+  if (next.before !== done.before || !done.spans || !next.spans) return done
+  const spans = joined(done.spans, next.spans)
+  return { ...done, spans, after: written(done.before, spans) }
+}
+/** The tokens the change itself points at: what its code edits read, and what the tokens it keeps follow. An unused token among them stays */
+function pointedAt(drafts: [Finding, Draft][]) {
+  const needed = new Set(drafts.flatMap(([finding]) => finding.kind === 'hard-coded' && finding.token ? [finding.token] : []))
+  const leaves = new Set(drafts.flatMap(([finding]) => finding.kind === 'unused' ? finding.tokens! : []))
+  const kept = drafts.flatMap(([finding, draft]) => finding.kind === 'unused' ? [] : draft.changes.filter(change => change.kind === 'token' && change.value))
+  for (let size = -1; size !== needed.size;) {
+    size = needed.size
+    for (const change of kept) if (!leaves.has(change.id) || needed.has(change.id)) for (const m of JSON.stringify(change.value).matchAll(/\{([\w.-]+)\}/g)) needed.add(m[1])
+  }
+  return needed
 }
 export function fixAllDraft(system: System, findings: Finding[], version: number, only?: Area): { draft: Draft; origin: FixOrigin; left: Finding[]; color: boolean } {
   const left: Finding[] = [], areas: FixOrigin['areas'] = []
-  const other = new Map<string, Draft['changes'][number]>(), code = new Map<string, Map<number, Edit>>()
+  const other = new Map<string, Draft['changes'][number]>(), code = new Map<string, Map<number, Spanned>>()
   const tokens = new Set<string>(), fixes = new Map<Area, Finding[]>(), areaFiles = new Map<Area, Set<string>>(), areaLines = new Map<Area, Set<string>>()
-  for (const finding of findings) {
-    // A finding with several answers (a type scale, text that may be disabled only) is a question, not part of the change
-    const draft = finding.kind === 'type-scale' || finding.asks ? undefined : fixFor(system, finding)
-    if (!draft) { left.push(finding); continue }
+  // A finding with several answers (a type scale, text that may be disabled only) is a question, not part of the change
+  const draftOf = (finding: Finding) => finding.kind === 'type-scale' || finding.asks ? undefined : fixFor(system, finding)
+  const needed = pointedAt(findings.flatMap(finding => { const draft = draftOf(finding); return draft ? [[finding, draft] as [Finding, Draft]] : [] }))
+  for (const all of findings) {
+    const finding = all.kind === 'unused' && all.tokens?.some(id => needed.has(id)) ? { ...all, tokens: all.tokens.filter(id => !needed.has(id)) } : all
+    const draft = draftOf(finding)
+    if (!draft) { left.push(all); continue }
     let area = areas.find(item => item.area === finding.area)
     if (!area) areas.push(area = { area: finding.area, tokens: 0, lines: 0, files: 0, findings: [] })
     fixes.set(finding.area, [...fixes.get(finding.area) ?? [], finding])
@@ -969,10 +993,10 @@ export function fixAllDraft(system: System, findings: Finding[], version: number
     const files = new Set<string>(), own = new Set<string>()
     for (const change of draft.changes) {
       if (change.kind === 'code') {
-        const edits = code.get(change.id) ?? new Map<number, Edit>()
+        const edits = code.get(change.id) ?? new Map<number, Spanned>()
         code.set(change.id, edits)
-        for (const edit of (change.value as { edits: Edit[] }).edits) { const done = edits.get(edit.line); edits.set(edit.line, done ? onto(done, edit) : edit); lines++
-          const at = areaLines.get(finding.area) ?? new Set<string>(); at.add(change.id + ':' + edit.line); areaLines.set(finding.area, at) }
+        for (const at of (change.value as { edits: Edit[] }).edits) { const edit: Spanned = { ...at, spans: finding.places?.find(p => p.file === change.id && p.line === at.line)?.spans }, done = edits.get(edit.line); edits.set(edit.line, done ? onto(done, edit) : edit); lines++
+          const own = areaLines.get(finding.area) ?? new Set<string>(); own.add(change.id + ':' + edit.line); areaLines.set(finding.area, own) }
         files.add(change.id)
       } else { other.set(change.kind + ':' + change.id, change); if (change.kind === 'token') { own.add(change.id); tokens.add(change.id) } }
     }
@@ -987,7 +1011,7 @@ export function fixAllDraft(system: System, findings: Finding[], version: number
     const all = fixes.get(area.area)!
     area.sub = [...new Set(all.map(f => f.kind))].map((kind, i) => { const list = all.filter(f => f.kind === kind); const text = fixWords(system, list, area.lines, area.files); return kind === 'hard-coded' || i ? text : upper(text, list[0]) }).join(' · ')
   }
-  const changes = [...other.values(), ...[...code].map(([file, edits]) => ({ kind: 'code' as const, id: file, value: { edits: [...edits.values()].sort((a, b) => a.line - b.line) } }))]
+  const changes = [...other.values(), ...[...code].map(([file, edits]) => ({ kind: 'code' as const, id: file, value: { edits: [...edits.values()].sort((a, b) => a.line - b.line).map(({ spans: _, ...edit }) => edit) } }))]
   const fixed = findings.length - left.length
   const lines = [...code.values()].reduce((n, edits) => n + edits.size, 0)
   // One area of written-out colors: the values stay the same (sc-check-many-color-fixed)

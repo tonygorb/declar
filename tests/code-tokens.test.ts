@@ -72,3 +72,12 @@ test('a type scale: each distinct font size becomes font.size.N, smallest first,
   assert.equal(fontSizeUses([{ path: 'app.css', text: out }]).length, 0)
   assert.equal(typeScaleDraft(system, [{ path: 'app.css', text: out }]), undefined)
 })
+
+test('values are written where they stand when several rules share a line, also inside a longer value', () => {
+  const text = ':root {\n  --ink: #111;\n}\n.a { width: 114px; margin: 14px; font-size: 14px; } .b { font-size: 12px; } .c { font-size: 14px; }\n.d { left: 11px; border: 1px solid red; } .e { border: 2px solid red; outline: 1px solid red; }\n'
+  const one = [{ path: 'app.css', text }]
+  const sizes = apply(text, typeScaleDraft(system, one)!)
+  assert.ok(sizes.includes('.a { width: 114px; margin: 14px; font-size: var(--font-size-2); } .b { font-size: var(--font-size-1); } .c { font-size: var(--font-size-2); }'), sizes)
+  const borders = apply(text, borderDraft(system, one)!)
+  assert.ok(borders.includes('.d { left: 11px; border: var(--border-1) solid red; } .e { border: var(--border-2) solid red; outline: var(--border-1) solid red; }'), borders)
+})

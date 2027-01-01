@@ -119,8 +119,10 @@ export function fixFinding(repo: Repo, id: string, choice?: 'disabled' | 'readab
 
 /** D112 Fix all: one change for every finding shown that has one fix; Declar asks about the rest (shared/check-run.ts) */
 export function fixAll(repo: Repo, area?: Area) {
-  const run = lastCheck(repo)
-  if (!run) throw new Error('Run Check first.')
+  const last = lastCheck(repo)
+  if (!last) throw new Error('Run Check first.')
+  // A run saved by an older version doesn't say where on its line each value stands, so the code is read again
+  const run = last.findings.some(f => f.kind === 'hard-coded' && f.places?.some(p => !p.spans)) ? runCheck(repo) : last
   const turn = fixAllTurn(run, readSystem(repo).system, area)
   const proposal = turn.draft ? draftProposal(repo, turn.draft, 'Declar', undefined, { kind: 'check', thread: run.thread ?? '', ...turn.origin }) : undefined
   if (proposal) { run.fixAll = { proposal: proposal.id, findings: turn.fixed }; writeData(repo, file, run) }
