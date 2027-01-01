@@ -50,7 +50,8 @@ export const RepoTile = () => <Tile icon="folder" color={tileColor.repo} />
 
 export const agents = { 'Claude Code': 'claude-color', 'Claude Desktop': 'claude-color', Codex: 'codex-color', Cursor: 'cursor', OpenCode: 'opencode', 'Grok Build': 'grok', Ollama: 'ollama' } as const
 export type AgentName = keyof typeof agents
-export const AgentMark = ({ name, size = 20 }: { name: AgentName; size?: number }) => <Brand name={agents[name]} size={size} />
+/** An agent Declar has no mark for (any MCP client can draft a change, under its own name) shows its name alone */
+export const AgentMark = ({ name, size = 20 }: { name: string; size?: number }) => Object.hasOwn(agents, name) ? <Brand name={agents[name as AgentName]} size={size} /> : null
 /** The wordmark as drawn (D013 final), sized by CSS: .d-side .brand svg.word */
 export function Wordmark() {
   return <svg className="word" viewBox="170.4 14.84 343.82 93.7" fill="currentColor" role="img" aria-label="Declar"><path d={wordPath} /></svg>

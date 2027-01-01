@@ -156,7 +156,7 @@ export function AgentDraft({ workspace, proposal, using, onUndo, onDecide, check
       <div className="blk"><h2 className="s">What changes<small>{wrote ? plural(tokens, 'token') + ' · ' + writeBackCounts(wrote) : tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
         {wrote ? <WriteBackTable files={wrote} applied={applied} system={workspace.system} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
       {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}</>}
-      <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' || agent === 'Grok Build' || agent === 'OpenCode' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
+      <div className="via"><AgentMark name={agent} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' || agent === 'Grok Build' || agent === 'OpenCode' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
     </div>
     <FloatBar checks={checks} />
   </>

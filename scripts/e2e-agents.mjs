@@ -103,6 +103,11 @@ try {
       const lines = text => text.split('\n').slice(1, 3).join('\n')
       const wide = await drafted('A warm page', [color('surface.page', '#FFF7ED'), color('ink.primary', '#431407'), { kind: 'code', id: 'app.css', value: { edits: [{ line: 2, before: lines(was), after: lines(block('#FFF7ED', '#431407')) }] } }])
       await client.close()
+      // An agent Declar has no mark for drafts under the name it gives (any MCP client can), and its change opens as any other
+      const stranger = new Client({ name: 'some-editor', version: '1' })
+      await stranger.connect(new StdioClientTransport({ command: script, args: ['mcp', '--repo', system], env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH } }))
+      const theirs = (await stranger.callTool({ name: 'propose_change', arguments: { title: 'A blue brand', rationale: 'Asked for in the chat.', changes: [color('action.primary', '#2563EB')] } })).content.map(part => part.text).join(' ')
+      await stranger.close()
       const review = said => /#\/[^\s"')]+/.exec(said)?.[0] ?? ''
       const other = await browser.newPage({ viewport: page.viewportSize() })
       await other.goto(url + '/' + review(look)); await other.locator('.via').waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'the draft didn’t open: ' + look.slice(0, 200)))
@@ -111,6 +116,10 @@ try {
       await other.goto(url + '/' + review(one)); await other.getByRole('heading', { name: 'A darker ink' }).first().waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'the one-token draft didn’t open'))
       await other.waitForTimeout(300)
       expect(await other.locator('.cmp').count() === 1 && await other.locator('.d-cmp').count() === 0, at + 'an agent’s one token lost its large Now and After')
+      await other.goto(url + '/' + review(theirs)); await other.getByRole('heading', { name: 'A blue brand' }).first().waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'a change from an agent without a mark didn’t open: ' + theirs.slice(0, 200)))
+      const via = (await other.locator('.via').innerText({ timeout: 2000 }).catch(() => '')).trim()
+      expect(via.startsWith('some-editor ') && via.endsWith('It can’t apply or publish.') && await other.getByRole('button', { name: 'Apply change', exact: true }).count() > 0, at + 'a change from an agent without a mark reads “' + via + '”')
+      if (process.env.SHOT) await other.screenshot({ path: process.env.SHOT + '-stranger-' + width + '.png' })
       // A refused Apply says why where the person is looking, also when the page is scrolled; the line back as it was, it applies
       await other.goto(url + '/' + review(wide)); await other.getByRole('heading', { name: 'A warm page' }).first().waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'the draft with a stylesheet edit didn’t open: ' + wide.slice(0, 200)))
       await other.waitForTimeout(600)
